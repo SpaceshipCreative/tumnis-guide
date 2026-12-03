@@ -160,6 +160,7 @@ class McpOAuthClient:
                     break
             issuer = str(resource.authorization_servers[0]) if resource else None
             metadata: OAuthMetadata | None = None
+            raw_issuer: str | None = None
             iss_parameter_supported = False
             for url in build_oauth_authorization_server_metadata_discovery_urls(issuer, server_url):
                 found = await self._send(http, op, create_oauth_metadata_request(url))
@@ -168,6 +169,8 @@ class McpOAuthClient:
                     with contextlib.suppress(ValueError):
                         raw_meta = found.json()
                         if isinstance(raw_meta, dict):
+                            if isinstance(raw_meta.get("issuer"), str):
+                                raw_issuer = raw_meta["issuer"]
                             iss_parameter_supported = (
                                 raw_meta.get("authorization_response_iss_parameter_supported")
                                 is True
@@ -189,7 +192,7 @@ class McpOAuthClient:
         scopes = (resource.scopes_supported if resource else None) or metadata.scopes_supported
         return OAuthServer(
             resource=server_url,
-            issuer=str(metadata.issuer),
+            issuer=raw_issuer or str(metadata.issuer),
             authorization_endpoint=str(metadata.authorization_endpoint),
             token_endpoint=str(metadata.token_endpoint),
             registration_endpoint=(

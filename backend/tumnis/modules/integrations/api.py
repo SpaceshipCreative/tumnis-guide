@@ -1975,7 +1975,7 @@ async def complete_oauth(
     client = await ConnectionTokenStorage(ctx, connection_id, clock=clock).get_client_info()
     if server is None or client is None:
         raise ReauthRequired("oauth", "no registration to exchange the code with")
-    if (grant.iss is not None and grant.iss != server.issuer) or (
+    if (grant.iss is not None and grant.iss.rstrip("/") != server.issuer.rstrip("/")) or (
         server.iss_parameter_supported and grant.iss is None
     ):
         await consume_oauth_grant(ctx, pending_id)
