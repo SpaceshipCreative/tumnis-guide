@@ -492,3 +492,97 @@ def test_branch_edits_are_still_caught_after_merging_main(tmp_path: Path) -> Non
     head = commit(repo, {path: edited}, delete=["backend/tests/test_calc.py"])
 
     assert _guard_from(repo, "main", head) == (1, ["deleted_file", "edited_test"])
+
+
+@pytest.mark.req("Quality rule 1")
+@pytest.mark.wp("P0-03")
+def test_issue_221_flags_adding_spec_xfail_to_existing_green_test(tmp_path: Path) -> None:
+    """Adding @pytest.mark.xfail(strict=True, reason='spec:...') to an already-green test
+    (or to pytestmark) is a weakening violation; only removing an existing spec marker is
+    allowed."""
+    spec_xfail = '@pytest.mark.xfail(strict=True, reason="spec:P0-18")\n'
+    repo = make_repo(tmp_path, {"backend/tests/test_calc.py": CALC_TEST})
+    head = commit(
+        repo,
+        {
+            "backend/tests/test_calc.py": CALC_TEST.replace(
+                "def test_add", spec_xfail + "def test_add"
+            )
+        },
+    )
+    assert _guard(repo, head) == (1, ["added_skip_or_xfail"])
+
+
+@pytest.mark.req("Quality rule 1")
+@pytest.mark.wp("P0-03")
+def test_issue_221_flags_adding_new_module_pytestmark_skip(tmp_path: Path) -> None:
+    """Adding a new module-level pytestmark with skip/skipif/xfail to a file that previously
+    had no pytestmark is a weakening violation."""
+    repo = make_repo(tmp_path, {"backend/tests/test_calc.py": CALC_TEST})
+    head = commit(
+        repo,
+        {
+            "backend/tests/test_calc.py": CALC_TEST.replace(
+                "import pytest\n",
+                'import pytest\n\npytestmark = pytest.mark.skip(reason="silenced")\n',
+            )
+        },
+    )
+    assert _guard(repo, head) == (1, ["added_skip_or_xfail"])
+
+
+@pytest.mark.req("Quality rule 1")
+@pytest.mark.wp("P0-03")
+def test_issue_221_flags_describe_skip_and_describe_only_in_typescript(tmp_path: Path) -> None:
+    """Changing describe(...) to describe.skip(...) or describe.only(...) in a Vitest/Playwright
+    file is caught as added_skip_or_xfail."""
+    node_with_typescript()
+    ts_base = dedent(
+        """\
+        import { describe, test, expect } from "vitest";
+
+        describe("suite", () => {
+          test("one", () => {
+            expect(1).toBe(1);
+          });
+        });
+        """
+    )
+    path = "frontend/src/example.test.ts"
+    repo = make_repo(tmp_path, {path: ts_base})
+    skipped = commit(repo, {path: ts_base.replace('describe("suite"', 'describe.skip("suite"')})
+    assert _guard(repo, skipped) == (1, ["added_skip_or_xfail"])
+
+    only = commit(repo, {path: ts_base.replace('describe("suite"', 'describe.only("suite"')})
+    assert _guard(repo, only) == (1, ["added_skip_or_xfail"])
+
+
+@pytest.mark.req("SEC-7")
+@pytest.mark.wp("P0-04")
+def test_issue_221_homelab_workflows_pin_actions_scope_secrets_and_logout_ghcr() -> None:
+    """deploy.yml and preview.yml pin every action by 40-hex commit SHA, never expose
+    COOLIFY_TOKEN or GH_TOKEN at job level, and log out of ghcr.io with if: always()."""
+    import re  # noqa: PLC0415
+
+    import yaml  # noqa: PLC0415
+
+    repo_root = Path(__file__).resolve().parents[3]
+    sha_ref = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    for name in ("deploy.yml", "preview.yml"):
+        wf = yaml.safe_load((repo_root / ".github" / "workflows" / name).read_text())
+        for job_name, job in (wf.get("jobs") or {}).items():
+            job_env = job.get("env") or {}
+            assert "COOLIFY_TOKEN" not in job_env, (
+                f"{name}:{job_name} exposes COOLIFY_TOKEN at job level"
+            )
+            assert "GH_TOKEN" not in job_env, f"{name}:{job_name} exposes GH_TOKEN at job level"
+            steps = job.get("steps") or []
+            for step in steps:
+                uses = step.get("uses")
+                if uses:
+                    assert sha_ref.match(uses), f"{name}:{job_name} unpinned action {uses!r}"
+            assert any(
+                "docker logout ghcr.io" in str(step.get("run", ""))
+                and str(step.get("if", "")).strip() == "always()"
+                for step in steps
+            ), f"{name}:{job_name} must log out of ghcr.io with if: always()"

@@ -85,20 +85,34 @@ def normalize(node: ast.AST) -> str:
     return dump(node)
 
 
-def _marks(node: ast.AST) -> list[ast.expr]:
-    """The markers a pytestmark assignment keeps once spec xfails are dropped."""
+def _all_marks(node: ast.AST) -> list[ast.expr]:
+    """Every marker expression in a pytestmark assignment (including spec xfails)."""
     value = getattr(node, "value", None)
     if isinstance(value, ast.List | ast.Tuple):
-        return [e for e in value.elts if not is_spec_xfail(e)]
-    return [] if value is None or is_spec_xfail(value) else [value]
+        return list(value.elts)
+    return [] if value is None else [value]
+
+
+def _marks(node: ast.AST) -> list[ast.expr]:
+    """The markers a pytestmark assignment keeps once spec xfails are dropped."""
+    return [e for e in _all_marks(node) if not is_spec_xfail(e)]
+
+
+def _is_any_weakening(expr: ast.expr) -> bool:
+    """Any skip, skipif or xfail marker (including `spec:` xfail when newly added)."""
+    return is_weakening_decorator(expr) or is_spec_xfail(expr)
 
 
 def _added_weakening(base: ast.AST, head: ast.AST) -> list[ast.expr]:
-    """Skip, skipif or non-spec xfail decorators on head that base did not have."""
-    if not isinstance(head, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        return []
-    before = {dump(d) for d in getattr(base, "decorator_list", [])}
-    return [d for d in head.decorator_list if is_weakening_decorator(d) and dump(d) not in before]
+    """Skip, skipif or xfail decorators/marks (including `spec:` xfail) on head that base
+    did not have."""
+    if isinstance(head, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        before = {dump(d) for d in getattr(base, "decorator_list", [])}
+        return [d for d in head.decorator_list if _is_any_weakening(d) and dump(d) not in before]
+    if isinstance(head, ast.Assign):
+        before = {dump(m) for m in _all_marks(base)}
+        return [m for m in _all_marks(head) if _is_any_weakening(m) and dump(m) not in before]
+    return []
 
 
 def compare_python(path: str, base_src: str, head_src: str) -> list[Violation]:
@@ -118,6 +132,10 @@ def compare_python(path: str, base_src: str, head_src: str) -> list[Violation]:
         if normalize(b) != normalize(h):
             kind = "edited_pytestmark" if name == PYTESTMARK else "edited_test"
             out.append(Violation(path, name, kind, unified_diff(ast.unparse(b), ast.unparse(h))))
+    if PYTESTMARK in head and PYTESTMARK not in base:
+        added_pm = [m for m in _all_marks(head[PYTESTMARK]) if _is_any_weakening(m)]
+        if added_pm:
+            out.append(Violation(path, PYTESTMARK, "added_skip_or_xfail", ast.unparse(added_pm[0])))
     return out
 
 
@@ -130,7 +148,11 @@ def compare_typescript(path: str, base_src: str, head_src: str) -> list[Violatio
         h = head.get(key)
         if h is None:
             out.append(Violation(path, key, "deleted_test", "present on base, missing on head"))
-        elif (h["skip"] and not b["skip"]) or (h["fails"] and not b["fails"]):
+        elif (
+            (h["skip"] and not b["skip"])
+            or (h["fails"] and not b["fails"])
+            or (bool(h.get("only")) and not bool(b.get("only")))
+        ):
             out.append(Violation(path, key, "added_skip_or_xfail", f"line {h['line']}"))
         elif h["text"] != b["text"]:
             out.append(
