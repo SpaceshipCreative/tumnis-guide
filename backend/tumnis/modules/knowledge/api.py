@@ -2643,10 +2643,14 @@ class KnowledgeHit(BaseModel):
 
 
 def _dto(row: Row) -> DocumentDTO:
-    """The row as served: a file's text stays hidden until it is released (`ready`);
-    an app text entry's body is always its own (#99)."""
+    """The row as served: a file's text stays hidden until it is released (`ready` with a
+    released `current_version_id`); an app text entry's body is always its own (#99, #209)."""
     data = dict(row)
-    if data.get("status") != "ready" and not is_note(data):
+    unreleased_file = (
+        data.get("source") in {FOLDER_SOURCE, UPLOAD_SOURCE, "s3_source"}
+        and data.get("current_version_id") is None
+    )
+    if not is_note(data) and (data.get("status") != "ready" or unreleased_file):
         data["body_md"] = None
     return DocumentDTO.model_validate(data)
 
