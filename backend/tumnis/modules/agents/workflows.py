@@ -476,11 +476,17 @@ class RunHandleData(BaseModel):
 dispatch_workflow_id = api.dispatch_workflow_id
 
 
-def _requester(created_by: str) -> ActorRef | None:
+def _requester(created_by: str, *, profile_api_key_id: UUID | None = None) -> ActorRef | None:
     """Who moves the task to In progress for the run: the person or agent who asked for it
-    (START is a human or agent edge); None for a system request, which leaves it."""
+    (START is a human or agent edge); for a system-requested run (such as an unattended
+    overnight tick without a recorded human actor), fall back to the profile's API key so
+    the task enters `in_progress` and later `in_review` (#222)."""
     actor = ActorRef(created_by)
-    return None if tasks.actor_kind(actor) is tasks.ActorKind.SYSTEM else actor
+    if tasks.actor_kind(actor) is not tasks.ActorKind.SYSTEM:
+        return actor
+    if profile_api_key_id is not None:
+        return ActorRef(f"api_key:{profile_api_key_id}")
+    return None
 
 
 _PAUSE_REASON: Final[dict[str, str]] = {
@@ -556,7 +562,12 @@ async def prepare_run(workspace_id: str, run_id: str) -> Prepared:
         row = (
             (
                 await s.execute(
-                    select(*_runs.c, _profiles.c.project_id, _profiles.c.status.label("pstatus"))
+                    select(
+                        *_runs.c,
+                        _profiles.c.project_id,
+                        _profiles.c.status.label("pstatus"),
+                        _profiles.c.api_key_id.label("profile_api_key_id"),
+                    )
                     .select_from(_runs.join(_profiles, _profiles.c.id == _runs.c.profile_id))
                     .where(_runs.c.id == run)
                     .with_for_update(of=_runs)
@@ -617,7 +628,7 @@ async def prepare_run(workspace_id: str, run_id: str) -> Prepared:
                 state_seq=row["state_seq"] + 1,
             )
         )
-        actor = _requester(row["created_by"])
+        actor = _requester(row["created_by"], profile_api_key_id=row["profile_api_key_id"])
         # A stuck run (P4-02) works on one step for the person: the task keeps its status.
         stuck = row["kind"] == RunKind.STUCK.value
         if actor is not None and not stuck and task.status in ("backlog", "today"):

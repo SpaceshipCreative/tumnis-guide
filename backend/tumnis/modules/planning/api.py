@@ -34,8 +34,8 @@ from tumnis.core.clock import local_to_utc
 from tumnis.core.errors import ProblemError
 from tumnis.core.outbox import emit
 from tumnis.core.settings_store import SettingSection, get_setting, register_section
-from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
-from tumnis.core.types import SYSTEM_ACTOR, Interval
+from tumnis.core.tenancy import WorkspaceContext, act_as, session_for, tenant_session
+from tumnis.core.types import SYSTEM_ACTOR, ActorRef, Interval
 from tumnis.core.versioning import NotFound, StaleVersion, Version
 from tumnis.modules.agents import api as agents
 from tumnis.modules.auth import api as auth
@@ -2178,9 +2178,25 @@ async def _start_or_refuse(  # one queued task in an open window
             async with s.begin_nested():
                 if not await tasks.consume_unattended(s, task.task_id):
                     return "skipped"  # another tick took it
-                run_id = await agents.request_run(
-                    task.task_id, agents.RunKind.TASK, unattended=True, ctx=ctx, session=s, now=now
-                )
+                if task.queued_by and task.queued_by != SYSTEM_ACTOR:
+                    async with act_as(s, ActorRef(task.queued_by)) as run_ctx:
+                        run_id = await agents.request_run(
+                            task.task_id,
+                            agents.RunKind.TASK,
+                            unattended=True,
+                            ctx=run_ctx,
+                            session=s,
+                            now=now,
+                        )
+                else:
+                    run_id = await agents.request_run(
+                        task.task_id,
+                        agents.RunKind.TASK,
+                        unattended=True,
+                        ctx=ctx,
+                        session=s,
+                        now=now,
+                    )
                 await s.execute(
                     _UNATTENDED_RUNS.insert().values(
                         run_id=run_id,
