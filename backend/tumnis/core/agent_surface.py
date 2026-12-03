@@ -47,7 +47,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
-from tumnis.core import idempotency, routing
+from tumnis.core import idempotency, modules, routing
 from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.errors import ProblemError
 from tumnis.core.principal import Principal, principal_of
@@ -234,6 +234,21 @@ class SurfaceOp:
     # outside it): `invoke` hands it the answer, replayed or not, and answers its result.
     # Only for an op whose REST twin lets `invoke` open the transaction (no route session).
     after_commit: "AfterCommit | None" = None
+    module: str | None = None
+
+
+def op_module(op: SurfaceOp) -> str | None:
+    """The registered module owning `op` (explicit `op.module` or inferred from its handler's
+    `tumnis.modules.<name>.*` module path), or None for test-only ops."""
+    if op.module is not None:
+        return op.module
+    mod = getattr(op.handler, "__module__", "")
+    parts = mod.split(".")
+    if len(parts) >= 3 and parts[0] == "tumnis" and parts[1] == "modules":  # noqa: PLR2004
+        candidate = parts[2]
+        if candidate in modules.MODULES:
+            return candidate
+    return None
 
 
 class InvalidOpError(ValueError):
@@ -374,10 +389,18 @@ def _taint(op: SurfaceOp, caller: Caller) -> TaintSource | None:
 
 
 async def authorize_call(op: SurfaceOp, caller: Caller, raw: Mapping[str, Any]) -> None:
-    """401, then 403 `insufficient_scope`, 404 `not_found` (R-28), 403 `master_only`."""
+    """401, then module kill-switch 404, 403 `insufficient_scope`, 404 `not_found` (R-28),
+    403 `master_only`."""
     principal = caller.principal
     if principal.anonymous:
         raise ProblemError(401, "unauthenticated", "Send an API key or a task token")
+    mod = op_module(op)
+    if (
+        mod is not None
+        and principal.workspace_id is not None
+        and not await modules.enabled(mod, principal.workspace_id)
+    ):
+        raise _not_found()
     policy = RoutePolicy(auth="session_or_key", scopes=frozenset({op.scope}))
     authorize(principal, policy, None)
     project_id = await _project(op, caller, raw)
@@ -406,6 +429,7 @@ async def invoke(
     except ProblemError as exc:
         data, unsupported = dict(raw), exc
     await authorize_call(op, caller, data)
+    routing.check_nul_document(raw)
     if unsupported is not None:
         raise unsupported
     if door == "rest" and caller.principal.kind == "session" and not op.session_twin_allowed:
