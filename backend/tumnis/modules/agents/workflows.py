@@ -1768,8 +1768,13 @@ async def enrich_placeholder_step(
     snap = TaskSnapshot.model_validate(snapshot)
     placeholder = None
     if snap.first_action is None or not snap.first_action.strip():
+        async with tenant_session(_ctx(workspace_id)) as s:
+            local_only = await projects.local_decisions_only(snap.project_id, session=s)
         placeholder = await generation_api.placeholder_first_action(
-            title=snap.title, project_name=project_name, project_id=snap.project_id
+            title=snap.title,
+            project_name=project_name,
+            project_id=snap.project_id,
+            local_only=local_only,
         )
     async with tenant_session(_ctx(workspace_id)) as s:
         await tasks.set_enrichment_status(s, snap.id, "pending", placeholder=placeholder)

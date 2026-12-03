@@ -11,7 +11,9 @@ gets `None` (the first action stays pending). Tests pass a provider directly.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Final
+from urllib.parse import urlsplit
 
 from tumnis.core.adapters.registry import current_mode, resolve
 from tumnis.core.clock import SystemClock
@@ -20,6 +22,16 @@ from tumnis.modules.decisions.adapters.port import GenerationProvider
 from tumnis.settings import GenerationSettings
 
 ADAPTER: Final = "decisions.vllm_generation"
+_LOCAL_NETS: Final[tuple[IPv4Network | IPv6Network, ...]] = (
+    ip_network("127.0.0.0/8"),
+    ip_network("::1/128"),
+    ip_network("10.0.0.0/8"),
+    ip_network("172.16.0.0/12"),
+    ip_network("192.168.0.0/16"),
+    ip_network("100.64.0.0/10"),
+    ip_network("fc00::/7"),
+)
+_LOCAL_SUFFIXES: Final = (".localhost", ".local", ".lan", ".internal", ".home.arpa")
 
 
 @dataclass
@@ -52,6 +64,31 @@ def configure(
 
 def settings() -> GenerationSettings:
     return _slot.settings
+
+
+def is_local_url(base_url: str | None) -> bool:
+    """Whether `base_url` points to a local/LAN endpoint rather than a remote hosted API
+    (Data flow rule 6)."""
+    if base_url is None:
+        return True
+    host = (urlsplit(base_url).hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    try:
+        addr: IPv4Address | IPv6Address = ip_address(host)
+    except ValueError:
+        return host == "localhost" or "." not in host or host.endswith(_LOCAL_SUFFIXES)
+    return any(addr in net for net in _LOCAL_NETS)
+
+
+def is_local_endpoint() -> bool:
+    """Whether the active Generation slot stays on the local deployment/LAN."""
+    active = provider()
+    if active is None:
+        return False
+    if bool(getattr(active, "hosted", False)):
+        return False
+    return is_local_url(_slot.settings.base_url)
 
 
 def provider() -> GenerationProvider | None:
