@@ -274,7 +274,6 @@ async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
                             seen_versions.add(key)
                             restored_versions.append(key)
             await blobs.delete_blobs(s, module=MODULE, kind=kind, project_id=project_id)
-    await _delete_storage_paths(workspace_id, pending_deletes)
     if restored_versions:
         ctx = _ctx(workspace_id)
         for doc_id, version_id in restored_versions:
@@ -282,6 +281,7 @@ async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
                 await api.embed_document(ctx, doc_id, version_id)
             except Exception:  # the embedder is an improvement, never a gate
                 _log.warning("unarchive_embed_failed", document_id=str(doc_id))
+    await _delete_storage_paths(workspace_id, pending_deletes)
 
 
 async def _unpack_folder(
@@ -320,8 +320,8 @@ async def _unpack_folder(
 
 
 async def purge_archive(workspace_id: UUID, project_id: UUID) -> None:
-    """A purged project: the knowledge blobs deleted first, then its pack from storage."""
-    pending_deletes: list[_DeleteAfterCommit] = []
+    """A purged project: its pack deleted from the location (idempotently), then the
+    knowledge blobs so a transient storage error rolls back and retries cleanly."""
     async with tenant_session(_ctx(workspace_id)) as s:
         packs = await blobs.blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
         folder = (
@@ -330,14 +330,11 @@ async def purge_archive(workspace_id: UUID, project_id: UUID) -> None:
             )
         ).first()
         if packs and folder is not None:
-            pending_deletes.append(
-                _DeleteAfterCommit(
-                    folder.location_id,
-                    tuple(json.loads(raw)["path"] for _ref, raw in packs),
-                )
-            )
+            async with api.open_backend(s, folder.location_id, net=sync.net()) as backend:
+                for _ref, raw in packs:
+                    with contextlib.suppress(FileMissing):
+                        await backend.delete(json.loads(raw)["path"])
         await blobs.delete_blobs(s, module=MODULE, project_id=project_id)
-    await _delete_storage_paths(workspace_id, pending_deletes)
 
 
 for _name, _hook in {
