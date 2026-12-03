@@ -264,7 +264,7 @@ class _Change(BaseModel):
     entity_type: EntityType
     entity_id: UUID
     project_id: UUID | None = None
-    project_id_set: bool = True
+    project_id_set: bool = False
     title: str | None = None
     body: str | None = None
     deleted: bool | None = None
@@ -300,6 +300,7 @@ def _project_change(payload: dict[str, Any], at: datetime) -> _Change:
         entity_type="project",
         entity_id=payload["project_id"],
         project_id=payload["project_id"],
+        project_id_set=True,
         title=name,
         body=None if name is None else _cap(payload.get("goal") or ""),
         deleted=archived,
