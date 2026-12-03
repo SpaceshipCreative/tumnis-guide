@@ -60,6 +60,7 @@ class StateStore:
         # P2-18: the profile of each claimed run, running or waiting for its turn, until
         # `release` (an archive of that profile is refused meanwhile)
         self.run_profiles: dict[UUID, str] = {}
+        self.archiving_profiles: dict[str, asyncio.Event] = {}
         self.protocol_version = 1  # set from `registered` on every connect
         self.ws: Sender | None = None  # the live connection, None while disconnected
         self._cancels: dict[UUID, tuple[asyncio.Event, list[str]]] = {}
@@ -102,7 +103,11 @@ class StateStore:
         data: dict[str, Any] = json.loads(message.model_dump_json())
         if self.protocol_version < PROTOCOL_2 and data.get("type") in PROTOCOL_2_ONLY:
             return
-        self.outbox.put(data)
+        gaps = self.outbox.put(data)
+        for gap in gaps:
+            gap_frame = render(gap, self.protocol_version)
+            if gap_frame is not None:
+                await self._send(gap_frame)
         frame = render(data, self.protocol_version)
         if frame is not None:
             await self._send(frame)
@@ -158,6 +163,8 @@ class StateStore:
             return False
         self.outbox.mark_command(str(message_id or f"run:{run_id}"), str(run_id))
         self.running.add(run_id)
+        # Register cancel switch at claim time so queued cancels are honored (#228).
+        self.cancel_switch(run_id)
         return True
 
     def running_run_ids(self) -> list[UUID]:
@@ -181,6 +188,22 @@ class StateStore:
     def busy_profiles(self) -> frozenset[str]:
         """The profiles with a claimed run still in progress (P2-18)."""
         return frozenset(p for r, p in self.run_profiles.items() if r in self.running)
+
+    def begin_archive(self, profile: str) -> bool:
+        """Atomically claim `profile` for archiving if no run is active on it (#228)."""
+        if profile in self.busy_profiles() or profile in self.archiving_profiles:
+            return False
+        self.archiving_profiles[profile] = asyncio.Event()
+        return True
+
+    def end_archive(self, profile: str) -> None:
+        ev = self.archiving_profiles.pop(profile, None)
+        if ev is not None:
+            ev.set()
+
+    async def wait_if_archiving(self, profile: str) -> None:
+        while (ev := self.archiving_profiles.get(profile)) is not None:
+            await ev.wait()
 
     def cancel(self, run_id: UUID, reason: str) -> bool:
         """Flip the run's cancel switch; False when the run is not running here."""

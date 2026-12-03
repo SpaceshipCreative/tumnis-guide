@@ -480,17 +480,20 @@ async def run_skill(msg: Run, state: "StateStore", cfg: DaemonConfig) -> None:
                     profile_version=profile_version(cfg, msg.profile),
                 )
             )
-            if msg.workdir_policy == "worktree":
+            if not cancel.is_set() and msg.workdir_policy == "worktree":
                 location = code_location_of(msg.packet)
                 if location is not None:
                     worktree = await asyncio.to_thread(
                         worktree_mod.prepare, cfg, str(msg.run_id), location
                     )
-            stream = _RunStream(msg, state, worktree)
-            result = await execute(
-                msg, cfg, cancel=cancel, workdir=worktree, on_record=stream.record
-            )
-            await stream.files()
+            if cancel.is_set():
+                result = _cancelled_result(msg)
+            else:
+                stream = _RunStream(msg, state, worktree)
+                result = await execute(
+                    msg, cfg, cancel=cancel, workdir=worktree, on_record=stream.record
+                )
+                await stream.files()
         except InvalidProfile as exc:
             result = _failed(msg, str(exc))
         except worktree_mod.WorktreeRefused as exc:
@@ -520,6 +523,11 @@ async def run_skill(msg: Run, state: "StateStore", cfg: DaemonConfig) -> None:
 def _failed(msg: Run, error: str) -> ResultV2:
     result = build_result(msg, [], None, exit_code=None, timed_out=False, duration_ms=0)
     return as_v2(result, error=error[:ERROR_MAX])
+
+
+def _cancelled_result(msg: Run) -> ResultV2:
+    result = build_result(msg, [], None, exit_code=None, timed_out=False, duration_ms=0)
+    return as_v2(result, status="cancelled", output_json=None, error="cancelled")
 
 
 # --- health check ------------------------------------------------------------------------

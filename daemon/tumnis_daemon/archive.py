@@ -346,6 +346,8 @@ def _archive_sync(msg: Archive, cfg: DaemonConfig, busy: frozenset[str]) -> Arch
     fields_keys = ("path", "size", "sha256", "manifest_digest")
     if index.is_file() and pack.is_file():  # a resent archive: the same answer
         kept = json.loads(index.read_text(encoding="utf-8"))
+        if kept.get("profile") != msg.profile:
+            return _archive_error(msg, "invalid_name", "archive id belongs to a different profile")
         _finish_archive(cfg, msg.profile, home)
         return ArchiveDone(
             **envelope(msg.correlation_id),
@@ -495,8 +497,17 @@ async def handle_purge(msg: PurgeArchive, cfg: DaemonConfig) -> None:
 
 async def archive(msg: Archive, state: "StateStore", cfg: DaemonConfig) -> None:
     """Answer an `archive` reliably (kept until the server acks it); a profile with a run
-    in progress (running or waiting for its turn) is refused."""
-    result = await handle_archive(msg, cfg, busy=state.busy_profiles())
+    in progress (running or waiting for its turn) is refused, and incoming runs wait until
+    an in-flight archive completes (#228)."""
+    if not state.begin_archive(msg.profile):
+        await state.send_reliably(
+            _archive_error(msg, "active_run", "a run of this profile is in progress")
+        )
+        return
+    try:
+        result = await handle_archive(msg, cfg, busy=state.busy_profiles())
+    finally:
+        state.end_archive(msg.profile)
     await state.send_reliably(result)
 
 
