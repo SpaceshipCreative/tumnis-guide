@@ -10,7 +10,7 @@ version it already serves.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from sqlalchemy import Table, delete, func, insert, or_, select, update
@@ -169,11 +169,17 @@ async def set_status(
     s: AsyncSession, version_id: UUID, status: Status, reason: str | None = None
 ) -> None:
     """The version's status, and the document's while the document has no other current
-    version to serve."""
+    version to serve. Quarantining clears any stored text on the version (and on the
+    document when it has no other released version)."""
+    ver_values: dict[str, Any] = {"status": status, "status_reason": reason}
+    doc_values: dict[str, Any] = {"status": status, "status_reason": reason}
+    if status == "quarantined":
+        ver_values["body_md"] = ""
+        doc_values["body_md"] = None
     document_id = await s.scalar(
         update(_versions)
         .where(_versions.c.id == version_id)
-        .values(status=status, status_reason=reason)
+        .values(**ver_values)
         .returning(_versions.c.document_id)
     )
     if document_id is None:
@@ -187,7 +193,7 @@ async def set_status(
                 _documents.c.current_version_id == version_id,
             ),
         )
-        .values(status=status, status_reason=reason)
+        .values(**doc_values)
     )
 
 

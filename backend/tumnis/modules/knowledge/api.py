@@ -2020,6 +2020,7 @@ async def create_file_document(  # the Document's columns
     pipeline has scanned the file, so the caller requests its extraction with
     `source = "storage"` once this commits. `documents.path` is relative to the project
     folder, as the pipeline and `download_info` read it."""
+    body = text_of(data)
     name = PurePosixPath(path).name
     row = (
         await s.execute(
@@ -2032,7 +2033,7 @@ async def create_file_document(  # the Document's columns
                 tainted=tainted,
                 storage_location_id=location_id,
                 path=await folder_rel_path(s, project_id, path),
-                body_md=None,
+                body_md=body,
                 content_hash=hashlib.sha256(data).digest(),
                 source=source,
                 status="pending_scan",
@@ -2040,7 +2041,7 @@ async def create_file_document(  # the Document's columns
             .returning(_documents.c.id, _documents.c.version)
         )
     ).one()
-    version_id = await add_version(s, row.id, data, None, source_name=name)
+    version_id = await add_version(s, row.id, data, body, source_name=name)
     mark_changed(s, "project", project_id)
     return row.id, row.version, version_id
 
@@ -2642,10 +2643,14 @@ class KnowledgeHit(BaseModel):
 
 
 def _dto(row: Row) -> DocumentDTO:
-    """The row as served: a file's text stays hidden until it is released (`ready`);
-    an app text entry's body is always its own (#99)."""
+    """The row as served: a file's text stays hidden until it is released (`ready` with a
+    released `current_version_id`); an app text entry's body is always its own (#99, #209)."""
     data = dict(row)
-    if data.get("status") != "ready" and not is_note(data):
+    unreleased_file = (
+        data.get("source") in {FOLDER_SOURCE, UPLOAD_SOURCE, "s3_source"}
+        and data.get("current_version_id") is None
+    )
+    if not is_note(data) and (data.get("status") != "ready" or unreleased_file):
         data["body_md"] = None
     return DocumentDTO.model_validate(data)
 

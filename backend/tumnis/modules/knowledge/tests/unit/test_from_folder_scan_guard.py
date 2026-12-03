@@ -86,6 +86,8 @@ async def test_issue_209_from_folder_never_writes_unscanned_file_body_to_documen
         "id": uuid4(),
         "kind": "file",
         "source": "folder",
+        "path": "uploads/terms.txt",
+        "provider_url": None,
         "status": "ready",
         "current_version_id": uuid4(),
         "body_md": "previous clean text",
@@ -145,3 +147,53 @@ async def test_issue_209_from_folder_never_writes_unscanned_file_body_to_documen
     doc_update = fake_ready.exec_stmts[1].compile()
     assert doc_update.params.get("body_md") == "verified clean text"
     assert doc_update.params.get("content_hash") == b"\xab" * 32
+
+
+def test_issue_209_dto_hides_body_md_for_unreleased_file_even_if_ready() -> None:
+    """A synced or uploaded file with no released `current_version_id` must never expose
+    `body_md` through `_dto`, even if `status` is `ready`."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    now = datetime(2026, 3, 9, 12, 0, tzinfo=UTC)
+    row: dict[str, Any] = {
+        "id": uuid4(),
+        "project_id": uuid4(),
+        "title": "terms.txt",
+        "kind": "file",
+        "role": None,
+        "body_md": "unscanned secret text",
+        "trust": "untrusted",
+        "tainted": True,
+        "pinned": False,
+        "tags": [],
+        "source": "folder",
+        "path": "uploads/terms.txt",
+        "provider_url": None,
+        "status": "ready",
+        "status_reason": None,
+        "current_version_id": None,
+        "version": 1,
+        "created_at": now,
+        "updated_at": now,
+    }
+    dto = api._dto(row)
+    assert dto.body_md is None
+
+
+async def test_issue_209_quarantine_clears_stored_body_md() -> None:
+    """Quarantining a version wipes any stored text from the version and from the document
+    when no other released version exists."""
+    fake_s = _FakeSession(returning_version=1)
+    doc_id = uuid4()
+
+    async def _scalar(stmt: Any) -> Any:
+        fake_s.scalar_stmts.append(stmt)
+        return doc_id
+
+    fake_s.scalar = _scalar  # type: ignore[method-assign]
+    await store.set_status(fake_s, uuid4(), "quarantined", "EICAR-Test-Signature")  # type: ignore[arg-type]
+    ver_params = fake_s.scalar_stmts[0].compile().params
+    doc_params = fake_s.exec_stmts[0].compile().params
+    assert ver_params.get("body_md") == ""
+    assert "body_md" in doc_params
+    assert doc_params["body_md"] is None
