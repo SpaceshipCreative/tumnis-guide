@@ -202,7 +202,15 @@ async def set_content(s: AsyncSession, version_id: UUID, *, digest: bytes, size:
     if document_id is None:
         raise NotFound("document_versions", version_id)
     await s.execute(
-        update(_documents).where(_documents.c.id == document_id).values(content_hash=digest)
+        update(_documents)
+        .where(
+            _documents.c.id == document_id,
+            or_(
+                _documents.c.current_version_id.is_(None),
+                _documents.c.current_version_id == version_id,
+            ),
+        )
+        .values(content_hash=digest)
     )
 
 
@@ -289,15 +297,24 @@ async def mark_ready(s: AsyncSession, version_id: UUID) -> str:
     info = await version_info(s, version_id)
     if info.status == "ready":
         return "already_ready"
-    await s.execute(
-        update(_versions)
-        .where(_versions.c.id == version_id)
-        .values(status="ready", status_reason=None)
-    )
+    ver = (
+        await s.execute(
+            update(_versions)
+            .where(_versions.c.id == version_id)
+            .values(status="ready", status_reason=None)
+            .returning(_versions.c.body_md, _versions.c.content_hash)
+        )
+    ).one()
     await s.execute(
         update(_documents)
         .where(_documents.c.id == info.document_id)
-        .values(status="ready", status_reason=None, current_version_id=version_id)
+        .values(
+            status="ready",
+            status_reason=None,
+            current_version_id=version_id,
+            body_md=ver.body_md,
+            content_hash=ver.content_hash,
+        )
     )
     fields = {
         "document_id": info.document_id,

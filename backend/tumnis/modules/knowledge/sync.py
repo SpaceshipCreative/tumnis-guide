@@ -636,15 +636,15 @@ class _Apply:
 
     async def from_folder(self, doc: Mapping[Any, Any], data: bytes, *, restore: bool) -> int:
         """The Document's next version from the folder's bytes; its new row version. A
-        file's version is `pending_scan` and extracted; the document follows it while it
-        has no released version to serve (#99)."""
+        file's version is `pending_scan` and extracted; the document keeps its last verified
+        text and hash until `store.mark_ready` promotes the clean version (#99, #209)."""
         note = api.is_note(doc)
         if note:
             body: str | None = note_body(data.decode("utf-8", errors="replace"))
             stored = (body or "").encode()
             digest = hashlib.sha256(stored).digest()
         else:
-            body, stored, digest = api.text_of(data), data, hashlib.sha256(data).digest()
+            body, stored, digest = None, data, hashlib.sha256(data).digest()
         version_id = await api.add_version(
             self.s,
             doc["id"],
@@ -653,17 +653,20 @@ class _Apply:
             status="ready" if note else "pending_scan",
             source_name=None if note else PurePosixPath(self.path).name,
         )
-        values: dict[str, Any] = {"body_md": body, "content_hash": digest}
+        values: dict[str, Any] = {"body_md": body, "content_hash": digest} if note else {}
         if not note and doc["current_version_id"] is None:
             values |= {"status": "pending_scan", "status_reason": None}
         if restore:
             values["deleted_at"] = None
-        version: int = await self.s.scalar(
-            update(_documents)
-            .where(_documents.c.id == doc["id"])
-            .values(**values)
-            .returning(_documents.c.version)
-        )
+        if values:
+            version: int = await self.s.scalar(
+                update(_documents)
+                .where(_documents.c.id == doc["id"])
+                .values(**values)
+                .returning(_documents.c.version)
+            )
+        else:
+            version = int(doc["version"])
         if not note:
             self.extract.append([str(version_id), self.path])
         return version

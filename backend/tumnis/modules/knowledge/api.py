@@ -2020,7 +2020,6 @@ async def create_file_document(  # the Document's columns
     pipeline has scanned the file, so the caller requests its extraction with
     `source = "storage"` once this commits. `documents.path` is relative to the project
     folder, as the pipeline and `download_info` read it."""
-    body = text_of(data)
     name = PurePosixPath(path).name
     row = (
         await s.execute(
@@ -2033,7 +2032,7 @@ async def create_file_document(  # the Document's columns
                 tainted=tainted,
                 storage_location_id=location_id,
                 path=await folder_rel_path(s, project_id, path),
-                body_md=body,
+                body_md=None,
                 content_hash=hashlib.sha256(data).digest(),
                 source=source,
                 status="pending_scan",
@@ -2041,7 +2040,7 @@ async def create_file_document(  # the Document's columns
             .returning(_documents.c.id, _documents.c.version)
         )
     ).one()
-    version_id = await add_version(s, row.id, data, body, source_name=name)
+    version_id = await add_version(s, row.id, data, None, source_name=name)
     mark_changed(s, "project", project_id)
     return row.id, row.version, version_id
 
