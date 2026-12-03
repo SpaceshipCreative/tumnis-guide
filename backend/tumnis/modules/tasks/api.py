@@ -2970,6 +2970,7 @@ class QueuedTask(BaseModel):
     tainted: bool
     has_acceptance_criteria: bool
     queued_at: datetime
+    queued_by: str | None = None
     may_run_unattended: bool
 
 
@@ -3057,6 +3058,7 @@ async def unattended_queue(s: AsyncSession) -> list[QueuedTask]:
             tainted=bool(row["tainted"]),
             has_acceptance_criteria=not _blank(row["acceptance_criteria"]),
             queued_at=row["unattended_queued_at"],
+            queued_by=row["unattended_queued_by"],
             may_run_unattended=rules.may_run_unattended(_view(row)),
         )
         for row in rows
