@@ -32,27 +32,39 @@ jobs:
       SHA: ${{ github.event.workflow_run.head_sha }}
       COOLIFY_URL: ${{ vars.COOLIFY_URL }}
       COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
-      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
       # Two images (Scott decision 97): the app, and worker-extract's (the app-extract stage,
       # with Docling and its models), which compose.yaml pulls as the same tag plus `-extract`.
       # Both are pushed before Coolify is pointed at the commit.
-      - name: Build and push the images
+      - name: Build the images
         run: |
           set -euo pipefail
           image="${IMAGE,,}"
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -f deploy/Dockerfile --build-arg "VERSION=sha-$SHA" -t "$image:sha-$SHA" -t "$image:main" .
           docker build -f deploy/Dockerfile --build-arg "VERSION=sha-$SHA" --target app-extract \
             -t "$image:sha-$SHA-extract" -t "$image:main-extract" .
+      - name: Push the images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="${IMAGE,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push "$image:sha-$SHA"
           docker push "$image:main"
           docker push "$image:sha-$SHA-extract"
           docker push "$image:main-extract"
+      - name: Logout of GHCR
+        if: always()
+        run: docker logout ghcr.io || true
       - name: Point Coolify at this commit's image
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: scripts/deploy/coolify.sh set-env TUMNIS_VERSION "sha-$SHA"
       - name: Deploy and wait
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: scripts/deploy/coolify.sh deploy
