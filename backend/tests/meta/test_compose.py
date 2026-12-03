@@ -261,3 +261,27 @@ def test_rendered_compose_gives_hosted_keys_to_the_worker_only_when_the_file_has
         if name != "worker":
             leaked = sorted(set(service.get("environment") or {}) & set(HOSTED_KEYS))
             assert not leaked, f"{name} gets {leaked}"
+
+
+@pytest.mark.req("SEC-3", "FR-9.1")
+@pytest.mark.wp("P0-04")
+def test_issue_218_api_configures_forwarded_allow_ips() -> None:
+    """`api` in `compose.yaml` sets `FORWARDED_ALLOW_IPS` to a scoped proxy list (including
+    loopback and Docker's internal bridge network, never `*`), and both `.env.example` files
+    document the override so audit logs and rate limits see real client IPs."""
+    api_env = _environment(load_compose("compose.yaml")["services"]["api"])
+    raw = api_env.get("FORWARDED_ALLOW_IPS", "")
+    entries = [part.strip() for part in raw.split(",") if part.strip()]
+    assert entries, "compose.yaml api service must configure FORWARDED_ALLOW_IPS"
+    assert "*" not in entries
+    assert "127.0.0.1" in entries
+    nets = [ipaddress.ip_network(entry, strict=False) for entry in entries]
+    for net in nets:
+        assert any(
+            net.subnet_of(allowed)
+            for allowed in ALLOWED_HOST_NETWORKS
+            if net.version == allowed.version
+        ), f"FORWARDED_ALLOW_IPS default {net} must stay within private/loopback networks"
+    assert any(ipaddress.ip_address("172.18.0.2") in net for net in nets)
+    for example in (DEPLOY / ".env.example", REPO / ".env.example"):
+        assert "FORWARDED_ALLOW_IPS" in example.read_text(), str(example)

@@ -62,6 +62,10 @@ services:
     environment:
       <<: *env
       METRICS_TOKEN_FILE: /run/secrets/tumnis_metrics_token # bearer for /metrics (P0-27)
+      # Trusted reverse-proxy IPs/CIDRs for uvicorn's ProxyHeadersMiddleware (X-Forwarded-For /
+      # X-Forwarded-Proto). Scoped to loopback and Docker's default bridge range (never `*`);
+      # override in .env if your reverse proxy uses a different internal address pool.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
       - /etc/tumnis/secrets:/run/secrets:ro
       - db_tls_ca:/etc/tumnis/tls:ro
