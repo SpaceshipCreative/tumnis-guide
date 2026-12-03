@@ -413,6 +413,7 @@ async def authorize_call(op: SurfaceOp, caller: Caller, raw: Mapping[str, Any]) 
         raise _not_found()
     policy = RoutePolicy(auth="session_or_key", scopes=frozenset({op.scope}))
     authorize(principal, policy, None)
+    routing.check_nul_document(raw)
     project_id = await _project(op, caller, raw)
     if project_id is not None:
         authorize(principal, policy, project_id)
@@ -439,7 +440,6 @@ async def invoke(
     except ProblemError as exc:
         data, unsupported = dict(raw), exc
     await authorize_call(op, caller, data)
-    routing.check_nul_document(raw)
     if unsupported is not None:
         raise unsupported
     if door == "rest" and caller.principal.kind == "session" and not op.session_twin_allowed:
