@@ -92,10 +92,13 @@ async def spoken_focus_message(
 
 
 async def _is_local_only(project_id: UUID, local_only: bool | None) -> bool:
+    """Resolve whether `project_id` must stay local (Data flow rule 6). Fails closed (`True`)
+    when neither an explicit `local_only` nor a workspace context is available, so a non-local
+    endpoint is never called without confirming the project's flag."""
     if local_only is not None:
         return local_only
     if tenancy.current() is None:
-        return False
+        return True
     return await projects.local_decisions_only(project_id)
 
 

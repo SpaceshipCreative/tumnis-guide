@@ -294,6 +294,14 @@ async def test_issue_212_local_decisions_only_blocks_non_local_generation(
     assert spoken is None
     assert fake.calls == []
 
+    # Without a workspace context or explicit `local_only`, non-local endpoints fail closed.
+    assert (
+        await placeholder_first_action(title=TITLE, project_name=PROJECT, project_id=PROJECT_ID)
+        is None
+    )
+    assert await spoken_focus_message(text="Focus check-in.", project_id=PROJECT_ID) is None
+    assert fake.calls == []
+
     # A local LAN endpoint is still allowed for local_decisions_only projects.
     configure_generation(
         GenerationSettings(base_url="http://192.168.1.50:8000", model="Qwen/Qwen2.5-3B"),
