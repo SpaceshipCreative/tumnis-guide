@@ -722,6 +722,30 @@ class _RunnerSocket:
             )
 
     async def _health_report(self, message: HealthReport) -> None:
+        """The runner's answer to a `health_check` (#55): accepted only from the runner
+        (in this workspace) to which the matching `health_check` for `message.profile` was
+        dispatched. Also acks that outbound row in case the runner's ack was lost."""
+        async with tenant_session(self.ctx) as s:
+            payload = await s.scalar(
+                update(_messages)
+                .where(
+                    _messages.c.message_id == uuid5(message.request_id, "health_check"),
+                    _messages.c.direction == "out",
+                    _messages.c.type == "health_check",
+                    _messages.c.runner_id == self.runner_id,
+                )
+                .values(
+                    status="acked",
+                    acked_at=func.coalesce(_messages.c.acked_at, self.now()),
+                )
+                .returning(_messages.c.payload)
+            )
+        if not isinstance(payload, dict) or payload.get("profile") != message.profile:
+            _log.warning(
+                "dropped a health report for a check not sent to this runner",
+                extra={"request": str(message.request_id), "runner": str(self.runner_id)},
+            )
+            return
         try:
             await self.hub.client().send_async(
                 api.health_workflow_id(message.request_id),
