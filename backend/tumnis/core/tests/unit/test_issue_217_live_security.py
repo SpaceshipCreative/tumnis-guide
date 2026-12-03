@@ -54,6 +54,13 @@ async def test_issue_217_live_socket_rejects_project_limited_and_readless_keys()
             scopes=frozenset({"tasks:write"}),
             project_ids=None,
         ),
+        Principal(
+            kind="api_key",
+            workspace_id=ws_id,
+            subject_id=uuid.uuid4(),
+            scopes=frozenset({"context:read"}),
+            project_ids=None,
+        ),
     ]
 
     class FakeWebSocket:

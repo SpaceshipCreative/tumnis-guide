@@ -31,10 +31,12 @@ async def test_issue_217_logout_and_revoke_session_emit_live_revocation(
     sess_3 = uuid.uuid4()
     principal = Principal(kind="session", workspace_id=ws_id, subject_id=user_id, session_id=sess_1)
 
-    revoked_calls: list[tuple[str, uuid.UUID]] = []
+    revoked_calls: list[tuple[str, uuid.UUID, uuid.UUID | None]] = []
 
-    def spy_revoke_live(_s: Any, kind: str, target_id: uuid.UUID) -> None:
-        revoked_calls.append((kind, target_id))
+    def spy_revoke_live(
+        _s: Any, kind: str, target_id: uuid.UUID, *, workspace_id: uuid.UUID | None = None
+    ) -> None:
+        revoked_calls.append((kind, target_id, workspace_id))
 
     async def fake_revoke(_s: Any, _uid: uuid.UUID, _sid: uuid.UUID, _now: datetime) -> bool:
         return True
@@ -58,8 +60,8 @@ async def test_issue_217_logout_and_revoke_session_emit_live_revocation(
     await api.revoke_other_sessions(fake_s, principal, now=NOW)
 
     assert revoked_calls == [
-        ("session", sess_1),
-        ("session", sess_2),
-        ("session", sess_2),
-        ("session", sess_3),
+        ("session", sess_1, ws_id),
+        ("session", sess_2, ws_id),
+        ("session", sess_2, ws_id),
+        ("session", sess_3, ws_id),
     ]

@@ -44,9 +44,9 @@ RETRY_MAX_S: Final = 30.0
 QUEUE_MAX: Final = 1000
 POLICY_VIOLATION: Final = 1008
 SERVICE_RESTART: Final = 1012
-# Who may listen: people signed in, and unrestricted workspace API keys holding a read scope.
+# Who may listen: people signed in, and unrestricted workspace API keys holding `tasks:read`.
 LIVE_KINDS: Final = frozenset({"session", "api_key"})
-LIVE_READ_SCOPES: Final = frozenset({"tasks:read", "context:read"})
+LIVE_READ_SCOPES: Final = frozenset({"tasks:read"})
 _WS_TO_HTTP: Final = {"ws": "http", "wss": "https", "http": "http", "https": "https"}
 
 _MARKS: Final = "tumnis_live_marks"
@@ -58,7 +58,7 @@ _NOTIFY = text(
 )
 _REVOKE_NOTIFY = text(
     "SELECT pg_notify(:channel, json_build_object("
-    "'ws', current_setting('app.workspace_id', true), "
+    "'ws', COALESCE(CAST(:ws AS text), current_setting('app.workspace_id', true)), "
     "'revoke', CAST(:kind AS text), 'id', CAST(:id AS text))::text)"
 )
 _log = logging.getLogger(__name__)
@@ -97,11 +97,14 @@ def revoke_live(
     session: AsyncSession | Session,
     kind: Literal["session", "api_key", "user"],
     target_id: UUID,
+    *,
+    workspace_id: UUID | None = None,
 ) -> None:
     """Disconnect open `/ws` sockets owned by a revoked session, API key, or user when
     this transaction commits (#217)."""
     sync = session.sync_session if isinstance(session, AsyncSession) else session
-    sync.info.setdefault(_REVOKES, set()).add((kind, str(target_id)))
+    ws_str = "" if workspace_id is None else str(workspace_id)
+    sync.info.setdefault(_REVOKES, set()).add((kind, str(target_id), ws_str))
 
 
 @event.listens_for(Session, "after_flush")
@@ -116,14 +119,17 @@ def _mark_models(session: Session, _flush: UOWTransaction) -> None:
 @event.listens_for(Session, "before_commit")
 def _emit_marked(session: Session) -> None:
     marks: set[tuple[str, str]] | None = session.info.pop(_MARKS, None)
-    revokes: set[tuple[str, str]] | None = session.info.pop(_REVOKES, None)
+    revokes: set[tuple[str, str, str]] | None = session.info.pop(_REVOKES, None)
     if not marks and not revokes:
         return
     connection = session.connection()
     for entity, row_id in sorted(marks or ()):
         connection.execute(_NOTIFY, {"channel": LIVE_CHANNEL, "entity": entity, "id": row_id})
-    for kind, target_id in sorted(revokes or ()):
-        connection.execute(_REVOKE_NOTIFY, {"channel": LIVE_CHANNEL, "kind": kind, "id": target_id})
+    for kind, target_id, ws_str in sorted(revokes or ()):
+        connection.execute(
+            _REVOKE_NOTIFY,
+            {"channel": LIVE_CHANNEL, "ws": ws_str or None, "kind": kind, "id": target_id},
+        )
 
 
 @event.listens_for(Session, "after_rollback")
@@ -189,8 +195,9 @@ class LiveHub:
         return False
 
     def dispatch(self, payload: str) -> None:
+        body: Any = None
         try:
-            body: Any = json.loads(payload)
+            body = json.loads(payload)
             workspace_id = UUID(body["ws"])
             if "revoke" in body:
                 revoke_kind = str(body["revoke"])
@@ -201,6 +208,8 @@ class LiveHub:
                 return
             message = LiveMessage(str(body["entity"]), str(body["id"]))
         except (ValueError, KeyError, TypeError):
+            if isinstance(body, dict) and "revoke" in body:
+                _log.warning("dropped live revocation payload without valid workspace/id")
             return  # no workspace in context, or not ours
         for sub in tuple(self._subscribers.get(workspace_id, {}).values()):
             self._deliver(sub.queue, sub.loop, message)
