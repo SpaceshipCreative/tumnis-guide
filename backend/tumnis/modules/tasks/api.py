@@ -1217,7 +1217,7 @@ async def set_ai_label(
     row = await _row(s, task_id, lock=True)
     if not may_auto_label(row["label_source"]) or _retitled(row, for_title):
         return None
-    values = {
+    values: dict[str, Any] = {
         "label": label,
         "label_source": source,
         "label_reason": reason,
@@ -1225,6 +1225,9 @@ async def set_ai_label(
         "label_decision_id": decision_id,
         "label_suggestion": None,
     }
+    cleared_estimate = label == Label.AI and row["estimate_minutes"] is not None
+    if cleared_estimate:
+        values["estimate_minutes"] = None
     updated = (
         (
             await s.execute(
@@ -1243,13 +1246,20 @@ async def set_ai_label(
     )
     if updated is None:
         return None
-    await _changed(s, updated, ["label", "label_reason", "label_source"], now)
+    changed_fields = ["label", "label_reason", "label_source"]
+    before_change: dict[str, Any] = {"label": row["label"], **_label_meta(row)}
+    after_change: dict[str, Any] = {"label": str(label), **_label_meta(updated)}
+    if cleared_estimate:
+        changed_fields.append("estimate_minutes")
+        before_change["estimate_minutes"] = row["estimate_minutes"]
+        after_change["estimate_minutes"] = None
+    await _changed(s, updated, changed_fields, now)
     return await record_change(
         s,
         SYSTEM_ACTOR,
         task_id,
-        {"label": row["label"], **_label_meta(row)},
-        {"label": str(label), **_label_meta(updated)},
+        before_change,
+        after_change,
     )
 
 
