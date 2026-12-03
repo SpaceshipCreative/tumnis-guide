@@ -274,11 +274,17 @@ def _cap(body: str) -> str:
 
 
 def _task_change(payload: dict[str, Any], at: datetime) -> _Change:
-    doc = _TaskDoc.model_validate(payload["doc"])
+    raw_doc = payload["doc"]
+    doc = _TaskDoc.model_validate(raw_doc)
+    project_id = (
+        doc.project_id
+        if isinstance(raw_doc, dict) and "project_id" in raw_doc
+        else payload.get("project_id")
+    )
     return _Change(
         entity_type="task",
         entity_id=payload["task_id"],
-        project_id=doc.project_id or payload.get("project_id"),
+        project_id=project_id,
         title=doc.title,
         body=_cap(doc.body),
         deleted=doc.deleted,
@@ -325,7 +331,7 @@ _UPSERT: Final = text(
             COALESCE(CAST(:title AS text), ''), COALESCE(CAST(:body AS text), ''), :at,
             CASE WHEN CAST(:deleted AS boolean) THEN CAST(:at AS timestamptz) END)
     ON CONFLICT (workspace_id, entity_type, entity_id) DO UPDATE SET
-      project_id = COALESCE(EXCLUDED.project_id, si.project_id),
+      project_id = EXCLUDED.project_id,
       title = CASE WHEN CAST(:title AS text) IS NULL THEN si.title ELSE EXCLUDED.title END,
       body = CASE WHEN CAST(:body AS text) IS NULL THEN si.body ELSE EXCLUDED.body END,
       deleted_at = CASE WHEN CAST(:deleted AS boolean) IS NULL THEN si.deleted_at
