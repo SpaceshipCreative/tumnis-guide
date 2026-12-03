@@ -1320,9 +1320,22 @@ _limits: dict[str, float | None] = {
 }
 
 
+SUPERVISE_PREFIX: Final = "supervise:"
+
+
 def dispatch_workflow_id(run_id: UUID) -> str:
     """A `dispatch_run` workflow's id is its run's id: enqueueing it twice runs it once."""
     return str(run_id)
+
+
+def is_dispatched_workflow(run_id: UUID, workflow_id: str | None) -> bool:
+    """Whether `workflow_id` belongs to a `dispatch_run` or post-deploy `supervise_run`
+    workflow for `run_id` (both are driven by `run.signal`, unlike `run_skill`; #223)."""
+    if workflow_id is None:
+        return False
+    return workflow_id == dispatch_workflow_id(run_id) or workflow_id.startswith(
+        f"{SUPERVISE_PREFIX}{run_id}:"
+    )
 
 
 def configure_runs(

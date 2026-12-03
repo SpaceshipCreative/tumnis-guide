@@ -923,7 +923,16 @@ class Supervision(BaseModel):
 
 
 def supervise_workflow_id(run_id: UUID, version: str) -> str:
-    return f"supervise:{run_id}:{version}"
+    return f"{api.SUPERVISE_PREFIX}{run_id}:{version}"
+
+
+def _dispatched_workflow_clause() -> Any:
+    """SQL predicate matching both `dispatch_run` (`<run_id>`) and post-deploy
+    `supervise_run` (`supervise:<run_id>:<version>`) workflow IDs (#223)."""
+    run_text = cast(_runs.c.id, Text)
+    return (_runs.c.workflow_id == run_text) | _runs.c.workflow_id.startswith(
+        api.SUPERVISE_PREFIX + run_text + ":"
+    )
 
 
 @DBOS.step()
@@ -1043,15 +1052,15 @@ async def sweep_workspace_step(workspace_id: str, now: datetime) -> list[tuple[s
         if not offline:
             return []
         profiles = select(_profiles.c.id).where(_profiles.c.runner_id.in_(offline))
-        # A dispatch_run run (its workflow id is its run id) is ended by its workflow, told
-        # through run.signal in this transaction (P2-04): the log, tokens and run.finished
-        # follow its one end path.
+        # A dispatch_run or post-deploy supervise_run run is ended by its workflow, told
+        # through run.signal in this transaction (P2-04, #223): the log, tokens and
+        # run.finished follow its one end path.
         dispatched = (
             await s.execute(
                 select(_runs.c.id).where(
                     _runs.c.status.in_((RunStatus.RUNNING.value, RunStatus.WAITING_ON_HUMAN.value)),
                     _runs.c.profile_id.in_(profiles),
-                    _runs.c.workflow_id == cast(_runs.c.id, Text),
+                    _dispatched_workflow_clause(),
                 )
             )
         ).all()
@@ -1067,7 +1076,7 @@ async def sweep_workspace_step(workspace_id: str, now: datetime) -> list[tuple[s
                 .where(
                     _runs.c.status == "running",
                     _runs.c.profile_id.in_(profiles),
-                    _runs.c.workflow_id.is_distinct_from(cast(_runs.c.id, Text)),
+                    _runs.c.workflow_id.is_(None) | ~_dispatched_workflow_clause(),
                 )
                 .values(status="runner_lost", finished_at=now, error="runner_lost")
                 .returning(_runs.c.id, _runs.c.workflow_id)
@@ -2111,21 +2120,20 @@ async def profile_health_sweep(scheduled_at: datetime, context: Any) -> int:
 
 
 @DBOS.step()
-async def active_dispatch_runs_step(workspace_id: str) -> list[str]:
-    """The workspace's active runs that a `dispatch_run` workflow serves or will serve (its
-    id is the run's id); `run_skill` runs keep their own path."""
+async def active_dispatch_runs_step(workspace_id: str) -> list[tuple[str, str]]:
+    """The workspace's active runs served by `dispatch_run` or post-deploy `supervise_run`,
+    as `(run_id, workflow_id)` pairs; `run_skill` runs keep their own path (#223)."""
     async with tenant_session(_ctx(workspace_id)) as s:
-        found: list[UUID] = list(
-            await s.scalars(
-                select(_runs.c.id).where(
+        found = (
+            await s.execute(
+                select(_runs.c.id, _runs.c.workflow_id).where(
                     _runs.c.status.in_(api.ACTIVE_RUN),
                     _runs.c.deleted_at.is_(None),
-                    (_runs.c.workflow_id.is_(None))
-                    | (_runs.c.workflow_id == cast(_runs.c.id, Text)),
+                    (_runs.c.workflow_id.is_(None)) | _dispatched_workflow_clause(),
                 )
             )
-        )
-        return [str(run_id) for run_id in found]
+        ).all()
+        return [(str(row.id), row.workflow_id or str(row.id)) for row in found]
 
 
 @DBOS.step()
@@ -2148,23 +2156,25 @@ async def fail_orphan_step(workspace_id: str, run_id: str, reason: str) -> bool:
 @DBOS.workflow(name="reconcile_runs")
 async def reconcile_runs(scheduled_at: datetime, context: Any) -> list[str]:
     """Scheduled hourly (DBOS passes the scheduled time and the schedule's context): fails
-    every active run whose `dispatch_run` workflow is CANCELLED, ERROR or past its recovery
-    attempts; returns their ids."""
+    every active run whose `dispatch_run` or `supervise_run` workflow is CANCELLED, ERROR
+    or past its recovery attempts; returns their run ids."""
     ended: list[str] = []
     for workspace_id in await list_workspaces_step():
         active = await active_dispatch_runs_step(workspace_id)
         if not active:
             continue
+        run_by_workflow = {workflow_id: run_id for run_id, workflow_id in active}
         dead = await DBOS.list_workflows_async(
-            workflow_ids=active,
+            workflow_ids=list(run_by_workflow),
             status=list(api.ENDED_WORKFLOW_REASONS),
             load_input=False,
             load_output=False,
         )
         for workflow in dead:
+            run_id = run_by_workflow[workflow.workflow_id]
             reason = api.ENDED_WORKFLOW_REASONS[str(workflow.status)]
-            if await fail_orphan_step(workspace_id, workflow.workflow_id, reason):
-                ended.append(workflow.workflow_id)
+            if await fail_orphan_step(workspace_id, run_id, reason):
+                ended.append(run_id)
     return ended
 
 
