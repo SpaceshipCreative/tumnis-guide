@@ -1114,6 +1114,7 @@ async def update_task(
     now: datetime | None = None,
     label_source: LabelSource | None = None,
     label_override: bool = True,
+    tainted: bool = False,
 ) -> TaskOut:
     """Changes the fields the patch sets at `version`; emits `task.updated` with the names
     of the fields whose value changed (R-06). Setting a label records who set it
@@ -1142,6 +1143,8 @@ async def update_task(
         values["label_suggestion"] = None
     if "first_action" in values:  # written here: no longer the placeholder or the agent's
         values[FIRST_ACTION_SOURCE] = None
+    if rules.raise_only(row["tainted"], tainted) != row["tainted"]:
+        values["tainted"] = True
     changed = [field for field, value in values.items() if row[field] != value]
     updated = await _versioned(s, task_id, version, values or {"updated_at": func.now()})
     if changed:

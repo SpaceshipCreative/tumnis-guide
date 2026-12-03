@@ -163,14 +163,7 @@ _WRITE_RUN = RoutePolicy(
 
 
 @router.post("/tasks/{task_id}/run", status_code=202)
-@route_policy(
-    RoutePolicy(
-        auth="session_or_key",
-        scopes=frozenset({"tasks:write"}),
-        idempotent=True,
-        project_param="lookup:tasks",
-    )
-)
+@route_policy(RoutePolicy(auth="session", idempotent=True))
 async def request_run(
     task_id: UUID, body: api.RunRequestIn, request: Request, session: SessionDep
 ) -> api.RunRequested:
@@ -209,7 +202,7 @@ async def list_run_events(
 
 
 @router.post("/runs/{run_id}/cancel", status_code=202)
-@route_policy(_WRITE_RUN)
+@route_policy(RoutePolicy(auth="session", idempotent=True))
 async def cancel_run(run_id: UUID, request: Request, session: SessionDep) -> api.RunOut:
     """Stop (FR-5.5): a queued run ends at once; a running one is stopped by its workflow
     through the agent's adapter (the api never calls out). An ended run is left as it is."""
