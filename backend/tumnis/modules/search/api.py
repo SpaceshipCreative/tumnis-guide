@@ -258,11 +258,13 @@ class _TaskDoc(BaseModel):
 
 
 class _Change(BaseModel):
-    """One row's new state; None leaves a column as it is."""
+    """One row's new state; None leaves a column as it is (`project_id_set` distinguishes
+    an explicit `project_id=None` clear from an omitted field)."""
 
     entity_type: EntityType
     entity_id: UUID
     project_id: UUID | None = None
+    project_id_set: bool = False
     title: str | None = None
     body: str | None = None
     deleted: bool | None = None
@@ -274,11 +276,16 @@ def _cap(body: str) -> str:
 
 
 def _task_change(payload: dict[str, Any], at: datetime) -> _Change:
-    doc = _TaskDoc.model_validate(payload["doc"])
+    raw_doc = payload["doc"]
+    doc = _TaskDoc.model_validate(raw_doc)
+    has_doc_project = isinstance(raw_doc, dict) and "project_id" in raw_doc
+    has_payload_project = "project_id" in payload
+    project_id = doc.project_id if has_doc_project else payload.get("project_id")
     return _Change(
         entity_type="task",
         entity_id=payload["task_id"],
-        project_id=doc.project_id or payload.get("project_id"),
+        project_id=project_id,
+        project_id_set=has_doc_project or has_payload_project,
         title=doc.title,
         body=_cap(doc.body),
         deleted=doc.deleted,
@@ -293,6 +300,7 @@ def _project_change(payload: dict[str, Any], at: datetime) -> _Change:
         entity_type="project",
         entity_id=payload["project_id"],
         project_id=payload["project_id"],
+        project_id_set=True,
         title=name,
         body=None if name is None else _cap(payload.get("goal") or ""),
         deleted=archived,
@@ -325,7 +333,8 @@ _UPSERT: Final = text(
             COALESCE(CAST(:title AS text), ''), COALESCE(CAST(:body AS text), ''), :at,
             CASE WHEN CAST(:deleted AS boolean) THEN CAST(:at AS timestamptz) END)
     ON CONFLICT (workspace_id, entity_type, entity_id) DO UPDATE SET
-      project_id = COALESCE(EXCLUDED.project_id, si.project_id),
+      project_id = CASE WHEN CAST(:project_id_set AS boolean)
+                        THEN EXCLUDED.project_id ELSE si.project_id END,
       title = CASE WHEN CAST(:title AS text) IS NULL THEN si.title ELSE EXCLUDED.title END,
       body = CASE WHEN CAST(:body AS text) IS NULL THEN si.body ELSE EXCLUDED.body END,
       deleted_at = CASE WHEN CAST(:deleted AS boolean) IS NULL THEN si.deleted_at
