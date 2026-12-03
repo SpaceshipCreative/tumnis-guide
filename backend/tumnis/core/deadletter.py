@@ -44,6 +44,7 @@ from tumnis.core.audit_router import require_session
 from tumnis.core.base import Base
 from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.errors import ProblemError
+from tumnis.core.idempotency import SessionDep
 from tumnis.core.pagination import Page, PageParams, page_params, paginate
 from tumnis.core.routing import RoutePolicy, route_policy, v1_router
 from tumnis.core.tenancy import WorkspaceContext
@@ -300,16 +301,17 @@ async def retry(
     *,
     expected_version: int,
     clock: Clock | None = None,
+    session: AsyncSession | None = None,
 ) -> DeadLetterOut:
     """open -> retrying; enqueues deliver_event through DBOSClient with workflow ID
     f"{event_id}:{subscriber}:retry:{retries+1}". Anything but 'open' -> 409
     dead_letter_not_open; another version -> 409 stale_version. Audited as
     `dead_letter.retried` in the same transaction (SEC-3)."""
-    async with tenancy.tenant_session(ctx) as session:
-        row = await DeadLetterRepo(session).transition(
+    async with tenancy.session_for(ctx, session) as s:
+        row = await DeadLetterRepo(s).transition(
             dead_letter_id, expected_version, to="retrying", retry=True
         )
-        await _audit(session, RETRIED, row, clock)
+        await _audit(s, RETRIED, row, clock)
         wf_id = f"{row['event_id']}:{row['subscriber']}:retry:{row['retries']}"
         # Enqueued before commit: if the enqueue fails the row stays open. The workflow ID
         # makes a repeated enqueue return the same workflow.
@@ -332,14 +334,13 @@ async def discard(
     *,
     expected_version: int,
     clock: Clock | None = None,
+    session: AsyncSession | None = None,
 ) -> DeadLetterOut:
     """open -> discarded: the item is closed and can no longer be retried. Audited as
     `dead_letter.discarded` in the same transaction (SEC-3)."""
-    async with tenancy.tenant_session(ctx) as session:
-        row = await DeadLetterRepo(session).transition(
-            dead_letter_id, expected_version, to="discarded"
-        )
-        await _audit(session, DISCARDED, row, clock)
+    async with tenancy.session_for(ctx, session) as s:
+        row = await DeadLetterRepo(s).transition(dead_letter_id, expected_version, to="discarded")
+        await _audit(s, DISCARDED, row, clock)
     return DeadLetterOut.model_validate(row)
 
 
@@ -389,18 +390,34 @@ async def get_dead_letters(
 @router.post("/{dead_letter_id}/retry")
 @route_policy(WRITE)
 async def post_retry(
-    dead_letter_id: uuid.UUID, body: VersionIn, ctx: Ctx, request: Request
+    dead_letter_id: uuid.UUID,
+    body: VersionIn,
+    ctx: Ctx,
+    request: Request,
+    session: SessionDep,
 ) -> DeadLetterOut:
     return await retry(
-        ctx, dead_letter_id, expected_version=body.version, clock=request.app.state.clock
+        ctx,
+        dead_letter_id,
+        expected_version=body.version,
+        clock=request.app.state.clock,
+        session=session,
     )
 
 
 @router.post("/{dead_letter_id}/discard")
 @route_policy(WRITE)
 async def post_discard(
-    dead_letter_id: uuid.UUID, body: VersionIn, ctx: Ctx, request: Request
+    dead_letter_id: uuid.UUID,
+    body: VersionIn,
+    ctx: Ctx,
+    request: Request,
+    session: SessionDep,
 ) -> DeadLetterOut:
     return await discard(
-        ctx, dead_letter_id, expected_version=body.version, clock=request.app.state.clock
+        ctx,
+        dead_letter_id,
+        expected_version=body.version,
+        clock=request.app.state.clock,
+        session=session,
     )
