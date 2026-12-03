@@ -1472,7 +1472,17 @@ async def request_run(  # the plan's signature, plus the context and session
         if refusal is not None:
             raise _refusal(refusal)
         assert profile is not None  # noqa: S101  # can_dispatch refused a missing one
-        run_id = delegation_id or uuid7()
+        run_tainted = task.tainted
+        if rerun_of is not None:
+            prev = (
+                await s.execute(
+                    select(_runs.c.tainted, _runs.c.delegation_id).where(_runs.c.id == rerun_of)
+                )
+            ).first()
+            if prev is not None:
+                run_tainted = run_tainted or bool(prev.tainted)
+                delegation_id = delegation_id or prev.delegation_id
+        run_id = uuid7() if rerun_of is not None else (delegation_id or uuid7())
         try:
             async with s.begin_nested():
                 await s.execute(
@@ -1484,7 +1494,7 @@ async def request_run(  # the plan's signature, plus the context and session
                         kind=kind.value,
                         status=RunStatus.QUEUED.value,
                         correlation_id=f"run:{run_id}",
-                        tainted=task.tainted,
+                        tainted=run_tainted,
                         rerun_of=rerun_of,
                     )
                 )
