@@ -45,9 +45,7 @@ async def test_issue_214_start_or_refuse_rechecks_locked_task_taint(
         queued_at=NOW - timedelta(hours=1),
         may_run_unattended=True,
     )
-    locked_tainted = stale_clean.model_copy(
-        update={"tainted": True, "may_run_unattended": False}
-    )
+    locked_tainted = stale_clean.model_copy(update={"tainted": True, "may_run_unattended": False})
 
     refused_codes: list[str] = []
     dispatched: list[uuid.UUID] = []
