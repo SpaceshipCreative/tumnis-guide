@@ -207,3 +207,27 @@ def test_prefix_mapping() -> None:
 def test_change_needs_one_side() -> None:
     with pytest.raises(ValueError, match="needs"):
         s3_change(None, None)
+
+
+@pytest.mark.req("FR-15.11")
+@pytest.mark.wp("P3-13")
+@pytest.mark.parametrize(
+    "action",
+    [
+        "admin:CreateServiceAccount",
+        "admin:AttachUserOrGroupPolicy",
+        "admin:AddUserToGroup",
+        "admin:CreatePolicy",
+        "ADMIN:CreateServiceAccount",
+        "*:*ServiceAccount",
+    ],
+)
+def test_issue_211_minio_rejects_any_admin_action(action: str) -> None:
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [*READ_ONLY["Statement"], _statement([action], ["arn:minio:admin:::*"])],
+    }
+    caps = minio_key_capabilities(policy, BUCKET, ["acme/"])
+    assert caps.can_write is True
+    assert caps.can_delete is True
+    assert capabilities_acceptable(caps) == (False, "key_can_write")
