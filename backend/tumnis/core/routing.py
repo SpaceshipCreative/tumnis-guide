@@ -199,21 +199,18 @@ def _origin(url: str) -> str:
 
 def public_base_url(request: Request) -> str:
     """Configured `PUBLIC_BASE_URL` for external callback and webhook URLs (#216).
-    Refuses to fall back to the request's `Host` header (`request.base_url`) in prod,
-    preview, or hosted deployments."""
-    settings = getattr(request.app.state, "settings", None)
-    configured: str | None = getattr(settings, "public_base_url", None)
+    Falls back to `request.base_url` only in local `dev` self-hosted deployments."""
+    settings = request.app.state.settings
+    configured: str | None = settings.public_base_url
     if configured:
         return configured
-    env = getattr(settings, "deployment_env", None)
-    mode = getattr(settings, "deployment_mode", None)
-    if env in {"prod", "preview"} or mode == "hosted":
-        raise ProblemError(
-            500,
-            "public_base_url_not_configured",
-            "PUBLIC_BASE_URL must be configured before building external callback URLs",
-        )
-    return str(request.base_url)
+    if settings.deployment_env == "dev" and settings.deployment_mode != "hosted":
+        return str(request.base_url)
+    raise ProblemError(
+        500,
+        "public_base_url_not_configured",
+        "PUBLIC_BASE_URL must be configured before building external callback URLs",
+    )
 
 
 def _check_origin(request: Request) -> None:
