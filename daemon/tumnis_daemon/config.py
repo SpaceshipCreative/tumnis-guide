@@ -21,10 +21,19 @@ hermes_home = "/home/tumnis-agent/.hermes"  # P2-10; default: ~/.hermes of the d
 ```
 """
 
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
+
+from tumnis_daemon.container import (
+    DEFAULT_CPUS,
+    DEFAULT_MEMORY_LIMIT,
+    DEFAULT_PIDS_LIMIT,
+    DEFAULT_TMPFS_SIZE,
+    ContainerConfig,
+)
 
 AGENT_HOME: Final = Path("/home/tumnis-agent")  # R-26
 PATHS_DROPIN: Final = Path("/etc/systemd/system/tumnis-daemon.service.d/paths.conf")
@@ -53,8 +62,17 @@ class DaemonConfig:
     outbox_max_bytes: int = OUTBOX_MAX_BYTES
     # Hermes's home; a profile lives in <hermes_home>/profiles/<name> (P2-10's probes)
     hermes_home: Path = field(default_factory=lambda: Path.home() / ".hermes")
+    # Per-run container isolation for Hermes executions (#220)
+    container: ContainerConfig = field(default_factory=ContainerConfig)
 
     def read_token(self) -> str:
+        """Read the device token from systemd's `CREDENTIALS_DIRECTORY/runner-token` when
+        provided via `LoadCredential=`, else from `token_file` (#220)."""
+        cred_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+        if cred_dir:
+            cred = Path(cred_dir) / "runner-token"
+            if cred.is_file():
+                return cred.read_text(encoding="utf-8").strip()
         return self.token_file.read_text(encoding="utf-8").strip()
 
     @property
@@ -64,6 +82,23 @@ class DaemonConfig:
             return (self.template_dir / "VERSION").read_text(encoding="utf-8").strip() or None
         except OSError:
             return None
+
+
+def _load_container(raw: Any) -> ContainerConfig:
+    if not isinstance(raw, dict):
+        return ContainerConfig()
+    network = raw.get("network")
+    return ContainerConfig(
+        enabled=bool(raw.get("enabled", False)),
+        runtime=str(raw.get("runtime", "docker")),
+        image=str(raw.get("image", "")),
+        memory_limit=str(raw.get("memory_limit", DEFAULT_MEMORY_LIMIT)),
+        cpus=str(raw.get("cpus", DEFAULT_CPUS)),
+        pids_limit=int(raw.get("pids_limit", DEFAULT_PIDS_LIMIT)),
+        read_only_rootfs=bool(raw.get("read_only_rootfs", True)),
+        tmpfs_size=str(raw.get("tmpfs_size", DEFAULT_TMPFS_SIZE)),
+        network=None if network is None else str(network),
+    )
 
 
 def load_config(path: Path) -> DaemonConfig:
@@ -86,4 +121,5 @@ def load_config(path: Path) -> DaemonConfig:
         kill_grace_s=float(data.get("kill_grace_s", KILL_GRACE_S)),
         outbox_max_bytes=int(data.get("outbox_max_bytes", OUTBOX_MAX_BYTES)),
         hermes_home=Path(data.get("hermes_home", Path.home() / ".hermes")),
+        container=_load_container(data.get("container")),
     )

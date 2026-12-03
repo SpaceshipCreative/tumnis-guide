@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from tumnis_daemon import container as container_mod
 from tumnis_daemon import health
 from tumnis_daemon import worktree as worktree_mod
 from tumnis_daemon.config import DaemonConfig
@@ -268,9 +269,29 @@ async def execute(
     the result is `cancelled`."""
     if workdir is not None:
         query = write_query_file(workdir / ".tumnis", str(msg.packet["prompt_text"]))
+        workspace_dir = workdir
+        query_relpath = ".tumnis/query.txt"
     else:
-        query = write_query_file(run_dir_for(cfg, msg), str(msg.packet["prompt_text"]))
-    argv = hermes_argv(cfg, msg, query)
+        workspace_dir = run_dir_for(cfg, msg)
+        query = write_query_file(workspace_dir, str(msg.packet["prompt_text"]))
+        query_relpath = "query.txt"
+    env = run_env(cfg, msg)
+    container_name: str | None = None
+    if cfg.container.enabled:
+        argv, container_name = container_mod.build_run_argv(
+            cfg.container,
+            msg,
+            profile_dir=cfg.hermes_profiles_dir / msg.profile,
+            workspace_dir=workspace_dir,
+            query_relpath=query_relpath,
+            env=env,
+            state_dir=cfg.state_dir,
+            hermes_profiles_dir=cfg.hermes_profiles_dir,
+            token_file=cfg.token_file,
+            hermes_bin=cfg.hermes_bin,
+        )
+    else:
+        argv = hermes_argv(cfg, msg, query)
     loop = asyncio.get_running_loop()
     started = loop.time()
     proc = await asyncio.create_subprocess_exec(
@@ -279,7 +300,7 @@ async def execute(
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,  # never read: a pipe would only fill memory
-        env=run_env(cfg, msg),
+        env=env,
         start_new_session=True,
         limit=LINE_LIMIT,
     )
@@ -297,7 +318,11 @@ async def execute(
 
     limit = timeout_s if timeout_s is not None else msg.timeout_s
     grace = kill_grace_s if kill_grace_s is not None else cfg.kill_grace_s
-    outcome = await _supervise(proc, asyncio.create_task(pump()), cancel, limit, grace)
+    try:
+        outcome = await _supervise(proc, asyncio.create_task(pump()), cancel, limit, grace)
+    finally:
+        if container_name is not None:
+            await container_mod.force_remove_container(cfg.container.runtime, container_name)
     duration_ms = int((loop.time() - started) * 1000)
     result = build_result(
         msg,

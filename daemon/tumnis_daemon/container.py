@@ -1,0 +1,247 @@
+"""Isolated container execution for Hermes agent runs (#220, SEC-8, R-26).
+
+`tumnis-daemon` stays a single host service managing WebSocket transport, SQLite outbox,
+git mirror/worktree prep, and run lifecycle, while launching each Hermes execution inside
+a separate hardened container that mounts ONLY:
+
+1. The single target profile directory (`<hermes_profiles_dir>/<profile>`)
+2. The single active worktree (or per-run query directory when `workdir_policy == "none"`)
+
+The container never sees `/etc/tumnis`, `runner.token`, `/var/lib/tumnis-daemon/state.db`,
+`archives/*.tar.zst`, other profiles (such as `tumnis-master`), or `/var/run/docker.sock`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from tumnis_daemon.protocol import NAME_RE, SKILL_RE, Run
+
+CONTAINER_HOME: Final = "/home/agent"
+CONTAINER_HERMES_HOME: Final = f"{CONTAINER_HOME}/.hermes"
+CONTAINER_WORKDIR: Final = "/workspace"
+
+DEFAULT_MEMORY_LIMIT: Final = "2g"
+DEFAULT_CPUS: Final = "2.0"
+DEFAULT_PIDS_LIMIT: Final = 256
+DEFAULT_TMPFS_SIZE: Final = "512m"
+
+ALLOWED_RUNTIMES: Final = frozenset({"docker", "podman"})
+_IMAGE_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$")
+_LIMIT_RE: Final = re.compile(r"^[0-9]+(?:\.[0-9]+)?[kKmMgG]?$")
+_CONTAINER_NAME_PREFIX: Final = "tumnis-run-"
+_FORBIDDEN_HOST_PATHS: Final = (
+    Path("/etc/tumnis"),
+    Path("/var/run/docker.sock"),
+    Path("/run/docker.sock"),
+)
+
+
+class ContainerIsolationError(ValueError):
+    """Configuration or mount boundary violated container isolation invariants."""
+
+
+@dataclass(frozen=True)
+class ContainerConfig:
+    """Per-run container isolation settings (`[container]` in `daemon.toml`)."""
+
+    enabled: bool = False
+    runtime: str = "docker"
+    image: str = ""
+    memory_limit: str = DEFAULT_MEMORY_LIMIT
+    cpus: str = DEFAULT_CPUS
+    pids_limit: int = DEFAULT_PIDS_LIMIT
+    read_only_rootfs: bool = True
+    tmpfs_size: str = DEFAULT_TMPFS_SIZE
+    network: str | None = None
+
+
+def container_name_for(run_id: object) -> str:
+    """Deterministic container name for one run so cancel/timeout/shutdown can stop it."""
+    raw = re.sub(r"[^A-Za-z0-9_.-]", "-", str(run_id))
+    return f"{_CONTAINER_NAME_PREFIX}{raw}"
+
+
+def _validate_config(cfg: ContainerConfig) -> None:
+    if not cfg.enabled:
+        raise ContainerIsolationError("container isolation is not enabled")
+    runtime_name = Path(cfg.runtime).name
+    if not cfg.runtime or (
+        cfg.runtime not in ALLOWED_RUNTIMES
+        and not (Path(cfg.runtime).is_absolute() and runtime_name)
+    ):
+        raise ContainerIsolationError(f"unsupported container runtime: {cfg.runtime!r}")
+    if not cfg.image or not _IMAGE_RE.fullmatch(cfg.image):
+        raise ContainerIsolationError("container.image must be a valid image reference")
+    if cfg.pids_limit < 1:
+        raise ContainerIsolationError("container.pids_limit must be positive")
+    if not _LIMIT_RE.fullmatch(cfg.memory_limit):
+        raise ContainerIsolationError(f"invalid memory_limit: {cfg.memory_limit!r}")
+    if not _LIMIT_RE.fullmatch(cfg.cpus):
+        raise ContainerIsolationError(f"invalid cpus: {cfg.cpus!r}")
+    if not _LIMIT_RE.fullmatch(cfg.tmpfs_size):
+        raise ContainerIsolationError(f"invalid tmpfs_size: {cfg.tmpfs_size!r}")
+
+
+def _assert_safe_mount(
+    host_path: Path,
+    *,
+    state_dir: Path,
+    hermes_profiles_dir: Path,
+    token_file: Path,
+) -> Path:
+    resolved = host_path.resolve()
+    forbidden = [
+        *(p.resolve() for p in _FORBIDDEN_HOST_PATHS),
+        token_file.resolve(),
+        token_file.resolve().parent,
+        (state_dir / "state.db").resolve(),
+        (state_dir / "archives").resolve(),
+        state_dir.resolve(),
+        hermes_profiles_dir.resolve(),
+    ]
+    for bad in forbidden:
+        # Exact match on state_dir or hermes_profiles_dir is forbidden (only a single
+        # child profile dir or single worktree/run dir may be mounted).
+        if resolved == bad:
+            raise ContainerIsolationError(f"refused forbidden container mount: {resolved}")
+    for sensitive in (
+        *(p.resolve() for p in _FORBIDDEN_HOST_PATHS),
+        token_file.resolve(),
+        (state_dir / "state.db").resolve(),
+        (state_dir / "archives").resolve(),
+    ):
+        if resolved == sensitive or resolved.is_relative_to(sensitive):
+            raise ContainerIsolationError(f"refused sensitive container mount: {resolved}")
+    return resolved
+
+
+def build_run_argv(
+    container_cfg: ContainerConfig,
+    msg: Run,
+    *,
+    profile_dir: Path,
+    workspace_dir: Path,
+    query_relpath: str,
+    env: Mapping[str, str],
+    state_dir: Path,
+    hermes_profiles_dir: Path,
+    token_file: Path,
+    hermes_bin: str = "hermes",
+) -> tuple[list[str], str]:
+    """Build hardened `<runtime> run` argv isolating one Hermes run to its profile and
+    workspace only. Secret values (like `TUMNIS_TOKEN`) are passed by env var name (`-e VAR`),
+    never embedded in argv so they never appear in process listings or container inspect."""
+    _validate_config(container_cfg)
+    if not re.fullmatch(NAME_RE, msg.profile):
+        raise ContainerIsolationError("invalid profile name")
+    if not re.fullmatch(SKILL_RE, msg.skill):
+        raise ContainerIsolationError("invalid skill name")
+    if query_relpath.startswith("/") or ".." in Path(query_relpath).parts:
+        raise ContainerIsolationError("query_relpath must stay inside workspace")
+
+    safe_profile = _assert_safe_mount(
+        profile_dir,
+        state_dir=state_dir,
+        hermes_profiles_dir=hermes_profiles_dir,
+        token_file=token_file,
+    )
+    safe_workspace = _assert_safe_mount(
+        workspace_dir,
+        state_dir=state_dir,
+        hermes_profiles_dir=hermes_profiles_dir,
+        token_file=token_file,
+    )
+    if not safe_profile.is_relative_to(hermes_profiles_dir.resolve()):
+        raise ContainerIsolationError("profile mount must sit under hermes_profiles_dir")
+
+    cname = container_name_for(msg.run_id)
+    argv: list[str] = [
+        container_cfg.runtime,
+        "run",
+        "--rm",
+        "--init",
+        "--name",
+        cname,
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        f"--pids-limit={container_cfg.pids_limit}",
+        f"--memory={container_cfg.memory_limit}",
+        f"--cpus={container_cfg.cpus}",
+    ]
+    if container_cfg.read_only_rootfs:
+        argv.extend(
+            [
+                "--read-only",
+                "--tmpfs",
+                f"/tmp:rw,noexec,nosuid,size={container_cfg.tmpfs_size}",  # noqa: S108
+            ]
+        )
+    if container_cfg.network:
+        if container_cfg.network == "host":
+            raise ContainerIsolationError("host networking is forbidden for agent containers")
+        argv.extend(["--network", container_cfg.network])
+
+    container_profile = f"{CONTAINER_HERMES_HOME}/profiles/{msg.profile}"
+    argv.extend(
+        [
+            "--mount",
+            f"type=bind,src={safe_profile},dst={container_profile}",
+            "--mount",
+            f"type=bind,src={safe_workspace},dst={CONTAINER_WORKDIR}",
+            "--workdir",
+            CONTAINER_WORKDIR,
+            "-e",
+            f"HOME={CONTAINER_HOME}",
+            "-e",
+            f"HERMES_HOME={CONTAINER_HERMES_HOME}",
+        ]
+    )
+    # Forward only TUMNIS_TOKEN and HERMES_* by name (values live in subprocess env only).
+    for key in sorted(env):
+        if key == "TUMNIS_TOKEN" or key.startswith("HERMES_"):
+            argv.extend(["-e", key])
+
+    container_query = f"{CONTAINER_WORKDIR}/{query_relpath}"
+    argv.extend(
+        [
+            container_cfg.image,
+            hermes_bin,
+            "-p",
+            msg.profile,
+            "chat",
+            "--query-file",
+            container_query,
+            "-s",
+            msg.skill,
+            "--format",
+            "stream-json",
+            "--source",
+            "tool",
+        ]
+    )
+    return argv, cname
+
+
+async def force_remove_container(
+    runtime: str, container_name: str, *, timeout_s: float = 10.0
+) -> None:
+    """Best-effort `rm -f <container_name>` so cancelled or timed-out runs never leave
+    orphaned agent containers behind."""
+    with contextlib.suppress(OSError, TimeoutError):
+        proc = await asyncio.create_subprocess_exec(
+            runtime,
+            "rm",
+            "-f",
+            container_name,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await asyncio.wait_for(proc.wait(), timeout=timeout_s)

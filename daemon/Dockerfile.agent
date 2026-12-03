@@ -1,0 +1,20 @@
+# Isolated Hermes agent execution image (#220, SEC-8).
+# Bundles Hermes and the pinned GitHub MCP server binary inside the container so project
+# agent runs never need /var/run/docker.sock mounted from the host.
+FROM ghcr.io/github/github-mcp-server:v1.12.2 AS github-mcp
+
+FROM python:3.13-slim-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --home-dir /home/agent --uid 10001 --shell /bin/bash agent
+
+COPY --from=github-mcp /server/github-mcp-server /usr/local/bin/github-mcp-server
+COPY daemon/scripts/tumnis-github-mcp /usr/local/bin/tumnis-github-mcp
+RUN chmod 0755 /usr/local/bin/tumnis-github-mcp
+
+USER agent
+WORKDIR /workspace
+ENV HOME=/home/agent \
+    HERMES_HOME=/home/agent/.hermes

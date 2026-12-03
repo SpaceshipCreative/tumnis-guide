@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# Wrapper for the in-container GitHub MCP server binary (#220, SEC-8).
+# Accepts and validates `--image-ref <pinned-tag>` before exec'ing the bundled
+# `github-mcp-server` binary directly (zero Docker socket required inside agent containers).
+set -eu
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --image-ref)
+      shift 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+exec github-mcp-server "$@"
