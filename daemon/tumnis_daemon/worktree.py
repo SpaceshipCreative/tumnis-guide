@@ -80,7 +80,10 @@ def _validate_clone_url(cfg: DaemonConfig, url: str) -> bool:
         raise WorktreeRefused("the clone URL is not a valid URL")
     if _SCP_URL.fullmatch(url):
         return False
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise WorktreeRefused("the clone URL is malformed") from None
     scheme = parsed.scheme.lower()
     if scheme in ("https", "ssh") and parsed.hostname and not parsed.hostname.startswith("-"):
         return False
