@@ -689,6 +689,9 @@ async def send_to_agent(workspace_id: str, run_id: str) -> RunHandleData:
         packet = await _with_token(ctx, packet)
     except (auth.ScopeEscalation, ValueError) as exc:
         return handle.model_copy(update={"refused": f"no_packet: {exc}"[:200]})
+    if packet.tainted:
+        async with tenant_session(ctx) as s:
+            await s.execute(update(_runs).where(_runs.c.id == run).values(tainted=True))
     try:
         adapter = await api.adapter_for(row.profile_id, ctx=ctx)
         with use_workspace(ctx):  # the fake runner of compose.test plays in this workspace

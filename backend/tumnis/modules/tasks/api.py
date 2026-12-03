@@ -3033,6 +3033,20 @@ async def may_run_unattended_for(s: AsyncSession, task_id: UUID) -> bool:
     return rules.may_run_unattended(_view(await _row(s, task_id)))
 
 
+def _queued_task(row: Mapping[Any, Any]) -> QueuedTask:
+    return QueuedTask(
+        task_id=row["id"],
+        project_id=row["project_id"],
+        title=row["title"],
+        label=_label(row["label"]),
+        status=Status(row["status"]),
+        tainted=bool(row["tainted"]),
+        has_acceptance_criteria=not _blank(row["acceptance_criteria"]),
+        queued_at=row["unattended_queued_at"],
+        may_run_unattended=rules.may_run_unattended(_view(row)),
+    )
+
+
 async def unattended_queue(s: AsyncSession) -> list[QueuedTask]:
     """The live tasks of the workspace in context queued for the unattended window, in
     queued order (then id)."""
@@ -3047,31 +3061,40 @@ async def unattended_queue(s: AsyncSession) -> list[QueuedTask]:
         .mappings()
         .all()
     )
-    return [
-        QueuedTask(
-            task_id=row["id"],
-            project_id=row["project_id"],
-            title=row["title"],
-            label=_label(row["label"]),
-            status=Status(row["status"]),
-            tainted=bool(row["tainted"]),
-            has_acceptance_criteria=not _blank(row["acceptance_criteria"]),
-            queued_at=row["unattended_queued_at"],
-            may_run_unattended=rules.may_run_unattended(_view(row)),
+    return [_queued_task(row) for row in rows]
+
+
+async def lock_unattended_task(s: AsyncSession, task_id: UUID) -> QueuedTask | None:
+    """Locks and re-reads a queued task (`FOR UPDATE`) inside the dispatch transaction so
+    taint or eligibility changes made after listing cannot race past the refusal check (#214)."""
+    row = (
+        (
+            await s.execute(
+                select(_tasks)
+                .where(
+                    _tasks.c.id == task_id,
+                    _live(_tasks),
+                    _tasks.c.unattended_queued_at.is_not(None),
+                )
+                .with_for_update()
+            )
         )
-        for row in rows
-    ]
+        .mappings()
+        .first()
+    )
+    return None if row is None else _queued_task(row)
 
 
 async def consume_unattended(s: AsyncSession, task_id: UUID) -> bool:
     """Clears the task's queue flag in the caller's transaction (the tick, as it requests
-    the run): True when it was queued, False when another tick took it first."""
+    the run): True when it was queued and untainted, False otherwise."""
     taken = await s.scalar(
         update(_tasks)
         .where(
             _tasks.c.id == task_id,
             _live(_tasks),
             _tasks.c.unattended_queued_at.is_not(None),
+            _tasks.c.tainted.is_(False),
         )
         .values(unattended_queued_at=None, unattended_queued_by=None)
         .returning(_tasks.c.id)

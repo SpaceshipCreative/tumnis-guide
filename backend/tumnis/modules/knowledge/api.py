@@ -2847,12 +2847,20 @@ async def update_text_entry(
 
 
 async def add_link(
-    s: AsyncSession, project_id: UUID | None, url: str, title: str | None
+    s: AsyncSession,
+    project_id: UUID | None,
+    url: str,
+    title: str | None,
+    *,
+    origin: Literal["user_text", "agent"] = "user_text",
+    tainted: bool = False,
 ) -> DocumentDTO:
-    """A link kept as a knowledge item: trusted, never fetched (FR-15.5); the URL is its
-    `provider_url` and it has no body, version or chunks."""
+    """A link kept as a knowledge item: never fetched (FR-15.5); the URL is its
+    `provider_url` and it has no body, version or chunks. A person's link is trusted;
+    an agent's or tainted caller's link inherits agent trust and caller taint (#214)."""
     await _check_project(s, project_id)
-    trust, tainted = default_trust("link")
+    trust, by_origin = default_trust("agent" if origin == "agent" else "link")
+    is_tainted = tainted or by_origin
     row = (
         (
             await s.execute(
@@ -2862,7 +2870,7 @@ async def add_link(
                     title=title or url,
                     kind="link",
                     trust=trust,
-                    tainted=tainted,
+                    tainted=is_tainted,
                     provider_url=url,
                     content_hash=hashlib.sha256(url.encode()).digest(),
                     source=LINK_SOURCE,
@@ -3040,6 +3048,10 @@ async def edit_document(  # the patchable fields, each optional
         if not is_note(row) and row["source"] != AGENT_SOURCE:
             raise ProblemError(409, "not_text", "Only text entries can be edited here")
     if values:
+        if tainted:
+            values["tainted"] = True
+        if origin == "agent":
+            values["trust"] = "untrusted"
         dto = await _set_fields(s, document_id, values, version)
         version = dto.version
     if body_md is not None:

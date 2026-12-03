@@ -474,7 +474,14 @@ async def create_text_entry(
 async def add_link(body: LinkIn, request: Request, session: SessionDep) -> api.DocumentDTO:
     """A link as a knowledge item; its content is never fetched."""
     _scoped_ctx(request, body.project_id)
-    return await api.add_link(session, body.project_id, str(body.url), body.title)
+    return await api.add_link(
+        session,
+        body.project_id,
+        str(body.url),
+        body.title,
+        origin=_origin(request),
+        tainted=await _tainted(request),
+    )
 
 
 # DELETE /knowledge/documents/{document_id} (to the trash) is `delete_document` above: one
