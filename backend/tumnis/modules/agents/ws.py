@@ -648,7 +648,7 @@ class _RunnerSocket:
             run_status = None if run is None else run.status
             workflow_id = None if run is None else run.workflow_id
             cancelled = isinstance(message, ResultV2) and message.status == "cancelled"
-            dispatched_run = workflow_id == api.dispatch_workflow_id(message.run_id)
+            dispatched_run = api.is_dispatched_workflow(message.run_id, workflow_id)
             # Acked and ignored: after the protocol-1 fallback (the server cancelled the run
             # itself, and the old daemon ran it to the end anyway), and a dispatch_run
             # run's answer to our own stop (its log is closed).
