@@ -123,9 +123,7 @@ def _emit_marked(session: Session) -> None:
     for entity, row_id in sorted(marks or ()):
         connection.execute(_NOTIFY, {"channel": LIVE_CHANNEL, "entity": entity, "id": row_id})
     for kind, target_id in sorted(revokes or ()):
-        connection.execute(
-            _REVOKE_NOTIFY, {"channel": LIVE_CHANNEL, "kind": kind, "id": target_id}
-        )
+        connection.execute(_REVOKE_NOTIFY, {"channel": LIVE_CHANNEL, "kind": kind, "id": target_id})
 
 
 @event.listens_for(Session, "after_rollback")

@@ -103,9 +103,7 @@ async def test_issue_217_live_hub_revocation_closes_only_revoked_socket() -> Non
     q_sess_b = hub.subscribe(
         ws_id, principal_kind="session", credential_id=session_b, subject_id=user_id
     )
-    q_key_a = hub.subscribe(
-        ws_id, principal_kind="api_key", credential_id=key_a, subject_id=key_a
-    )
+    q_key_a = hub.subscribe(ws_id, principal_kind="api_key", credential_id=key_a, subject_id=key_a)
 
     hub.dispatch(json.dumps({"ws": str(ws_id), "revoke": "session", "id": str(session_a)}))
     await asyncio.sleep(0)

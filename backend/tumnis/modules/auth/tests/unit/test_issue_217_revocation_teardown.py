@@ -29,9 +29,7 @@ async def test_issue_217_logout_and_revoke_session_emit_live_revocation(
     sess_1 = uuid.uuid4()
     sess_2 = uuid.uuid4()
     sess_3 = uuid.uuid4()
-    principal = Principal(
-        kind="session", workspace_id=ws_id, subject_id=user_id, session_id=sess_1
-    )
+    principal = Principal(kind="session", workspace_id=ws_id, subject_id=user_id, session_id=sess_1)
 
     revoked_calls: list[tuple[str, uuid.UUID]] = []
 
