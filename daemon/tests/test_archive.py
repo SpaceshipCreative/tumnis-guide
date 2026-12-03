@@ -265,3 +265,34 @@ async def test_issue_219_archive_uses_data_filter_0600_mode_and_caps(
     )
     assert done.error_code is None
     assert stat.S_IMODE(Path(done.path).stat().st_mode) == 0o600
+
+
+@pytest.mark.req("FR-5.10", "SEC-8")
+@pytest.mark.wp("P2-18")
+def test_issue_219_archive_preserves_dir_mode_and_caps_pack(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Private 0700 directories stay 0700 on restore (not widened to umask 0755) and
+    `_pack` enforces the same member cap as `_extract`."""
+    import tarfile  # noqa: PLC0415
+
+    from tumnis_daemon import archive as archive_mod  # noqa: PLC0415
+
+    priv_dir = tarfile.TarInfo("secrets")
+    priv_dir.type = tarfile.DIRTYPE
+    priv_dir.mode = 0o700
+    p_priv = tmp_path / "priv_dir.tar.zst"
+    _make_pack(p_priv, [(priv_dir, None)])
+    out_priv = tmp_path / "out_priv"
+    out_priv.mkdir()
+    archive_mod._extract(p_priv, out_priv)
+    assert stat.S_IMODE((out_priv / "secrets").stat().st_mode) == 0o700
+
+    oversized_root = tmp_path / "oversized"
+    oversized_root.mkdir()
+    for i in range(4):
+        (oversized_root / f"f{i}.txt").write_text("x")
+    monkeypatch.setattr(archive_mod, "MAX_ARCHIVE_MEMBERS", 2, raising=False)
+    with pytest.raises(tarfile.FilterError):
+        archive_mod._pack(oversized_root, tmp_path / "oversized.tar.zst")

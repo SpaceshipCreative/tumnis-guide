@@ -162,10 +162,18 @@ def _member(name: str, st: os.stat_result, path: Path) -> tarfile.TarInfo | None
     return info
 
 
+MAX_ARCHIVE_MEMBERS: Final = 50_000
+MAX_ARCHIVE_BYTES: Final = 1024 * 1024 * 1024  # 1 GiB unpacked cap
+
+
 def _pack(root: Path, dest: Path) -> None:
     """Write `root` (the folder itself as `.`, then its tree) to `dest` as tar + zstd,
-    created atomically with mode 0600 so profile secrets are never world-readable."""
+    created atomically with mode 0600 so profile secrets are never world-readable.
+    Enforces the same member and byte caps as `_pack_manifest` and `_extract` so an
+    oversized profile is refused before archiving rather than archived un-restorably."""
     cctx = zstandard.ZstdCompressor(level=LEVEL)
+    members = 0
+    total_bytes = 0
     fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as raw:
         with (
@@ -174,22 +182,28 @@ def _pack(root: Path, dest: Path) -> None:
         ):
             top = _member(".", root.lstat(), root)
             if top is not None:
+                members += 1
                 tar.addfile(top)
             for rel, st, path in _walk(root):
                 info = _member(rel, st, path)
                 if info is None:
                     log.info("archive_skipped_special_file")
-                elif info.isreg():
+                    continue
+                members += 1
+                if members > MAX_ARCHIVE_MEMBERS:
+                    raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
+                if info.isreg():
+                    total_bytes += max(0, info.size)
+                    if total_bytes > MAX_ARCHIVE_BYTES:
+                        raise tarfile.FilterError(
+                            f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
+                        )
                     with path.open("rb") as f:
                         tar.addfile(info, f)
                 else:
                     tar.addfile(info)
         raw.flush()
         os.fsync(raw.fileno())
-
-
-MAX_ARCHIVE_MEMBERS: Final = 50_000
-MAX_ARCHIVE_BYTES: Final = 1024 * 1024 * 1024  # 1 GiB unpacked cap
 
 
 def _pack_manifest(pack: Path) -> Manifest:
@@ -228,10 +242,14 @@ def _pack_manifest(pack: Path) -> Manifest:
 def _restore_filter(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo:
     """`data_filter`'s safety checks (blocking absolute/escaping symlinks, path traversal,
     and group/world-writable or special mode bits). Only directories, regular files and
-    symlinks are allowed."""
+    symlinks are allowed. Preserves restrictive directory modes (e.g. 0700) with group
+    and other write stripped, since `data_filter` resets directory modes to `None`."""
     if not (member.isdir() or member.isreg() or member.issym()):
         raise tarfile.FilterError(f"refused archive member type for {member.name!r}")
-    return tarfile.data_filter(member, dest)
+    safe = tarfile.data_filter(member, dest)
+    if member.isdir():
+        safe = safe.replace(mode=member.mode & 0o755, deep=False)
+    return safe
 
 
 def _extract(pack: Path, dest: Path) -> None:
