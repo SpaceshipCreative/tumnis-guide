@@ -36,6 +36,8 @@ profile a key belongs to, whether it is the master's) through `register_caller_f
 resolvers that modules register (auth: a task token's run; P2-02: the profile's key).
 """
 
+import functools
+import inspect
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -238,11 +240,15 @@ class SurfaceOp:
 
 
 def op_module(op: SurfaceOp) -> str | None:
-    """The registered module owning `op` (explicit `op.module` or inferred from its handler's
-    `tumnis.modules.<name>.*` module path), or None for test-only ops."""
+    """The registered module owning `op` (explicit `op.module` or inferred from its unwrapped
+    handler's `tumnis.modules.<name>.*` module path), or None for test-only ops."""
     if op.module is not None:
         return op.module
-    mod = getattr(op.handler, "__module__", "")
+    handler: Any = op.handler
+    while isinstance(handler, functools.partial):
+        handler = handler.func
+    handler = inspect.unwrap(handler)
+    mod = getattr(handler, "__module__", "")
     parts = mod.split(".")
     if len(parts) >= 3 and parts[0] == "tumnis" and parts[1] == "modules":  # noqa: PLR2004
         candidate = parts[2]
@@ -269,6 +275,10 @@ def _check(op: SurfaceOp) -> None:
         raise InvalidOpError(f"{op.name}: an update's input names the version it read")
     if op.project_arg is not None and op.project_arg not in op.input_model.model_fields:
         raise InvalidOpError(f"{op.name}: project_arg {op.project_arg!r} is not an input field")
+    if op.module is not None and op.module not in modules.MODULES:
+        raise InvalidOpError(f"{op.name}: unknown module {op.module!r}")
+    if not op.name.startswith("_") and op_module(op) is None:
+        raise InvalidOpError(f"{op.name}: production op must belong to a registered module")
     for other in REGISTRY.values():
         if other.name == op.name:
             raise InvalidOpError(f"op {op.name!r} is registered twice")

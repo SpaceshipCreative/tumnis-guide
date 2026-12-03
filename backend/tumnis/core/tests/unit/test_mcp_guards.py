@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
 from tumnis.core import agent_surface, mcp_server, modules
 from tumnis.core.clock import FixedClock
@@ -114,6 +115,27 @@ async def test_issue_213_disabled_module_refused_on_authorize_and_invoke(
     assert (ws_exc.value.status, ws_exc.value.code) == (404, "not_found")
     assert seen == []
 
+    # Production ops (not prefixed with `_`) must resolve to a registered module at registration.
+    async def _orphan(call: agent_surface.SurfaceCall, inp: _QueryIn) -> _QueryOut:
+        return _QueryOut(q=inp.q)
+
+    orphan_op = agent_surface.SurfaceOp(
+        name="orphan_issue_213",
+        description="Orphan op without a registered module",
+        scope="tasks:read",
+        input_model=_QueryIn,
+        output_model=_QueryOut,
+        rest_method="GET",
+        rest_path="/v1/orphan/_test_issue_213",
+        write=False,
+        updates_existing=False,
+        project_arg=None,
+        project_resolver=None,
+        handler=_orphan,
+    )
+    with pytest.raises(agent_surface.InvalidOpError, match="registered module"):
+        agent_surface.register_op(orphan_op)
+
 
 async def test_issue_213_mcp_list_tools_hides_disabled_module(
     search_op: tuple[agent_surface.SurfaceOp, list[str]],
@@ -141,7 +163,7 @@ async def test_issue_213_mcp_list_tools_hides_disabled_module(
         request.state.principal = caller.principal
         return await call_next(request)
 
-    app.add_route(mcp_server.MCP_PATH, mcp_server.MCPEndpoint(), methods=["POST"])
+    app.router.routes.append(Route(mcp_server.MCP_PATH, mcp_server.MCPEndpoint(), methods=["POST"]))
 
     async with manager.run():
         transport = httpx.ASGITransport(app=app)

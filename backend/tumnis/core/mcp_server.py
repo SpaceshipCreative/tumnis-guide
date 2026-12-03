@@ -166,13 +166,19 @@ def build_server() -> Server[Any, Request]:
             else None
         )
         visible: list[types.Tool] = []
+        enabled_by_mod: dict[str, bool] = {}
         for op in agent_surface.ops():
             mod = agent_surface.op_module(op)
             if mod is not None:
-                if workspace_id is not None:
-                    if not await modules.enabled(mod, workspace_id):
-                        continue
-                elif modules.is_deployment_disabled(mod):
+                allowed = enabled_by_mod.get(mod)
+                if allowed is None:
+                    allowed = (
+                        await modules.enabled(mod, workspace_id)
+                        if workspace_id is not None
+                        else not modules.is_deployment_disabled(mod)
+                    )
+                    enabled_by_mod[mod] = allowed
+                if not allowed:
                     continue
             visible.append(tool_of(op))
         return visible
