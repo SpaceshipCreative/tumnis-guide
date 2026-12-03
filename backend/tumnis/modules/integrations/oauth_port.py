@@ -30,6 +30,7 @@ class OAuthServer(BaseModel):
     token_endpoint: str
     registration_endpoint: str | None = None
     scopes: list[str] = Field(default_factory=list)
+    iss_parameter_supported: bool = False
 
 
 class OAuthRefused(AdapterRejected):

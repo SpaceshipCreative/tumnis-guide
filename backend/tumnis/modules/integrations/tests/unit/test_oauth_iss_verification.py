@@ -93,6 +93,75 @@ async def test_issue_216_complete_oauth_rejects_mismatched_iss(
 
 @pytest.mark.req("SEC-9")
 @pytest.mark.wp("P3-02")
+async def test_issue_216_complete_oauth_rejects_missing_iss_when_server_advertises_rfc9207(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T-ISSUE-216-05
+    When the discovered authorization server advertises RFC 9207
+    (`authorization_response_iss_parameter_supported=True`), `complete_oauth` rejects a
+    callback that omits `iss`.
+    """
+    ws_id = uuid.uuid4()
+    conn_id = uuid.uuid4()
+    pending_id = uuid.uuid4()
+    ctx = WorkspaceContext(ws_id, ActorRef(f"user:{uuid.uuid4()}"))
+    server = OAuthServer(
+        resource="https://mcp.example.com",
+        issuer="https://auth.example.com",
+        authorization_endpoint="https://auth.example.com/authorize",
+        token_endpoint="https://auth.example.com/token",
+        iss_parameter_supported=True,
+    )
+    grant = api.OAuthGrant(
+        provider="fake",
+        code="secret-code",
+        code_verifier="verifier",
+        redirect_uri="https://app.example.com/v1/connections/oauth/callback",
+        iss=None,
+    )
+    consumed: list[uuid.UUID] = []
+    audited: list[datetime] = []
+
+    async def fake_read_grant(_ctx: WorkspaceContext, _pid: uuid.UUID) -> api.OAuthGrant:
+        return grant
+
+    async def fake_server_of(_ctx: WorkspaceContext, _cid: uuid.UUID) -> OAuthServer:
+        return server
+
+    async def fake_client_info(_self: Any) -> Any:
+        return SimpleNamespace(client_id="client-1")
+
+    async def fake_consume(_ctx: WorkspaceContext, pid: uuid.UUID) -> None:
+        consumed.append(pid)
+
+    async def fake_audit(_ctx: WorkspaceContext, *, now: datetime) -> None:
+        audited.append(now)
+
+    class SpyOAuth:
+        async def exchange(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("oauth.exchange must not be called when iss is missing")
+
+    monkeypatch.setattr(api, "read_oauth_grant", fake_read_grant)
+    monkeypatch.setattr(api, "oauth_server_of", fake_server_of)
+    monkeypatch.setattr(api.ConnectionTokenStorage, "get_client_info", fake_client_info)
+    monkeypatch.setattr(api, "consume_oauth_grant", fake_consume)
+    monkeypatch.setattr(api, "audit_state_mismatch", fake_audit)
+
+    status = await api.complete_oauth(
+        ctx,
+        conn_id,
+        pending_id,
+        oauth=SpyOAuth(),  # type: ignore[arg-type]
+        clock=FixedClock(NOW),
+        actor=str(ctx.actor),
+    )
+    assert status == api.ConnectionStatus.pending_auth
+    assert consumed == [pending_id]
+    assert audited == [NOW]
+
+
+@pytest.mark.req("SEC-9")
+@pytest.mark.wp("P3-02")
 def test_issue_216_integrations_base_url_refuses_host_fallback_in_prod() -> None:
     """T-ISSUE-216-02
     `integrations.router._base_url` uses configured `PUBLIC_BASE_URL` and refuses to fall
