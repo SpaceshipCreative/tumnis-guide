@@ -497,8 +497,11 @@ async def handle_purge(msg: PurgeArchive, cfg: DaemonConfig) -> None:
 
 async def archive(msg: Archive, state: "StateStore", cfg: DaemonConfig) -> None:
     """Answer an `archive` reliably (kept until the server acks it); a profile with a run
-    in progress (running or waiting for its turn) is refused, and incoming runs wait until
-    an in-flight archive completes (#228)."""
+    in progress (running or waiting for its turn) is refused, a duplicate resent archive
+    waits for the in-flight archive to finish so it can return the idempotent answer, and
+    incoming runs wait until an in-flight archive completes (#228)."""
+    while msg.profile in state.archiving_profiles:
+        await state.wait_if_archiving(msg.profile)
     if not state.begin_archive(msg.profile):
         await state.send_reliably(
             _archive_error(msg, "active_run", "a run of this profile is in progress")

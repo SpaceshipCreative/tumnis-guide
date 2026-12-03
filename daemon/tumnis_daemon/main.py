@@ -125,7 +125,8 @@ async def main(cfg: DaemonConfig) -> None:
             loop.add_signal_handler(sig, stop.set)
             installed_signals.append(sig)
     hermes = await hermes_version(cfg)
-    try:
+
+    async def _connect_loop() -> None:
         conn_iter = connect(
             f"{cfg.server_url}/ws/runner",
             additional_headers={"Authorization": f"Bearer {cfg.read_token()}"},
@@ -145,7 +146,25 @@ async def main(cfg: DaemonConfig) -> None:
                 state.ws = None
             if stop.is_set() or await _wait_or_stop(stop, RECONNECT_PAUSE_S):
                 break
+
+    loop_task = asyncio.create_task(_connect_loop())
+    stop_task = asyncio.create_task(stop.wait())
+    try:
+        done, pending = await asyncio.wait(
+            {loop_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for t in pending:
+            t.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await t
+        if loop_task in done and not loop_task.cancelled():
+            loop_task.result()
     finally:
+        for t in (loop_task, stop_task):
+            if not t.done():
+                t.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await t
         for sig in installed_signals:
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.remove_signal_handler(sig)

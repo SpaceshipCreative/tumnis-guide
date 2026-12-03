@@ -140,14 +140,24 @@ class StateStore:
         return [frame for frame in frames if frame is not None]
 
     async def replay_unacked(self, ws: Sender) -> None:
-        """Send every kept frame again, oldest first. On a protocol-1 session, messages it
-        cannot carry are dropped from the outbox (they would never be acked)."""
-        for message in self.outbox.unacked():
-            frame = render(message, self.protocol_version)
-            if frame is None:
-                self.outbox.ack([str(message["message_id"])])
-                continue
-            await ws.send(frame)
+        """Send every kept frame again, oldest first, looping until any frames enqueued by
+        background tasks during replay are also flushed, then expose `self.ws` synchronously
+        so no live frame is lost or reordered (#228). On protocol 1, unsupported messages
+        are dropped from the outbox."""
+        sent: set[str] = set()
+        while True:
+            pending = [m for m in self.outbox.unacked() if str(m.get("message_id")) not in sent]
+            if not pending:
+                break
+            for message in pending:
+                mid = str(message["message_id"])
+                frame = render(message, self.protocol_version)
+                if frame is None:
+                    self.outbox.ack([mid])
+                    sent.add(mid)
+                    continue
+                await ws.send(frame)
+                sent.add(mid)
 
     # --- runs ------------------------------------------------------------------------
 
