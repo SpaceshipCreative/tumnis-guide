@@ -163,9 +163,11 @@ def _member(name: str, st: os.stat_result, path: Path) -> tarfile.TarInfo | None
 
 
 def _pack(root: Path, dest: Path) -> None:
-    """Write `root` (the folder itself as `.`, then its tree) to `dest` as tar + zstd."""
+    """Write `root` (the folder itself as `.`, then its tree) to `dest` as tar + zstd,
+    created atomically with mode 0600 so profile secrets are never world-readable."""
     cctx = zstandard.ZstdCompressor(level=LEVEL)
-    with dest.open("xb") as raw:
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as raw:
         with (
             cctx.stream_writer(raw, closefd=False) as zw,
             tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
@@ -186,15 +188,24 @@ def _pack(root: Path, dest: Path) -> None:
         os.fsync(raw.fileno())
 
 
+MAX_ARCHIVE_MEMBERS: Final = 50_000
+MAX_ARCHIVE_BYTES: Final = 1024 * 1024 * 1024  # 1 GiB unpacked cap
+
+
 def _pack_manifest(pack: Path) -> Manifest:
     """The manifest of the files and symlinks inside a pack (read in one pass)."""
     entries: list[tuple[str, int, str]] = []
+    members = 0
+    total_bytes = 0
     with (
         pack.open("rb") as raw,
         zstandard.ZstdDecompressor().stream_reader(raw) as zr,
         tarfile.open(fileobj=zr, mode="r|") as tar,
     ):
         for member in tar:
+            members += 1
+            if members > MAX_ARCHIVE_MEMBERS:
+                raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
             if member.issym():
                 entries.append(_link_entry(member.name, member.linkname))
             elif member.isreg():
@@ -204,29 +215,46 @@ def _pack_manifest(pack: Path) -> Manifest:
                 digest = hashlib.sha256()
                 with f:
                     while chunk := f.read(CHUNK):
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_ARCHIVE_BYTES:
+                            raise tarfile.FilterError(
+                                f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
+                            )
                         digest.update(chunk)
                 entries.append((member.name, member.size, digest.hexdigest()))
     return Manifest.of(entries)
 
 
 def _restore_filter(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo:
-    """`tar_filter`'s safety checks, then the member's own permission bits back (without
-    setuid, setgid or sticky). Only directories, regular files and symlinks are packed;
-    anything else (a hard link, a device) is refused. Owners are never set: the daemon
-    never runs as root, and tarfile changes owners only for root."""
+    """`data_filter`'s safety checks (blocking absolute/escaping symlinks, path traversal,
+    and group/world-writable or special mode bits). Only directories, regular files and
+    symlinks are allowed."""
     if not (member.isdir() or member.isreg() or member.issym()):
         raise tarfile.FilterError(f"refused archive member type for {member.name!r}")
-    safe = tarfile.tar_filter(member, dest)
-    return safe.replace(mode=member.mode & PERMISSION_BITS, deep=False)
+    return tarfile.data_filter(member, dest)
 
 
 def _extract(pack: Path, dest: Path) -> None:
+    members = 0
+    total_bytes = 0
+
+    def _bounded_filter(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo:
+        nonlocal members, total_bytes
+        members += 1
+        if members > MAX_ARCHIVE_MEMBERS:
+            raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
+        if member.isreg():
+            total_bytes += max(0, member.size)
+            if total_bytes > MAX_ARCHIVE_BYTES:
+                raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes")
+        return _restore_filter(member, target)
+
     with (
         pack.open("rb") as raw,
         zstandard.ZstdDecompressor().stream_reader(raw) as zr,
         tarfile.open(fileobj=zr, mode="r|") as tar,
     ):
-        tar.extractall(dest, filter=_restore_filter)  # noqa: S202  # filtered: _restore_filter
+        tar.extractall(dest, filter=_bounded_filter)  # noqa: S202  # filtered: _bounded_filter
 
 
 # --- the daemon's files --------------------------------------------------------------------

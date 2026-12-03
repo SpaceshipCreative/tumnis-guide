@@ -174,3 +174,94 @@ async def test_restore_with_wrong_digest_leaves_profile_archived(
     assert not ph.home.exists()
     assert ph.name not in live_profiles(ph.cfg)
     assert Path(done.path).is_file()
+
+
+def _make_pack(path: Path, members: list[tuple[object, bytes | None]]) -> None:
+    import io  # noqa: PLC0415
+    import tarfile  # noqa: PLC0415
+
+    import zstandard  # noqa: PLC0415
+
+    cctx = zstandard.ZstdCompressor(level=1)
+    with (
+        path.open("wb") as raw,
+        cctx.stream_writer(raw, closefd=False) as zw,
+        tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
+    ):
+        for info, data in members:
+            assert isinstance(info, tarfile.TarInfo)
+            if data is not None:
+                tar.addfile(info, io.BytesIO(data))
+            else:
+                tar.addfile(info)
+
+
+@pytest.mark.req("FR-5.10", "SEC-8")
+@pytest.mark.wp("P2-18")
+async def test_issue_219_archive_uses_data_filter_0600_mode_and_caps(
+    tmp_profile_home: ProfileHome,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Archive restore uses tarfile.data_filter (blocking escaping and absolute symlinks and
+    stripping group/world-writable bits), caps archive member counts, and writes .tar.zst
+    files mode 0600."""
+    import tarfile  # noqa: PLC0415
+
+    from tumnis_daemon import archive as archive_mod  # noqa: PLC0415
+
+    # 1. Escaping relative symlink must be rejected.
+    escape_rel = tarfile.TarInfo(".env")
+    escape_rel.type = tarfile.SYMTYPE
+    escape_rel.linkname = "../tumnis-master/.env"
+    p_rel = tmp_path / "escape_rel.tar.zst"
+    _make_pack(p_rel, [(escape_rel, None)])
+    with pytest.raises(tarfile.FilterError):
+        archive_mod._extract(p_rel, tmp_path / "out_rel")
+
+    # 2. Absolute symlink must be rejected.
+    escape_abs = tarfile.TarInfo("secret")
+    escape_abs.type = tarfile.SYMTYPE
+    escape_abs.linkname = "/etc/passwd"
+    p_abs = tmp_path / "escape_abs.tar.zst"
+    _make_pack(p_abs, [(escape_abs, None)])
+    with pytest.raises(tarfile.FilterError):
+        archive_mod._extract(p_abs, tmp_path / "out_abs")
+
+    # 3. World-writable bits (0o777) must be stripped on extract.
+    ww = tarfile.TarInfo("run.sh")
+    ww.type = tarfile.REGTYPE
+    ww.mode = 0o777
+    ww.size = 4
+    p_ww = tmp_path / "ww.tar.zst"
+    _make_pack(p_ww, [(ww, b"ok\n\n")])
+    out_ww = tmp_path / "out_ww"
+    out_ww.mkdir()
+    archive_mod._extract(p_ww, out_ww)
+    extracted_mode = stat.S_IMODE((out_ww / "run.sh").stat().st_mode)
+    assert extracted_mode & 0o022 == 0, f"got world/group writable mode {oct(extracted_mode)}"
+
+    # 4. Member count cap rejects oversized archives.
+    members = []
+    for i in range(4):
+        info = tarfile.TarInfo(f"f{i}.txt")
+        info.type = tarfile.REGTYPE
+        info.size = 1
+        members.append((info, b"x"))
+    p_many = tmp_path / "many.tar.zst"
+    _make_pack(p_many, members)
+    monkeypatch.setattr(archive_mod, "MAX_ARCHIVE_MEMBERS", 2, raising=False)
+    out_many = tmp_path / "out_many"
+    out_many.mkdir()
+    with pytest.raises(tarfile.FilterError):
+        archive_mod._extract(p_many, out_many)
+
+    # 5. Created archive file is mode 0600.
+    monkeypatch.setattr(archive_mod, "MAX_ARCHIVE_MEMBERS", 50_000, raising=False)
+    ph = tmp_profile_home
+    done = await archive_mod.handle_archive(
+        _archive(ph.name, str(uuid.uuid4())),  # type: ignore[arg-type]
+        ph.cfg,
+    )
+    assert done.error_code is None
+    assert stat.S_IMODE(Path(done.path).stat().st_mode) == 0o600

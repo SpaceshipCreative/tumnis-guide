@@ -22,6 +22,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from tumnis_daemon.config import DaemonConfig
@@ -30,6 +31,9 @@ from tumnis_daemon.protocol import CodeLocation, PathLocation
 GIT_TIMEOUT_S: Final = 600.0  # a mirror clone of a large repository can take a while
 TUMNIS_DIR: Final = ".tumnis"  # the query file's folder in the worktree (git-ignored)
 _REF: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+_SCP_URL: Final = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._/@-]+$"
+)
 _ENV_KEEP: Final = frozenset({"PATH", "HOME", "LANG"})
 
 
@@ -37,11 +41,27 @@ class WorktreeRefused(Exception):  # noqa: N818  # the plan's word
     """The run's code location cannot get a worktree; the message says why."""
 
 
-def _git(cwd: Path | None, *args: str) -> str:
+def _git(cwd: Path | None, *args: str, allow_file: bool = False) -> str:
     env = {k: v for k, v in os.environ.items() if k in _ENV_KEEP}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    cmd = [
+        "git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.https.allow=always",
+        "-c",
+        "protocol.ssh.allow=always",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+    ]
+    if allow_file:
+        cmd.extend(["-c", "protocol.file.allow=always"])
+    cmd.extend(args)
     done = subprocess.run(  # noqa: S603  # fixed argv, no shell
-        ["git", "-c", "protocol.ext.allow=never", *args],  # noqa: S607  # git from PATH
+        cmd,
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -50,6 +70,23 @@ def _git(cwd: Path | None, *args: str) -> str:
         timeout=GIT_TIMEOUT_S,
     )
     return done.stdout
+
+
+def _validate_clone_url(cfg: DaemonConfig, url: str) -> bool:
+    """Verify `url` uses an allowed git transport (`https://`, `ssh://`, SCP `user@host:path`,
+    or `file://` only when `cfg.allow_local_clone_urls` is enabled). Returns whether
+    `protocol.file.allow=always` is needed."""
+    if not url or url.startswith("-") or any(c in url for c in ("\x00", "\n", "\r", " ", "\t")):
+        raise WorktreeRefused("the clone URL is not a valid URL")
+    if _SCP_URL.fullmatch(url):
+        return False
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.lower()
+    if scheme in ("https", "ssh") and parsed.hostname and not parsed.hostname.startswith("-"):
+        return False
+    if scheme == "file" and cfg.allow_local_clone_urls and parsed.path:
+        return True
+    raise WorktreeRefused(f"unsupported clone URL protocol: {scheme or 'local path'}")
 
 
 def worktrees_dir(cfg: DaemonConfig) -> Path:
@@ -131,17 +168,25 @@ def prepare(cfg: DaemonConfig, run_id: str, loc: CodeLocation) -> Path:
         repo = check_path(cfg, loc.path)
         _git(repo, "worktree", "add", "--detach", str(worktree), "HEAD")
     else:
-        if loc.clone_url.startswith("-"):
-            raise WorktreeRefused("the clone URL is not a URL")
+        allow_file = _validate_clone_url(cfg, loc.clone_url)
         branch = loc.default_branch
         if branch is not None and not _REF.fullmatch(branch):
             raise WorktreeRefused("the default branch is not a branch name")
         mirror = mirror_path(cfg, loc.clone_url)
         mirrors_dir(cfg).mkdir(mode=0o700, parents=True, exist_ok=True)
         if not mirror.exists():
-            _git(None, "clone", "--quiet", "--mirror", "--", loc.clone_url, str(mirror))
+            _git(
+                None,
+                "clone",
+                "--quiet",
+                "--mirror",
+                "--",
+                loc.clone_url,
+                str(mirror),
+                allow_file=allow_file,
+            )
         else:
-            _git(mirror, "fetch", "--quiet", "--prune", "origin")
+            _git(mirror, "fetch", "--quiet", "--prune", "origin", allow_file=allow_file)
         _git(mirror, "worktree", "add", "--detach", str(worktree), branch or "HEAD")
     _exclude_tumnis(worktree)
     (worktree / TUMNIS_DIR).mkdir(mode=0o700, exist_ok=True)
@@ -163,13 +208,28 @@ def owning_repo(worktree: Path) -> Path | None:
     return admin.parent.parent
 
 
+def _trusted_repo(cfg: DaemonConfig, repo: Path | None) -> Path | None:
+    """Keep `repo` only when it resolves under the daemon's mirror directory or an allowed
+    root, so a tampered `<worktree>/.git` cannot aim `git --git-dir` at an arbitrary path."""
+    if repo is None:
+        return None
+    try:
+        resolved = repo.resolve()
+    except OSError:
+        return None
+    trusted = [mirrors_dir(cfg).resolve(), *allowed_roots(cfg)]
+    if any(resolved.is_relative_to(root) for root in trusted):
+        return resolved
+    return None
+
+
 def remove(cfg: DaemonConfig, run_id: str) -> Path | None:
     """Remove the run's worktree and its registration; returns the owning repository's git
-    directory (None when there was none)."""
+    directory (None when there was none or `.git` pointed outside trusted roots)."""
     worktree = worktrees_dir(cfg) / run_id
     if not worktree.exists() and not worktree.is_symlink():
         return None
-    repo = owning_repo(worktree)
+    repo = _trusted_repo(cfg, owning_repo(worktree))
     if repo is not None:
         with contextlib.suppress(subprocess.SubprocessError, OSError):
             _git(None, f"--git-dir={repo}", "worktree", "remove", "--force", str(worktree))
