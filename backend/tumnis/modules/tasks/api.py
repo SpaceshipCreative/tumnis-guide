@@ -2010,7 +2010,16 @@ async def _raise_owner_taint(s: AsyncSession, task_id: UUID) -> None:
     await raise_taint(s, task_id)
 
 
+async def _task_owner_project(s: AsyncSession, task_id: UUID) -> UUID | None:
+    """integrations' hook: the project a live task belongs to, or None for Inbox/missing."""
+    project_id: UUID | None = await s.scalar(
+        select(_tasks.c.project_id).where(_tasks.c.id == task_id, _live(_tasks))
+    )
+    return project_id
+
+
 integrations.register_owner_taint("task", _raise_owner_taint)
+integrations.register_owner_project("task", _task_owner_project)
 
 
 async def _retention_holds(
@@ -2127,14 +2136,20 @@ async def link_context_item(
     context_item_id: UUID,
     *,
     now: datetime | None = None,
+    project_ids: frozenset[UUID] | None = None,
 ) -> TaskContextItemOut:
     """Links the task to outside content through a ContextItem (FR-14.2), the only way a
     task reaches a message, note, event, artifact, file or URL. Linking again keeps one
     link; a new (or restored) link emits `context_item.linked` (P2-03). 404 for a task or
-    context item the caller cannot see. A tainted item taints the task (`rules.raise_only`,
+    context item the caller cannot see (including a context item outside a project-limited
+    caller's `project_ids`, R-28). A tainted item taints the task (`rules.raise_only`,
     P2-08)."""
     row = await _row(s, task_id)
     item = await _context_item(s, context_item_id)
+    if project_ids is not None:
+        item_project = await integrations.context_item_project(s, item)
+        if item_project is None or item_project not in project_ids:
+            raise NotFound("context_items", context_item_id)
     link_id = await _link(s, actor, task_id, row["project_id"], item, now=now)
     if rules.raise_only(row["tainted"], item.tainted) != row["tainted"]:
         await raise_taint(s, task_id, now=now)

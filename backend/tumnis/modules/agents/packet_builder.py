@@ -682,7 +682,11 @@ async def _tainted_token_authors(s: AsyncSession, authors: set[str]) -> set[str]
 
 
 async def gather_inputs(
-    s: AsyncSession, task_id: UUID, *, profile_id: UUID | None = None
+    s: AsyncSession,
+    task_id: UUID,
+    *,
+    profile_id: UUID | None = None,
+    project_ids: frozenset[UUID] | None = None,
 ) -> PacketInputs:
     """A task's packet inputs, read through the owning modules' apis in the caller's
     transaction (404 for a task the caller cannot see). The passages are the ones
@@ -698,7 +702,7 @@ async def gather_inputs(
         folder = None
     linked = await tasks.context_item_ids(s, task_id)
     owned = await integrations.owned_context_item_ids(s, "task", task_id)
-    items = await integrations.context_item_texts(s, [*linked, *owned])
+    items = await integrations.context_item_texts(s, [*linked, *owned], project_ids=project_ids)
     history = await tasks.estimate_history(s, task.project_id)
     chosen = await knowledge.passages_for(s, task_id)
     hints: list[str] = []
@@ -1021,6 +1025,7 @@ async def packet_for_caller(
     run_id: UUID | None = None,
     profile_id: UUID | None = None,
     with_context: bool = True,
+    project_ids: frozenset[UUID] | None = None,
 ) -> TaskPacket:
     """`get_task_packet`: the task's packet as the caller would get it for a run, with no
     token (`callback.task_token: null`). The run is the caller's (a task token's) or a
@@ -1031,7 +1036,7 @@ async def packet_for_caller(
         return await enrich_packet(s, task_id, run_id=run_id, profile_id=profile_id)
     project = (await tasks.get_task(s, task_id)).project_id
     profile_id = profile_id or await _first_profile(s, project)
-    inputs = await gather_inputs(s, task_id, profile_id=profile_id)
+    inputs = await gather_inputs(s, task_id, profile_id=profile_id, project_ids=project_ids)
     if not with_context:
         inputs = inputs.model_copy(update={"context_items": []})
     return assemble(

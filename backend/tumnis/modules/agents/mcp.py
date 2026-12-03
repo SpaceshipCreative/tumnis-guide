@@ -92,6 +92,7 @@ async def _packet(call: surface.SurfaceCall, data: GetTaskPacketIn) -> TaskPacke
             run_id=call.caller.run_id,
             profile_id=call.caller.profile_id,
             with_context="context:read" in call.caller.scopes,
+            project_ids=call.project_ids,
         )
     except PacketTooLargeError as exc:
         raise ProblemError(422, "packet_too_large", str(exc)) from None

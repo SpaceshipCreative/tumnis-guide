@@ -36,6 +36,12 @@ READ_TASK = RoutePolicy(auth="session_or_key", scopes=READ, project_param="looku
 WRITE_TASK = RoutePolicy(
     auth="session_or_key", scopes=WRITE_SCOPE, idempotent=True, project_param="lookup:tasks"
 )
+LINK_CONTEXT_ITEM = RoutePolicy(
+    auth="session_or_key",
+    scopes=frozenset({"tasks:write", "context:read"}),
+    idempotent=True,
+    project_param="lookup:tasks",
+)
 CREATE = RoutePolicy(
     auth="session_or_key", scopes=WRITE_SCOPE, idempotent=True, project_param="body:project_id"
 )
@@ -333,17 +339,19 @@ async def add_comment(
 
 
 @router.post("/tasks/{task_id}/context-items", status_code=201)
-@route_policy(WRITE_TASK)
+@route_policy(LINK_CONTEXT_ITEM)
 async def link_context_item(
     task_id: UUID, body: ContextItemIn, request: Request, session: SessionDep
 ) -> api.TaskContextItemOut:
     """Links outside content by ContextItem id (FR-14.2); linking again keeps one link."""
+    principal = principal_of(request)
     return await api.link_context_item(
         session,
-        principal_of(request).actor,
+        principal.actor,
         task_id,
         body.context_item_id,
         now=_clock(request).now(),
+        project_ids=principal.project_ids,
     )
 
 
