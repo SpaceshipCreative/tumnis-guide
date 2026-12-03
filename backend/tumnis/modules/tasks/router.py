@@ -45,6 +45,7 @@ WRITE_PROJECT = RoutePolicy(
 )
 SESSION_READ = RoutePolicy(auth="session")
 SESSION_LIST = RoutePolicy(auth="session", paginated=True)
+SESSION_WRITE = RoutePolicy(auth="session", idempotent=True)
 # Review decisions are for people (UX 2): a key or token gets 403 `session_required`.
 DECIDE = RoutePolicy(auth="session", idempotent=True)
 LIST_PULL_REQUESTS = RoutePolicy(
@@ -191,8 +192,19 @@ async def get_task(task_id: UUID, session: SessionDep) -> api.TaskOut:
 async def update_task(
     task_id: UUID, body: api.TaskPatch, request: Request, session: SessionDep
 ) -> api.TaskOut:
+    principal = principal_of(request)
+    tainted = False
+    if principal.kind != "session":
+        caller = await surface.resolve_caller(principal)
+        tainted = surface.caller_tainted(caller)
     return await api.update_task(
-        session, principal_of(request).actor, task_id, body, body.version, now=_clock(request).now()
+        session,
+        principal.actor,
+        task_id,
+        body,
+        body.version,
+        now=_clock(request).now(),
+        tainted=tainted,
     )
 
 
@@ -219,7 +231,7 @@ async def update_estimate(
 
 
 @router.post("/tasks/{task_id}/move")
-@route_policy(WRITE_TASK)
+@route_policy(SESSION_WRITE)
 async def move_task(
     task_id: UUID, body: MoveIn, request: Request, session: SessionDep
 ) -> api.TaskOut:
@@ -236,7 +248,7 @@ async def move_task(
 
 
 @router.delete("/tasks/{task_id}")
-@route_policy(WRITE_TASK)
+@route_policy(SESSION_WRITE)
 async def trash_task(
     task_id: UUID, body: TrashIn, request: Request, session: SessionDep
 ) -> api.TaskOut:
@@ -380,7 +392,7 @@ async def get_recurrence(task_id: UUID, session: SessionDep) -> api.TaskRecurren
 
 
 @router.put("/tasks/{task_id}/recurrence")
-@route_policy(WRITE_TASK)
+@route_policy(SESSION_WRITE)
 async def put_recurrence(
     task_id: UUID, body: api.RecurrenceIn, request: Request, session: SessionDep
 ) -> api.TaskRecurrenceOut:
@@ -392,7 +404,7 @@ async def put_recurrence(
 
 
 @router.delete("/tasks/{task_id}/recurrence", status_code=204)
-@route_policy(WRITE_TASK)
+@route_policy(SESSION_WRITE)
 async def delete_recurrence(
     task_id: UUID,
     request: Request,
@@ -443,7 +455,7 @@ async def get_columns(project_id: UUID, session: SessionDep) -> api.ColumnsOut:
 
 
 @router.put("/projects/{project_id}/columns")
-@route_policy(WRITE_PROJECT)
+@route_policy(SESSION_WRITE)
 async def put_columns(
     project_id: UUID, body: ColumnsIn, request: Request, session: SessionDep
 ) -> api.ColumnsOut:
