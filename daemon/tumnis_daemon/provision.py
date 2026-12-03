@@ -155,9 +155,13 @@ async def handle_provision(msg: Provision, cfg: DaemonConfig) -> ProvisionResult
     exists = shown is not None and shown[0] == 0
     if msg.mode == "link":
         if exists:
+            with contextlib.suppress(OSError):
+                _seed_project_id(cfg, msg.profile, msg.project_id)
             return _answer(msg, "linked", version=version)
         return _answer(msg, "failed", error_code="not_found", error="no such profile")
     if exists:
+        with contextlib.suppress(OSError):
+            _seed_project_id(cfg, msg.profile, msg.project_id)
         return _answer(msg, "exists", version=version)
     return await _install(msg, cfg, version)
 
