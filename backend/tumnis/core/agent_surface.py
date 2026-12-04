@@ -405,12 +405,15 @@ async def authorize_call(op: SurfaceOp, caller: Caller, raw: Mapping[str, Any]) 
     if principal.anonymous:
         raise ProblemError(401, "unauthenticated", "Send an API key or a task token")
     mod = op_module(op)
-    if (
-        mod is not None
-        and principal.workspace_id is not None
-        and not await modules.enabled(mod, principal.workspace_id)
-    ):
-        raise _not_found()
+    if mod is not None:
+        workspace_id = principal.workspace_id
+        allowed = (
+            await modules.enabled(mod, workspace_id)
+            if workspace_id is not None
+            else not modules.is_deployment_disabled(mod)
+        )
+        if not allowed:
+            raise _not_found()
     policy = RoutePolicy(auth="session_or_key", scopes=frozenset({op.scope}))
     authorize(principal, policy, None)
     routing.check_nul_document(raw)
