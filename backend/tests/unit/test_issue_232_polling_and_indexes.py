@@ -303,6 +303,10 @@ def test_issue_232_hnsw_index_uses_concurrently(monkeypatch: pytest.MonkeyPatch)
     """
     ddls: list[str] = []
 
+    class FakeCursor:
+        def fetchone(self) -> None:
+            return None
+
     class FakeConn:
         def __enter__(self) -> FakeConn:
             return self
@@ -310,8 +314,9 @@ def test_issue_232_hnsw_index_uses_concurrently(monkeypatch: pytest.MonkeyPatch)
         def __exit__(self, *_a: Any) -> None:
             return None
 
-        def execute(self, stmt: Any, *_a: Any) -> None:
+        def execute(self, stmt: Any, *_a: Any) -> FakeCursor:
             ddls.append(str(stmt))
+            return FakeCursor()
 
     import psycopg  # noqa: PLC0415
 

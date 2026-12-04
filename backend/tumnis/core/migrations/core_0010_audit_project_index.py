@@ -12,8 +12,7 @@ phase = "expand"
 def upgrade() -> None:
     op.execute(
         "CREATE INDEX ix_audit_ws_project_occurred "
-        "ON audit_log (workspace_id, (details->>'project_id'), occurred_at DESC, id DESC) "
-        "WHERE details ? 'project_id'"
+        "ON audit_log (workspace_id, (details->>'project_id'), occurred_at DESC, id DESC)"
     )
 
 

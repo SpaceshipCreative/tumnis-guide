@@ -20,7 +20,7 @@ of two transports.
 import json
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 from uuid import UUID, uuid5
 
@@ -29,7 +29,7 @@ import psycopg
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from psycopg import sql
-from sqlalchemy import Table, select, text, tuple_, update
+from sqlalchemy import Table, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -274,15 +274,16 @@ class DaemonTransport:
         seen: set[UUID],
         cursor: tuple[datetime, UUID] | None,
     ) -> tuple[list[RunEvent], tuple[datetime, UUID] | None]:
-        """Fetch only run events strictly after `cursor = (created_at, id)` so streaming
-        is O(new events) rather than re-reading the entire run log on every wake (#232)."""
+        """Fetch only recent run events after `cursor` (with a 2 s overlap window
+        deduplicated by `seen` so concurrent commits with earlier `created_at` are never
+        skipped while avoiding O(N²) full-log scans, #232)."""
         stmt = (
             select(_events)
             .where(_events.c.run_id == run_id, _events.c.deleted_at.is_(None))
             .order_by(_events.c.created_at, _events.c.id)
         )
         if cursor is not None:
-            stmt = stmt.where(tuple_(_events.c.created_at, _events.c.id) > cursor)
+            stmt = stmt.where(_events.c.created_at >= cursor[0] - timedelta(seconds=2))
         async with tenant_session(self.ctx) as s:
             rows = (await s.execute(stmt)).mappings().all()
         next_cursor = cursor

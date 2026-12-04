@@ -350,6 +350,15 @@ def create_embedding_index(owner_url: str, model: str, dims: int) -> str:
         model=sql.Literal(model),
     )
     with psycopg.connect(dsn, autocommit=True) as conn:
+        invalid = conn.execute(
+            "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
+            " WHERE c.relname = %s AND NOT i.indisvalid",
+            (name,),
+        ).fetchone()
+        if invalid is not None:
+            conn.execute(
+                sql.SQL("DROP INDEX CONCURRENTLY IF EXISTS {}").format(sql.Identifier(name))
+            )
         conn.execute(ddl)
         conn.execute(
             "UPDATE embedding_models SET index_name = %s, updated_at = now() WHERE model = %s",
