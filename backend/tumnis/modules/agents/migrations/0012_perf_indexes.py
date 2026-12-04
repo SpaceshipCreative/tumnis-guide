@@ -5,7 +5,7 @@ from alembic import op
 revision = "agents_0012"
 down_revision = "agents_0011"
 branch_labels = None
-depends_on = None
+depends_on = ("core_0010_audit_project_index",)
 phase = "expand"
 
 _INDEXES = (
