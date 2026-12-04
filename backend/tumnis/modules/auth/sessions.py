@@ -19,6 +19,7 @@ from sqlalchemy import Table, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tumnis.core import db
+from tumnis.core.cache import CacheKey, CacheSpec, invalidate_on_commit, register_cache
 from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
 from tumnis.core.principal import AuthFailure, Principal
@@ -33,6 +34,53 @@ _RESOLVE: Final = text(
     "SELECT session_id, user_id, workspace_id, last_seen_at, expires_at, revoked_at"
     " FROM app.auth_resolve_session(:token_hmac)"
 )
+
+CACHE_NAME: Final = "auth.session_by_hmac"
+SESSION_CACHE = register_cache(
+    CacheSpec(
+        CACHE_NAME,
+        "system",
+        60.0,  # short TTL; expiry is checked on every use and revokes invalidate on commit
+        ("sessions: create, slide, revoke, revoke_others (invalidate_on_commit)",),
+    )
+)
+
+
+def _cache_key(token_hmac: bytes) -> CacheKey:
+    return CacheKey.system(CACHE_NAME, token_hmac.hex())
+
+
+@dataclass(frozen=True)
+class _SessionRow:
+    session_id: UUID
+    user_id: UUID
+    workspace_id: UUID
+    last_seen_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "session_id": str(self.session_id),
+            "user_id": str(self.user_id),
+            "workspace_id": str(self.workspace_id),
+            "last_seen_at": self.last_seen_at.isoformat(),
+            "expires_at": self.expires_at.isoformat(),
+            "revoked_at": None if self.revoked_at is None else self.revoked_at.isoformat(),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "_SessionRow":
+        return cls(
+            session_id=UUID(data["session_id"]),
+            user_id=UUID(data["user_id"]),
+            workspace_id=UUID(data["workspace_id"]),
+            last_seen_at=datetime.fromisoformat(data["last_seen_at"]),
+            expires_at=datetime.fromisoformat(data["expires_at"]),
+            revoked_at=None
+            if data["revoked_at"] is None
+            else datetime.fromisoformat(data["revoked_at"]),
+        )
 
 
 def user_context(workspace_id: UUID, user_id: UUID) -> WorkspaceContext:
@@ -60,11 +108,12 @@ async def create(
     """A new session row in the caller's transaction (the user's workspace context)."""
     token = new_session_token()
     session_id = uuid7()
+    token_hmac = session_token_hmac(token)
     await session.execute(
         SESSIONS.insert().values(
             id=session_id,
             user_id=user_id,
-            token_hmac=session_token_hmac(token),
+            token_hmac=token_hmac,
             device_label=rules.device_label(user_agent),
             user_agent=user_agent,
             source_ip=source_ip,
@@ -73,13 +122,42 @@ async def create(
             expires_at=now + rules.IDLE_TIMEOUT,
         )
     )
+    await invalidate_on_commit(session, _cache_key(token_hmac))
     return NewSession(session_id, token, csrf_token(session_id))
 
 
-async def resolve(token: str, now: datetime) -> Principal | AuthFailure:
-    """The session principal for a cookie value, or why it is refused."""
+async def _lookup(token_hmac: bytes) -> _SessionRow | None:
+    key = _cache_key(token_hmac)
+    cached = await SESSION_CACHE.get(key)
+    if cached is not None:
+        raw = json.loads(cached)
+        return None if raw is None else _SessionRow.from_json(raw)
+    tok = SESSION_CACHE.token()
     async with db.app_sessionmaker()() as s, s.begin():
-        row = (await s.execute(_RESOLVE, {"token_hmac": session_token_hmac(token)})).first()
+        row = (await s.execute(_RESOLVE, {"token_hmac": token_hmac})).first()
+    found = (
+        None
+        if row is None
+        else _SessionRow(
+            session_id=row.session_id,
+            user_id=row.user_id,
+            workspace_id=row.workspace_id,
+            last_seen_at=row.last_seen_at,
+            expires_at=row.expires_at,
+            revoked_at=row.revoked_at,
+        )
+    )
+    payload = json.dumps(None if found is None else found.to_json()).encode()
+    await SESSION_CACHE.fill(key, payload, since=tok)
+    return found
+
+
+async def resolve(token: str, now: datetime) -> Principal | AuthFailure:
+    """The session principal for a cookie value, or why it is refused. Uses the short-TTL
+    `auth.session_by_hmac` cache (invalidated on commit via LISTEN/NOTIFY when revoked or
+    slid) so routine requests avoid hitting Postgres (#231)."""
+    token_hmac = session_token_hmac(token)
+    row = await _lookup(token_hmac)
     if row is None or row.revoked_at is not None:
         return AuthFailure("unauthenticated")
     if rules.session_expired(row.last_seen_at, now) or now >= row.expires_at:
@@ -91,6 +169,7 @@ async def resolve(token: str, now: datetime) -> Principal | AuthFailure:
                 .where(SESSIONS.c.id == row.session_id, SESSIONS.c.revoked_at.is_(None))
                 .values(last_seen_at=now, expires_at=now + rules.IDLE_TIMEOUT)
             )
+            await invalidate_on_commit(s, _cache_key(token_hmac))
     return Principal(
         kind="session",
         workspace_id=row.workspace_id,
@@ -114,9 +193,13 @@ async def revoke(session: AsyncSession, user_id: UUID, session_id: UUID, now: da
         update(SESSIONS)
         .where(SESSIONS.c.id == session_id, *_active(user_id, now))
         .values(revoked_at=now)
-        .returning(SESSIONS.c.id)
+        .returning(SESSIONS.c.id, SESSIONS.c.token_hmac)
     )
-    return result.first() is not None
+    row = result.first()
+    if row is None:
+        return False
+    await invalidate_on_commit(session, _cache_key(bytes(row.token_hmac)))
+    return True
 
 
 async def revoke_others(
@@ -126,9 +209,12 @@ async def revoke_others(
         update(SESSIONS)
         .where(SESSIONS.c.id != keep, *_active(user_id, now))
         .values(revoked_at=now)
-        .returning(SESSIONS.c.id)
+        .returning(SESSIONS.c.id, SESSIONS.c.token_hmac)
     )
-    return [row.id for row in result]
+    rows = list(result)
+    for row in rows:
+        await invalidate_on_commit(session, _cache_key(bytes(row.token_hmac)))
+    return [row.id for row in rows]
 
 
 # --- Listing -----------------------------------------------------------------------------

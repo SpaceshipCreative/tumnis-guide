@@ -495,7 +495,7 @@ async def create_runner(
     await audit.record(
         s, "runner.created", target=("runner", row.id), details={"name": row.name}, occurred_at=now
     )
-    token = await auth.issue_device_token(ctx, runner_id=row.id, now=now)
+    token = await auth.issue_device_token(ctx, runner_id=row.id, now=now, session=s)
     mark_changed(s, LIVE_RUNNER, row.id)
     return RunnerCreated(**_runner_out(row, now).model_dump(), token=token)
 
@@ -506,7 +506,7 @@ async def rotate_runner_token(
     """A new device token for the runner, shown once; the old one stops at once and the
     runner's live socket is closed (`runner.token_rotated`)."""
     row = await _runner_row(s, runner_id)
-    token = await auth.issue_device_token(ctx, runner_id=runner_id, now=now)
+    token = await auth.issue_device_token(ctx, runner_id=runner_id, now=now, session=s)
     await audit.record(s, "runner.token_rotated", target=("runner", runner_id), occurred_at=now)
     await notify_runner(s, runner_id, close=True)
     mark_changed(s, LIVE_RUNNER, runner_id)
