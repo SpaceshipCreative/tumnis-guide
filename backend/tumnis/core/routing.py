@@ -382,7 +382,7 @@ def _nul_in_json(document: Any) -> str | None:
                 return _location(where)
         elif isinstance(item, dict):
             for key, child in item.items():
-                if NUL in key:
+                if isinstance(key, str) and NUL in key:
                     return _location(where)
                 stack.append((child, (where, key)))
         elif isinstance(item, list):
@@ -415,6 +415,16 @@ async def _nul_in_body(request: Request) -> str | None:
     except (ValueError, RecursionError):
         return None  # not JSON: FastAPI answers its own 422 `validation_error`
     return _nul_in_json(document)
+
+
+def check_nul_document(document: Any) -> None:
+    """422 `validation_error` for a NUL character anywhere in a decoded JSON mapping/list
+    (used by MCP and `agent_surface.invoke` to match `TumnisRoute`'s body check)."""
+    where = _nul_in_json(document)
+    if where is not None:
+        if len(where) > NUL_WHERE_MAX:
+            where = where[: NUL_WHERE_MAX - 3] + "..."
+        raise ProblemError(422, "validation_error", f"{where}: {NUL_DETAIL}")
 
 
 async def _check_nul(request: Request) -> None:

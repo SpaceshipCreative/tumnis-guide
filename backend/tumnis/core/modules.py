@@ -95,6 +95,10 @@ def set_deployment_disabled(names: frozenset[str]) -> None:
     _deployment_disabled = names
 
 
+def is_deployment_disabled(module: str) -> bool:
+    return module in _deployment_disabled
+
+
 def configure(settings: "Settings") -> None:
     """The api and the worker read the deployment kill list at start."""
     set_deployment_disabled(deployment_disabled(settings))
