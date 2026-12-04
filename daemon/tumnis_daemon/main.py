@@ -282,6 +282,29 @@ async def _finish_cancelled_before_start(msg: Run, state: StateStore) -> None:
         state.running.discard(msg.run_id)
 
 
+async def _wait_with_cancel(wait_coro: Coroutine[Any, Any, Any], cancel: asyncio.Event) -> bool:
+    """Await `wait_coro` unless `cancel` fires first; returns True when `wait_coro` finished
+    normally (without cancel winning) and always cancels/awaits helper tasks on cancellation."""
+    waiter = asyncio.create_task(wait_coro)
+    cancelled = asyncio.create_task(cancel.wait())
+    try:
+        done, pending = await asyncio.wait({waiter, cancelled}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        if cancelled in done and cancel.is_set():
+            return False
+        await waiter
+        return True
+    finally:
+        for task in (waiter, cancelled):
+            if not task.done():
+                task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+
+
 async def _guarded_run(
     runs: asyncio.Semaphore, msg: Run, state: StateStore, cfg: DaemonConfig
 ) -> None:
@@ -291,13 +314,16 @@ async def _guarded_run(
     if cancel.is_set():
         await _finish_cancelled_before_start(msg, state)
         return
-    await state.wait_if_archiving(msg.profile)
+    if not await _wait_with_cancel(state.wait_if_archiving(msg.profile), cancel):
+        await _finish_cancelled_before_start(msg, state)
+        return
     if cancel.is_set():
         await _finish_cancelled_before_start(msg, state)
         return
     acquire = asyncio.create_task(runs.acquire())
     cancelled = asyncio.create_task(cancel.wait())
     acquired = False
+    released = False
     try:
         done, pending = await asyncio.wait(
             {acquire, cancelled}, return_when=asyncio.FIRST_COMPLETED
@@ -310,6 +336,7 @@ async def _guarded_run(
         if cancelled in done and cancel.is_set():
             if acquired:
                 runs.release()
+                released = True
                 acquired = False
             await _finish_cancelled_before_start(msg, state)
             return
@@ -318,7 +345,14 @@ async def _guarded_run(
             acquired = True
         await run_skill(msg, state, cfg)
     finally:
-        if acquired:
+        for task in (acquire, cancelled):
+            if not task.done():
+                task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+        if not released and (
+            acquired or (acquire.done() and not acquire.cancelled() and acquire.exception() is None)
+        ):
             runs.release()
         if msg.run_id in state.running:
             state.release(msg.run_id)

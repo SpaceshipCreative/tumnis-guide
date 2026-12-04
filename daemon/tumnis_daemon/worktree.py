@@ -132,6 +132,27 @@ def mirror_path(cfg: DaemonConfig, clone_url: str) -> Path:
     return mirrors_dir(cfg) / (hashlib.sha256(clone_url.encode()).hexdigest() + ".git")
 
 
+def _is_valid_bare_repo(mirror: Path) -> bool:
+    """True when `mirror` is a usable bare git repository (not a partial/corrupt dir)."""
+    if not ((mirror / "HEAD").is_file() and (mirror / "config").is_file()):
+        return False
+    try:
+        out = _git(mirror, "rev-parse", "--is-bare-repository").strip()
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return out == "true"
+
+
+def _clone_mirror_atomic(cfg: DaemonConfig, clone_url: str, mirror: Path) -> None:
+    tmp_mirror = mirrors_dir(cfg) / f".{mirror.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        _git(None, "clone", "--quiet", "--mirror", "--", clone_url, str(tmp_mirror))
+        tmp_mirror.rename(mirror)
+    except BaseException:
+        shutil.rmtree(tmp_mirror, ignore_errors=True)
+        raise
+
+
 def _exclude_tumnis(worktree: Path) -> None:
     """`.tumnis/` goes into the repository's `info/exclude`, so the query file is never
     committed."""
@@ -164,24 +185,20 @@ def prepare(cfg: DaemonConfig, run_id: str, loc: CodeLocation) -> Path:
         mirror = mirror_path(cfg, loc.clone_url)
         mirrors_dir(cfg).mkdir(mode=0o700, parents=True, exist_ok=True)
         with _mirror_lock(mirror):
+            for stale in mirrors_dir(cfg).glob(f".{mirror.name}.*.tmp"):
+                shutil.rmtree(stale, ignore_errors=True)
+            if mirror.exists() and not _is_valid_bare_repo(mirror):
+                shutil.rmtree(mirror, ignore_errors=True)
             if not mirror.exists():
-                tmp_mirror = mirrors_dir(cfg) / f".{mirror.name}.{uuid.uuid4().hex}.tmp"
-                try:
-                    _git(
-                        None,
-                        "clone",
-                        "--quiet",
-                        "--mirror",
-                        "--",
-                        loc.clone_url,
-                        str(tmp_mirror),
-                    )
-                    tmp_mirror.rename(mirror)
-                except BaseException:
-                    shutil.rmtree(tmp_mirror, ignore_errors=True)
-                    raise
+                _clone_mirror_atomic(cfg, loc.clone_url, mirror)
             else:
-                _git(mirror, "fetch", "--quiet", "--prune", "origin")
+                try:
+                    _git(mirror, "fetch", "--quiet", "--prune", "origin")
+                except subprocess.CalledProcessError:
+                    if _is_valid_bare_repo(mirror):
+                        raise
+                    shutil.rmtree(mirror, ignore_errors=True)
+                    _clone_mirror_atomic(cfg, loc.clone_url, mirror)
             _git(mirror, "worktree", "add", "--detach", str(worktree), branch or "HEAD")
     _exclude_tumnis(worktree)
     (worktree / TUMNIS_DIR).mkdir(mode=0o700, exist_ok=True)
