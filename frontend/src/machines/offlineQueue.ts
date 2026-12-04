@@ -169,7 +169,8 @@ export const offlineQueueMachine = setup({
           try {
             await idbQueue.put(next);
           } catch {
-            // IndexedDB unavailable: item stays in memory.
+            // IndexedDB unavailable: keep the old row; item stays in memory.
+            return;
           }
           await forget(old.idempotencyKey);
         });
