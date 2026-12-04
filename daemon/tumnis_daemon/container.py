@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -54,6 +55,8 @@ class ContainerConfig:
     enabled: bool = False
     runtime: str = "docker"
     image: str = ""
+    hermes_bin: str = "hermes"
+    user: str | None = None  # defaults to `<os.getuid()>:<os.getgid()>` so 0700 mounts match
     memory_limit: str = DEFAULT_MEMORY_LIMIT
     cpus: str = DEFAULT_CPUS
     pids_limit: int = DEFAULT_PIDS_LIMIT
@@ -162,6 +165,7 @@ def build_run_argv(
         raise ContainerIsolationError("profile mount must sit under hermes_profiles_dir")
 
     cname = container_name_for(msg.run_id)
+    run_user = container_cfg.user or f"{os.getuid()}:{os.getgid()}"
     argv: list[str] = [
         container_cfg.runtime,
         "run",
@@ -169,6 +173,8 @@ def build_run_argv(
         "--init",
         "--name",
         cname,
+        "--user",
+        run_user,
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
         f"--pids-limit={container_cfg.pids_limit}",
@@ -209,10 +215,11 @@ def build_run_argv(
             argv.extend(["-e", key])
 
     container_query = f"{CONTAINER_WORKDIR}/{query_relpath}"
+    in_container_hermes = container_cfg.hermes_bin or hermes_bin
     argv.extend(
         [
             container_cfg.image,
-            hermes_bin,
+            in_container_hermes,
             "-p",
             msg.profile,
             "chat",

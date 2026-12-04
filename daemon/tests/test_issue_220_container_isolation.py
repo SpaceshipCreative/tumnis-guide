@@ -81,6 +81,8 @@ def test_issue_220_container_argv_enforces_hardening_and_mount_isolation(
 
     assert cname == f"tumnis-run-{run_msg.run_id}"
     assert argv[:4] == ["docker", "run", "--rm", "--init"]
+    assert "--user" in argv
+    assert f"{os.getuid()}:{os.getgid()}" in argv
     assert "--cap-drop=ALL" in argv
     assert "--security-opt=no-new-privileges:true" in argv
     assert "--pids-limit=256" in argv
@@ -250,3 +252,24 @@ def test_issue_220_systemd_load_credential_and_no_docker_in_template_mcp(
     tpl_cfg = (REPO / "profiles/project-template/config.yaml").read_text(encoding="utf-8")
     assert "command: docker" not in tpl_cfg
     assert "command: tumnis-github-mcp" in tpl_cfg
+
+    # Production daemon.toml fails closed with container isolation enabled by default and
+    # rejects unknown [container] keys instead of silently dropping the sandbox.
+    toml_path = tmp_path / "daemon.toml"
+    toml_path.write_text(
+        'server_url = "wss://tumnis.example"\n'
+        'runner_name = "r1"\n'
+        'token_file = "/etc/tumnis/runner.token"\n'
+        'state_dir = "/var/lib/tumnis-daemon"\n',
+        encoding="utf-8",
+    )
+    loaded = config_mod.load_config(toml_path)
+    assert loaded.container.enabled is True
+
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text(
+        toml_path.read_text(encoding="utf-8") + "\n[container]\nenabld = false\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unknown"):
+        config_mod.load_config(bad_toml)

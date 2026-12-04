@@ -5,9 +5,12 @@ FROM ghcr.io/github/github-mcp-server:v1.12.2 AS github-mcp
 
 FROM python:3.13-slim-bookworm
 
+ARG HERMES_INSTALL_SPEC="hermes-agent"
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git curl \
     && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir "${HERMES_INSTALL_SPEC}" \
     && useradd --create-home --home-dir /home/agent --uid 10001 --shell /bin/bash agent
 
 COPY --from=github-mcp /server/github-mcp-server /usr/local/bin/github-mcp-server

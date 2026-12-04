@@ -84,14 +84,41 @@ class DaemonConfig:
             return None
 
 
+_CONTAINER_KEYS: Final = frozenset(
+    {
+        "enabled",
+        "runtime",
+        "image",
+        "hermes_bin",
+        "user",
+        "memory_limit",
+        "cpus",
+        "pids_limit",
+        "read_only_rootfs",
+        "tmpfs_size",
+        "network",
+    }
+)
+
+
 def _load_container(raw: Any) -> ContainerConfig:
+    """Parse `[container]` from `daemon.toml`. Fails closed: container isolation defaults to
+    enabled in production configs, and malformed or unknown keys raise `ValueError` (#220)."""
+    if raw is None:
+        return ContainerConfig(enabled=True)
     if not isinstance(raw, dict):
-        return ContainerConfig()
+        raise ValueError("[container] in daemon.toml must be a table")
+    unknown = set(raw) - _CONTAINER_KEYS
+    if unknown:
+        raise ValueError(f"unknown [container] keys in daemon.toml: {sorted(unknown)}")
     network = raw.get("network")
+    user = raw.get("user")
     return ContainerConfig(
-        enabled=bool(raw.get("enabled", False)),
+        enabled=bool(raw.get("enabled", True)),
         runtime=str(raw.get("runtime", "docker")),
         image=str(raw.get("image", "")),
+        hermes_bin=str(raw.get("hermes_bin", "hermes")),
+        user=None if user is None else str(user),
         memory_limit=str(raw.get("memory_limit", DEFAULT_MEMORY_LIMIT)),
         cpus=str(raw.get("cpus", DEFAULT_CPUS)),
         pids_limit=int(raw.get("pids_limit", DEFAULT_PIDS_LIMIT)),
