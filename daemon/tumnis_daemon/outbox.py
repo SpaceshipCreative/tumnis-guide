@@ -15,6 +15,7 @@ range twice is harmless). Results, tool calls, touched files, artifacts and ever
 are never dropped.
 """
 
+import contextlib
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -90,17 +91,19 @@ class Outbox:
 
     def __del__(self) -> None:
         # A store dropped without close() (a test, a crash path) closes its connection
-        # rather than leaving it to the interpreter.
+        # rather than leaving it to the interpreter. If GC collects it on a worker thread
+        # (e.g. inside asyncio.to_thread), sqlite3 refuses cross-thread close; suppress it.
         db = getattr(self, "_db", None)
         if db is not None:
-            db.close()
+            with contextlib.suppress(sqlite3.ProgrammingError):
+                db.close()
 
     # --- the outbox ------------------------------------------------------------------
 
-    def put(self, msg: dict[str, Any]) -> None:
+    def put(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Keep the message (durable before the send is attempted); a message already kept
         (same `message_id`) is left as it is. Then make room if the outbox is over its
-        bound."""
+        bound, returning any created or updated eviction gap notices (#228)."""
         body = _encode(msg)
         stream = msg.get("type") == "stream"
         with self._db:
@@ -118,21 +121,22 @@ class Outbox:
                     body,
                 ),
             )
-            self._make_room()
+            return self._make_room()
 
     def _total(self) -> int:
         total: int = self._db.execute("SELECT COALESCE(SUM(size), 0) FROM outbox").fetchone()[0]
         return total
 
-    def _make_room(self) -> None:
+    def _make_room(self) -> list[dict[str, Any]]:
         total = self._total()
+        gaps: dict[str, dict[str, Any]] = {}
         while total > self.max_bytes:
             oldest = self._db.execute(
                 "SELECT id, run_id, seq, size FROM outbox"
                 " WHERE type = 'stream' AND kind = 'log' ORDER BY id LIMIT 1"
             ).fetchone()
             if oldest is None:
-                return  # nothing droppable is left
+                return list(gaps.values())  # nothing droppable is left
             row_id, run_id, seq, size = oldest
             self._db.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
             total -= size
@@ -147,14 +151,15 @@ class Outbox:
                 gap_id, count, first, last, old_size = gap
                 count, first, last = count + 1, min(first, seq), max(last, seq)
                 self._db.execute("DELETE FROM outbox WHERE id = ?", (gap_id,))
-            body = _encode(_gap_message(run_id, count, first, last))
+            gap_msg = _gap_message(run_id, count, first, last)
+            body = _encode(gap_msg)
             new_size = len(body.encode())
             self._db.execute(
                 "INSERT INTO outbox (id, message_id, type, run_id, gap_count, gap_first,"
                 " gap_last, size, body) VALUES (?, ?, 'status', ?, ?, ?, ?, ?, ?)",
                 (
                     gap_id,
-                    json.loads(body)["message_id"],
+                    gap_msg["message_id"],
                     run_id,
                     count,
                     first,
@@ -163,7 +168,9 @@ class Outbox:
                     body,
                 ),
             )
+            gaps[str(run_id)] = gap_msg
             total += new_size - old_size
+        return list(gaps.values())
 
     def unacked(self) -> list[dict[str, Any]]:
         """Every kept message, in insertion order (a gap stands where its first line was)."""

@@ -13,13 +13,14 @@ the hardened unit would not let the daemon write there anyway. Git runs without 
 with a fixed environment, and never with an argument that could read as an option.
 """
 
-import configparser
 import contextlib
 import hashlib
 import os
 import re
 import shutil
 import subprocess
+import threading
+import uuid
 from pathlib import Path
 from typing import Final
 from uuid import UUID
@@ -64,26 +65,50 @@ def _worktree(cfg: DaemonConfig, run_id: str) -> Path:
     return worktrees_dir(cfg) / str(UUID(run_id))  # a run id, never a path
 
 
+_MIRROR_LOCKS_GUARD = threading.Lock()
+_MIRROR_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _mirror_lock(mirror: Path) -> threading.Lock:
+    key = mirror.resolve()
+    with _MIRROR_LOCKS_GUARD:
+        lock = _MIRROR_LOCKS.get(key)
+        if lock is None:
+            lock = _MIRROR_LOCKS[key] = threading.Lock()
+        return lock
+
+
 def allowed_roots(cfg: DaemonConfig) -> list[Path]:
-    """The agent home and every `ReadWritePaths` entry of the provisioning drop-in."""
+    """The agent home and every `ReadWritePaths` entry of the provisioning drop-in,
+    accumulating across repeated `ReadWritePaths=` lines per systemd semantics (#228)."""
     roots = [cfg.agent_home.resolve()]
     try:
         text = cfg.paths_dropin.read_text(encoding="utf-8")
     except OSError:
         return roots
-    parser = configparser.ConfigParser(
-        interpolation=None, strict=False, delimiters=("=",), comment_prefixes=("#", ";")
-    )
-    parser.optionxform = str  # type: ignore[assignment,method-assign]  # keys keep case
-    try:
-        parser.read_string(text)
-    except configparser.Error:
-        return roots
-    if parser.has_option("Service", "ReadWritePaths"):
-        for entry in parser.get("Service", "ReadWritePaths").split():
+    section = ""
+    extra: list[Path] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        if section != "Service" or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() != "ReadWritePaths":
+            continue
+        entries = value.strip().split()
+        if not entries:
+            extra.clear()  # empty ReadWritePaths= resets prior entries in systemd
+            continue
+        for entry in entries:
             path = Path(entry.lstrip("-+"))
             if path.is_absolute():
-                roots.append(path.resolve())
+                extra.append(path.resolve())
+    roots.extend(extra)
     return roots
 
 
@@ -105,6 +130,31 @@ def check_path(cfg: DaemonConfig, path: str) -> Path:
 
 def mirror_path(cfg: DaemonConfig, clone_url: str) -> Path:
     return mirrors_dir(cfg) / (hashlib.sha256(clone_url.encode()).hexdigest() + ".git")
+
+
+def _is_valid_bare_repo(mirror: Path) -> bool:
+    """True when `mirror` has the deterministic layout of a bare git repository
+    (not a partial/corrupt dir left by an interrupted clone)."""
+    return (
+        (mirror / "HEAD").is_file()
+        and (mirror / "config").is_file()
+        and (mirror / "objects").is_dir()
+    )
+
+
+def _has_active_worktrees(mirror: Path) -> bool:
+    wt = mirror / "worktrees"
+    return wt.is_dir() and any(wt.iterdir())
+
+
+def _clone_mirror_atomic(cfg: DaemonConfig, clone_url: str, mirror: Path) -> None:
+    tmp_mirror = mirrors_dir(cfg) / f".{mirror.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        _git(None, "clone", "--quiet", "--mirror", "--", clone_url, str(tmp_mirror))
+        tmp_mirror.rename(mirror)
+    except BaseException:
+        shutil.rmtree(tmp_mirror, ignore_errors=True)
+        raise
 
 
 def _exclude_tumnis(worktree: Path) -> None:
@@ -138,11 +188,26 @@ def prepare(cfg: DaemonConfig, run_id: str, loc: CodeLocation) -> Path:
             raise WorktreeRefused("the default branch is not a branch name")
         mirror = mirror_path(cfg, loc.clone_url)
         mirrors_dir(cfg).mkdir(mode=0o700, parents=True, exist_ok=True)
-        if not mirror.exists():
-            _git(None, "clone", "--quiet", "--mirror", "--", loc.clone_url, str(mirror))
-        else:
-            _git(mirror, "fetch", "--quiet", "--prune", "origin")
-        _git(mirror, "worktree", "add", "--detach", str(worktree), branch or "HEAD")
+        with _mirror_lock(mirror):
+            for stale in mirrors_dir(cfg).glob(f".{mirror.name}.*.tmp"):
+                shutil.rmtree(stale, ignore_errors=True)
+            if (
+                mirror.exists()
+                and not _is_valid_bare_repo(mirror)
+                and not _has_active_worktrees(mirror)
+            ):
+                shutil.rmtree(mirror, ignore_errors=True)
+            if not mirror.exists():
+                _clone_mirror_atomic(cfg, loc.clone_url, mirror)
+            else:
+                try:
+                    _git(mirror, "fetch", "--quiet", "--prune", "origin")
+                except subprocess.CalledProcessError:
+                    if _is_valid_bare_repo(mirror) or _has_active_worktrees(mirror):
+                        raise
+                    shutil.rmtree(mirror, ignore_errors=True)
+                    _clone_mirror_atomic(cfg, loc.clone_url, mirror)
+            _git(mirror, "worktree", "add", "--detach", str(worktree), branch or "HEAD")
     _exclude_tumnis(worktree)
     (worktree / TUMNIS_DIR).mkdir(mode=0o700, exist_ok=True)
     return worktree
