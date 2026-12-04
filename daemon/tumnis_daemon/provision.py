@@ -139,6 +139,16 @@ async def _install(msg: Provision, cfg: DaemonConfig, version: str | None) -> Pr
     return _answer(msg, "created", version=version)
 
 
+def _try_seed_project_id(cfg: DaemonConfig, profile: str, project_id: UUID | None) -> None:
+    try:
+        _seed_project_id(cfg, profile, project_id)
+    except OSError as exc:
+        log.warning(
+            "seed_project_id_failed",
+            extra={"profile": profile, "error": str(exc)},
+        )
+
+
 async def handle_provision(msg: Provision, cfg: DaemonConfig) -> ProvisionResult:
     """The answer to one `provision` request (see the module docstring)."""
     if not re.fullmatch(NAME_RE, msg.profile):
@@ -155,13 +165,11 @@ async def handle_provision(msg: Provision, cfg: DaemonConfig) -> ProvisionResult
     exists = shown is not None and shown[0] == 0
     if msg.mode == "link":
         if exists:
-            with contextlib.suppress(OSError):
-                _seed_project_id(cfg, msg.profile, msg.project_id)
+            _try_seed_project_id(cfg, msg.profile, msg.project_id)
             return _answer(msg, "linked", version=version)
         return _answer(msg, "failed", error_code="not_found", error="no such profile")
     if exists:
-        with contextlib.suppress(OSError):
-            _seed_project_id(cfg, msg.profile, msg.project_id)
+        _try_seed_project_id(cfg, msg.profile, msg.project_id)
         return _answer(msg, "exists", version=version)
     return await _install(msg, cfg, version)
 
