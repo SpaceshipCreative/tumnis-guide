@@ -164,27 +164,34 @@ def _assert_safe_mount(
     token_file: Path,
 ) -> Path:
     resolved = host_path.resolve()
-    forbidden = [
+    state_root = state_dir.resolve()
+    profiles_root = hermes_profiles_dir.resolve()
+    token_path = token_file.resolve()
+    forbidden_exact = (
         *(p.resolve() for p in _FORBIDDEN_HOST_PATHS),
-        token_file.resolve(),
-        token_file.resolve().parent,
+        token_path,
+        token_path.parent,
         (state_dir / "state.db").resolve(),
         (state_dir / "archives").resolve(),
-        state_dir.resolve(),
-        hermes_profiles_dir.resolve(),
-    ]
-    for bad in forbidden:
-        # Exact match on state_dir or hermes_profiles_dir is forbidden (only a single
-        # child profile dir or single worktree/run dir may be mounted).
+        state_root,
+        profiles_root,
+    )
+    for bad in forbidden_exact:
         if resolved == bad:
             raise ContainerIsolationError(f"refused forbidden container mount: {resolved}")
+    # Also refuse any ancestor of sensitive paths (`/`, `/var/lib`, `$HOME`, ...) so a
+    # compromised `.git`/`commondir` pointer can never mount a parent containing secrets.
     for sensitive in (
         *(p.resolve() for p in _FORBIDDEN_HOST_PATHS),
-        token_file.resolve(),
+        token_path,
         (state_dir / "state.db").resolve(),
         (state_dir / "archives").resolve(),
+        state_root,
+        profiles_root,
     ):
-        if resolved == sensitive or resolved.is_relative_to(sensitive):
+        if sensitive.is_relative_to(resolved):
+            raise ContainerIsolationError(f"refused ancestor of sensitive mount: {resolved}")
+        if sensitive not in (state_root, profiles_root) and resolved.is_relative_to(sensitive):
             raise ContainerIsolationError(f"refused sensitive container mount: {resolved}")
     return resolved
 
@@ -281,6 +288,12 @@ def build_run_argv(
     )
     if git_common is not None:
         argv.extend(["--mount", f"type=bind,src={git_common},dst={git_common}"])
+        # Protect mirror `config` and `hooks` with read-only overlays so a compromised
+        # agent cannot plant git hooks or `core.fsmonitor`/`core.sshCommand` on the host.
+        for protected in ("config", "hooks"):
+            target = git_common / protected
+            if target.exists():
+                argv.extend(["--mount", f"type=bind,src={target},dst={target},readonly"])
     argv.extend(
         [
             "--workdir",
