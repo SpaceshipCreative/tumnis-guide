@@ -8,5 +8,6 @@
   "profile": "acme-site",
   "mode": "create",
   "template": "project-template",
-  "template_version": "1.0.0"
+  "template_version": "1.0.0",
+  "project_id": null
 }

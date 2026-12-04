@@ -1486,25 +1486,28 @@ async def send_provision_step(  # noqa: PLR0917  # the message's fields, spelled
     profile is still `provisioning`: one taken over meanwhile (the seed adopts it; DBOS
     cannot stop a step already running) keeps its runner and gets no message (False)."""
     request_id = api.provision_request_id(workflow_id)
-    message = Provision(
-        message_id=api.provision_message_id(request_id),
-        correlation_id=workflow_id,
-        sent_at=SystemClock().now(),
-        request_id=request_id,
-        profile=name,
-        mode="link" if mode == "link" else "create",
-        template=api.TEMPLATE_NAME,
-        template_version=api.TEMPLATE_VERSION,
-    )
     async with tenant_session(_ctx(workspace_id)) as s:
-        placed = await s.scalar(
-            update(_profiles)
-            .where(_profiles.c.id == UUID(profile_id), _profiles.c.status == "provisioning")
-            .values(runner_id=UUID(runner_id))
-            .returning(_profiles.c.id)
-        )
+        placed = (
+            await s.execute(
+                update(_profiles)
+                .where(_profiles.c.id == UUID(profile_id), _profiles.c.status == "provisioning")
+                .values(runner_id=UUID(runner_id))
+                .returning(_profiles.c.id, _profiles.c.project_id)
+            )
+        ).first()
         if placed is None:
             return False
+        message = Provision(
+            message_id=api.provision_message_id(request_id),
+            correlation_id=workflow_id,
+            sent_at=SystemClock().now(),
+            request_id=request_id,
+            profile=name,
+            mode="link" if mode == "link" else "create",
+            template=api.TEMPLATE_NAME,
+            template_version=api.TEMPLATE_VERSION,
+            project_id=placed.project_id,
+        )
         await s.execute(
             insert(_messages)
             .values(

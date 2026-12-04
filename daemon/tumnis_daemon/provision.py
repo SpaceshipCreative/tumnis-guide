@@ -24,6 +24,7 @@ import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+from uuid import UUID
 
 from tumnis_daemon.config import DaemonConfig
 from tumnis_daemon.protocol import NAME_RE, Provision, ProvisionResult, envelope
@@ -61,6 +62,19 @@ def _answer(
     )
 
 
+def _with_project_id(raw: bytes, project_id: UUID | None) -> bytes:
+    """Ensure `TUMNIS_PROJECT_ID=<uuid>` is set in `.env` bytes when `project_id` is given."""
+    if project_id is None:
+        return raw
+    lines = [
+        line
+        for line in raw.decode("utf-8", errors="replace").splitlines()
+        if not line.startswith("TUMNIS_PROJECT_ID=")
+    ]
+    lines.append(f"TUMNIS_PROJECT_ID={project_id}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 def _copy_profile_env(cfg: DaemonConfig, name: str) -> None:
     """The operator's profile env as the profile's `.env`, mode 0600 (if one is set up)."""
     source = cfg.profile_env_file
@@ -74,6 +88,24 @@ def _copy_profile_env(cfg: DaemonConfig, name: str) -> None:
     with os.fdopen(fd, "wb") as f:
         f.write(source.read_bytes())
     os.chmod(tmp, 0o600)  # the umask may have narrowed os.open's mode
+    tmp.replace(target)
+
+
+def _seed_project_id(cfg: DaemonConfig, name: str, project_id: UUID | None) -> None:
+    """Seed `TUMNIS_PROJECT_ID=<uuid>` into the profile's `.env` (mode 0600) so scheduled
+    `project-digest` runs know their project UUID without a task packet (#229)."""
+    if project_id is None:
+        return
+    home = cfg.hermes_profiles_dir / name
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = home / ".env"
+    base = target.read_bytes() if target.is_file() else b""
+    content = _with_project_id(base, project_id)
+    tmp = target.with_suffix(".env.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(content)
+    os.chmod(tmp, 0o600)
     tmp.replace(target)
 
 
@@ -98,12 +130,23 @@ async def _install(msg: Provision, cfg: DaemonConfig, version: str | None) -> Pr
         )
     try:
         _copy_profile_env(cfg, msg.profile)
+        _seed_project_id(cfg, msg.profile, msg.project_id)
     except OSError as exc:
         # A profile without its .env must not answer `exists` to the retry: remove it.
         log.warning("profile_env_not_copied", extra={"profile": msg.profile})
         await _hermes(cfg, "profile", "delete", msg.profile, "--yes")
         return _answer(msg, "failed", error_code="hermes_error", error=f"profile env: {exc}")
     return _answer(msg, "created", version=version)
+
+
+def _try_seed_project_id(cfg: DaemonConfig, profile: str, project_id: UUID | None) -> None:
+    try:
+        _seed_project_id(cfg, profile, project_id)
+    except OSError as exc:
+        log.warning(
+            "seed_project_id_failed",
+            extra={"profile": profile, "error": str(exc)},
+        )
 
 
 async def handle_provision(msg: Provision, cfg: DaemonConfig) -> ProvisionResult:
@@ -122,9 +165,11 @@ async def handle_provision(msg: Provision, cfg: DaemonConfig) -> ProvisionResult
     exists = shown is not None and shown[0] == 0
     if msg.mode == "link":
         if exists:
+            _try_seed_project_id(cfg, msg.profile, msg.project_id)
             return _answer(msg, "linked", version=version)
         return _answer(msg, "failed", error_code="not_found", error="no such profile")
     if exists:
+        _try_seed_project_id(cfg, msg.profile, msg.project_id)
         return _answer(msg, "exists", version=version)
     return await _install(msg, cfg, version)
 
