@@ -135,9 +135,10 @@ class StateStore:
         return [frame for frame in frames if frame is not None]
 
     async def replay_unacked(self, ws: Sender) -> None:
-        """Send every kept frame again, oldest first. On a protocol-1 session, messages it
-        cannot carry are dropped from the outbox (they would never be acked)."""
-        for message in self.outbox.unacked():
+        """Send every kept frame again, oldest first, in bounded SQLite batches (#233). On
+        a protocol-1 session, messages it cannot carry are dropped from the outbox (they
+        would never be acked)."""
+        for message in self.outbox.iter_unacked():
             frame = render(message, self.protocol_version)
             if frame is None:
                 self.outbox.ack([str(message["message_id"])])
