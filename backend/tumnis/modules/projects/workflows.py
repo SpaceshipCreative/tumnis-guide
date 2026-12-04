@@ -165,7 +165,7 @@ async def _answer(
             return done
         if await withdraw_step(workspace_id, command, archive_id, workflow_id):
             _log.warning("runner_command_withdrawn", command=command, archive_id=archive_id)
-            return None
+            return {"withdrawn": True}
     _log.warning("runner_command_timed_out", command=command, archive_id=archive_id)
     return None
 
@@ -215,7 +215,12 @@ async def archive_project(workspace_id: str, project_id: str, actor: str) -> str
     archive_id = await send_archive_step(workspace_id, project_id, workflow_id)
     if archive_id is not None:
         done = await _answer(workspace_id, "archive", archive_id, workflow_id)
-        if done is None or not await store_archive_step(workspace_id, project_id, done):
+        if done is None:
+            # Delivered to the runner, but the reply timed out: the runner may still
+            # complete the archive, so do not revert the project to live blindly (#227).
+            _log.warning("profile_archive_delivered_timeout", project_id=project_id)
+            raise ProfileNotArchived(f"profile archive {archive_id} timed out after delivery")
+        if done.get("withdrawn") or not await store_archive_step(workspace_id, project_id, done):
             _log.warning("profile_not_archived", project_id=project_id, reply=done)
             await abort_archive_step(workspace_id, project_id, actor)
             raise ProfileNotArchived(f"profile archive {archive_id} did not complete")
@@ -292,7 +297,11 @@ async def unarchive_project(workspace_id: str, project_id: str, actor: str) -> s
     archive_id = await send_restore_step(workspace_id, project_id, workflow_id)
     if archive_id is not None:
         done = await _answer(workspace_id, "restore", archive_id, workflow_id)
-        if done is None or not await finish_restore_step(workspace_id, project_id, done):
+        if (
+            done is None
+            or done.get("withdrawn")
+            or not await finish_restore_step(workspace_id, project_id, done)
+        ):
             raise ProfileNotRestored(f"profile archive {archive_id} did not restore")
     finished = await finish_unarchive_step(workspace_id, project_id, actor)
     return "unarchived" if finished else "skipped"
