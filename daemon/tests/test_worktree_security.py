@@ -77,3 +77,26 @@ def test_issue_219_git_hardens_config_and_rejects_tampered_gitdir(
     assert repo is None
     assert seen_cmds == []
     assert not wt_dir.exists()
+
+
+@pytest.mark.req("SEC-2")
+@pytest.mark.wp("P2-07")
+def test_pack_removes_partial_archive_on_refusal(tmp_path: Path) -> None:
+    """T-ISSUE-219-07
+    If `_pack` refuses a tree mid-stream (e.g. absolute symlink), the partial destination
+    file is removed so no truncated 0600 archive is left behind and retries do not hit
+    FileExistsError (#219).
+    """
+    import tarfile  # noqa: PLC0415
+
+    from tumnis_daemon.archive import _pack  # noqa: PLC0415
+
+    root = tmp_path / "profile"
+    root.mkdir()
+    (root / "ok.txt").write_text("hello")
+    (root / "escape").symlink_to("/etc/passwd")
+    dest = tmp_path / "out.tar.zst"
+
+    with pytest.raises(tarfile.FilterError):
+        _pack(root, dest)
+    assert not dest.exists()

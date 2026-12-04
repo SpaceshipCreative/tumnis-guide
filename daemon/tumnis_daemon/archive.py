@@ -175,40 +175,44 @@ def _pack(root: Path, dest: Path) -> None:
     members = 0
     total_bytes = 0
     fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as raw:
-        with (
-            cctx.stream_writer(raw, closefd=False) as zw,
-            tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
-        ):
-            top = _member(".", root.lstat(), root)
-            if top is not None:
-                members += 1
-                tar.addfile(top)
-            for rel, st, path in _walk(root):
-                info = _member(rel, st, path)
-                if info is None:
-                    log.info("archive_skipped_special_file")
-                    continue
-                if info.issym():
-                    # Enforce the exact same symlink target rule as `_restore_filter` at
-                    # pack time so an archive with absolute/escaping symlinks is refused
-                    # before the live profile is ever removed (#219).
-                    tarfile.data_filter(info, str(root))
-                members += 1
-                if members > MAX_ARCHIVE_MEMBERS:
-                    raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
-                if info.isreg():
-                    total_bytes += max(0, info.size)
-                    if total_bytes > MAX_ARCHIVE_BYTES:
-                        raise tarfile.FilterError(
-                            f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
-                        )
-                    with path.open("rb") as f:
-                        tar.addfile(info, f)
-                else:
-                    tar.addfile(info)
-        raw.flush()
-        os.fsync(raw.fileno())
+    try:
+        with os.fdopen(fd, "wb") as raw:
+            with (
+                cctx.stream_writer(raw, closefd=False) as zw,
+                tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
+            ):
+                top = _member(".", root.lstat(), root)
+                if top is not None:
+                    members += 1
+                    tar.addfile(top)
+                for rel, st, path in _walk(root):
+                    info = _member(rel, st, path)
+                    if info is None:
+                        log.info("archive_skipped_special_file")
+                        continue
+                    if info.issym():
+                        # Enforce the exact same symlink target rule as `_restore_filter` at
+                        # pack time so an archive with absolute/escaping symlinks is refused
+                        # before the live profile is ever removed (#219).
+                        tarfile.data_filter(info, str(root))
+                    members += 1
+                    if members > MAX_ARCHIVE_MEMBERS:
+                        raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
+                    if info.isreg():
+                        total_bytes += max(0, info.size)
+                        if total_bytes > MAX_ARCHIVE_BYTES:
+                            raise tarfile.FilterError(
+                                f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
+                            )
+                        with path.open("rb") as f:
+                            tar.addfile(info, f)
+                    else:
+                        tar.addfile(info)
+            raw.flush()
+            os.fsync(raw.fileno())
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def _pack_manifest(pack: Path) -> Manifest:
