@@ -249,9 +249,8 @@ async def test_issue_226_unarchive_deletes_pack_after_commit_and_reembeds(
     async def noop(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    async def spy_embed(_ctx: Any, did: uuid.UUID, vid: uuid.UUID | None = None) -> int:
+    async def spy_enqueue(_ws: uuid.UUID, did: uuid.UUID, vid: uuid.UUID | None = None) -> None:
         embedded.append((did, vid))
-        return 1
 
     monkeypatch.setattr(archive, "tenant_session", tracking_session)
     monkeypatch.setattr(archive, "_folder", fake_folder)
@@ -260,7 +259,7 @@ async def test_issue_226_unarchive_deletes_pack_after_commit_and_reembeds(
     monkeypatch.setattr(blobs, "blobs", fake_blobs)
     monkeypatch.setattr(blobs, "delete_blobs", noop)
     monkeypatch.setattr(blobs, "restore_rows", noop)
-    monkeypatch.setattr(api, "embed_document", spy_embed)
+    monkeypatch.setattr(archive, "_embed_starter", spy_enqueue)
 
     await archive.unarchive_folder(ws_id, project_id)
     pack_key = f"delete:{archive.pack_path(folder_id)}"

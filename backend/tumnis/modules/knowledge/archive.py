@@ -22,7 +22,7 @@ import contextlib
 import io
 import json
 import tarfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
@@ -42,6 +42,17 @@ from tumnis.modules.knowledge.storage import NotFound as FileMissing
 from tumnis.modules.projects import api as projects
 
 _log = structlog.get_logger(__name__)
+
+EmbedStarter = Callable[[UUID, UUID, UUID | None], Awaitable[None]]
+_embed_starter: EmbedStarter | None = None
+
+
+def register_embed_starter(starter: EmbedStarter | None) -> None:
+    """Register the DBOS enqueue hook (`knowledge.workflows.enqueue_document_embed`) used
+    to schedule durable, retriable embedding generation for restored documents (#226)."""
+    global _embed_starter  # noqa: PLW0603
+    _embed_starter = starter
+
 
 MODULE: Final = "knowledge"
 FOLDER_PACK: Final = "folder_pack"  # blob kind: where a folder's pack is and its manifest
@@ -275,12 +286,13 @@ async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
                             restored_versions.append(key)
             await blobs.delete_blobs(s, module=MODULE, kind=kind, project_id=project_id)
     if restored_versions:
-        ctx = _ctx(workspace_id)
-        for doc_id, version_id in restored_versions:
-            try:
+        if _embed_starter is not None:
+            for doc_id, version_id in restored_versions:
+                await _embed_starter(workspace_id, doc_id, version_id)
+        else:
+            ctx = _ctx(workspace_id)
+            for doc_id, version_id in restored_versions:
                 await api.embed_document(ctx, doc_id, version_id)
-            except Exception:  # the embedder is an improvement, never a gate
-                _log.warning("unarchive_embed_failed", document_id=str(doc_id))
     await _delete_storage_paths(workspace_id, pending_deletes)
 
 

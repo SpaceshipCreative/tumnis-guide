@@ -736,5 +736,47 @@ async def s3_source_tick(scheduled_at: datetime, context: Any) -> None:
             )
 
 
+EMBED_DOCUMENT_WORKFLOW: Final = "knowledge_embed_document"
+
+
+@DBOS.step(name="knowledge_embed_document_step", **EXTRACT_STEP_RETRY)
+async def embed_document_step(workspace_id: str, document_id: str, version_id: str | None) -> int:
+    return await api.embed_document(
+        _workspace(workspace_id),
+        UUID(document_id),
+        None if version_id is None else UUID(version_id),
+    )
+
+
+@DBOS.workflow(name=EMBED_DOCUMENT_WORKFLOW)
+async def embed_document_workflow(
+    workspace_id: str, document_id: str, version_id: str | None
+) -> int:
+    """Durable, retriable embedding generation for one restored document version (#226)."""
+    return await embed_document_step(workspace_id, document_id, version_id)
+
+
+async def enqueue_document_embed(
+    workspace_id: UUID, document_id: UUID, version_id: UUID | None
+) -> None:
+    """Enqueue `knowledge_embed_document` on `EMBED_QUEUE` in a fresh context so callers
+    inside DBOS steps (such as `unarchive_folder`) never inherit the parent workflow id."""
+    wf_id = f"embed:{document_id}:{version_id or 'latest'}"
+
+    async def enqueue() -> None:
+        with SetWorkflowID(wf_id):
+            await DBOS.enqueue_workflow_async(
+                EMBED_QUEUE,
+                embed_document_workflow,
+                str(workspace_id),
+                str(document_id),
+                None if version_id is None else str(version_id),
+            )
+
+    await asyncio.get_running_loop().create_task(enqueue(), context=contextvars.Context())
+
+
 # P2-18: the folder steps of the project archive workflows register with projects.
-from tumnis.modules.knowledge import archive as _archive  # noqa: E402, F401
+from tumnis.modules.knowledge import archive as _archive  # noqa: E402
+
+_archive.register_embed_starter(enqueue_document_embed)
