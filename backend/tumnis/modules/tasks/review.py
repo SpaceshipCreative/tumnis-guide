@@ -261,10 +261,13 @@ class ImpactFacts:
 
 
 async def _graph(s: AsyncSession, scope: ImpactScope, project_id: UUID | None) -> rules.TaskGraph:
-    """The live tasks the scope reads: the project's, or every task for "workspace"."""
+    """The live tasks the scope reads: the project's, or every open task for "workspace"
+    (skipping historical DONE rows when the scope does not walk parent links, #232)."""
     t = _tasks
     stmt = select(t.c.id, t.c.parent_id, t.c.status, t.c.label, t.c.estimate_minutes, t.c.due_on)
     stmt = stmt.where(t.c.deleted_at.is_(None))
+    if scope != "task":
+        stmt = stmt.where(t.c.status != rules.Status.DONE.value)
     if scope != "workspace":
         if project_id is None:
             return rules.TaskGraph(tasks=())

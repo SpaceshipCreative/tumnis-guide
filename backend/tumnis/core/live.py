@@ -48,10 +48,11 @@ SERVICE_RESTART: Final = 1012
 LIVE_KINDS: Final = frozenset({"session", "api_key"})
 
 _MARKS: Final = "tumnis_live_marks"
-_NOTIFY = text(
+_NOTIFY_BATCH = text(
     "SELECT pg_notify(:channel, json_build_object("
     "'ws', current_setting('app.workspace_id', true), "
-    "'entity', CAST(:entity AS text), 'id', CAST(:id AS text))::text)"
+    "'entity', m.entity, 'id', m.row_id)::text) "
+    "FROM unnest(CAST(:entities AS text[]), CAST(:ids AS text[])) AS m(entity, row_id)"
 )
 _log = logging.getLogger(__name__)
 
@@ -89,9 +90,16 @@ def _emit_marked(session: Session) -> None:
     marks: set[tuple[str, str]] | None = session.info.pop(_MARKS, None)
     if not marks:
         return
+    ordered = sorted(marks)
     connection = session.connection()
-    for entity, row_id in sorted(marks):
-        connection.execute(_NOTIFY, {"channel": LIVE_CHANNEL, "entity": entity, "id": row_id})
+    connection.execute(
+        _NOTIFY_BATCH,
+        {
+            "channel": LIVE_CHANNEL,
+            "entities": [entity for entity, _ in ordered],
+            "ids": [row_id for _, row_id in ordered],
+        },
+    )
 
 
 @event.listens_for(Session, "after_rollback")
