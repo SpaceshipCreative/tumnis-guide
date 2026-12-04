@@ -71,6 +71,7 @@ class Attempt:
         self.now = now
         self.locked_now: list[Key] = []  # keys this failure locked
         self._outcome: tuple[str, tuple[Key, ...]] | None = None
+        self._initial_rows: dict[bytes, rules.Throttle] = {}
 
     async def __aenter__(self) -> Self:
         if not self.keys:
@@ -97,10 +98,24 @@ class Attempt:
         ]
         if any(waits):
             raise LockedOut(max(waits))
+        self._initial_rows = rows
         return self
 
     def failed(self) -> None:
         self._outcome = ("failed", tuple(self.keys))
+        # Compute provisional lockout immediately so callers inspecting `locked_now` inside
+        # the block see it; `__aexit__` reconciles authoritatively under the row lock.
+        self.locked_now = [
+            k
+            for k in self.keys
+            if rules.after_failure(
+                (state.failures if (state := self._initial_rows.get(k.hash)) else 0),
+                (state.window_started_at if state else None),
+                self.now,
+                policy=k.policy,
+            ).locked_until
+            is not None
+        ]
 
     def succeeded(self, *reset: Key) -> None:
         self._outcome = ("succeeded", reset)

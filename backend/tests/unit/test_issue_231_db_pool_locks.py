@@ -227,6 +227,7 @@ async def test_issue_231_resolve_caller_reuses_passed_session(
         seen_sessions.append(session)
         return agent_surface.CallerFacts(is_master=True)
 
+    monkeypatch.setattr(agent_surface, "_facts", {})
     agent_surface.register_caller_facts("test.issue231", resolver)
     try:
         sentinel = object()
