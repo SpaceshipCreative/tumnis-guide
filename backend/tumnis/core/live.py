@@ -128,8 +128,16 @@ class LiveHub:
 
     @staticmethod
     def _put(queue: _Queue, message: LiveMessage) -> None:
-        with contextlib.suppress(asyncio.QueueFull):  # a stuck socket misses, then resyncs
+        try:
             queue.put_nowait(message)
+        except asyncio.QueueFull:
+            # Drain stale backlog and enqueue RESYNC so a slow client closes with 1012
+            # and refetches instead of silently dropping RESYNC or updates (#234).
+            while not queue.empty():
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()
+            with contextlib.suppress(asyncio.QueueFull):
+                queue.put_nowait(RESYNC)
 
     def _deliver(self, queue: _Queue, loop: asyncio.AbstractEventLoop, msg: LiveMessage) -> None:
         with contextlib.suppress(RuntimeError):  # that socket's loop has closed

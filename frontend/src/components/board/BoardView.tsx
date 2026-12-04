@@ -126,6 +126,13 @@ export function BoardView({
   const root = useRef<HTMLDivElement>(null);
   const pointer = useRef<Point | null>(null);
   const stopTracking = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopTracking.current?.();
+      stopTracking.current = null;
+    },
+    [],
+  );
   const sensors = useSensors(
     useSensor(MouseSensor),
     useSensor(TouchSensor, {
@@ -178,6 +185,8 @@ export function BoardView({
   };
 
   const onDragStart = ({ activatorEvent }: DragStartEvent) => {
+    stopTracking.current?.();
+    stopTracking.current = null;
     pointer.current = pointOf(activatorEvent);
     if (!pointer.current) return;
     const track = (event: Event) => {
