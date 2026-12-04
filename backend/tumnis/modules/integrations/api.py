@@ -1590,6 +1590,16 @@ async def access_token(
         async with tenant_session(ctx) as s:
             await _row(s, connection_id, lock=True)
             latest_blob = await _blob(s, ctx, connection_id)
+            latest_tokens = latest_blob.get("tokens") or {}
+            latest_exp = latest_tokens.get("expires_at")
+            if (
+                latest_tokens.get("access_token")
+                and latest_tokens.get("refresh_token") != refresh_token
+                and (
+                    latest_exp is None or datetime.fromisoformat(latest_exp) - now > REFRESH_MARGIN
+                )
+            ):
+                return str(latest_tokens["access_token"])
             await put_credentials(
                 ctx, connection_id, {**latest_blob, "tokens": _tokens_in(fresh, now)}, session=s
             )
