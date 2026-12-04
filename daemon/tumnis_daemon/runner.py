@@ -285,12 +285,16 @@ async def execute(
     )
     stdout = proc.stdout
     assert stdout is not None  # noqa: S101  # PIPE above
-    events: list[dict[str, Any]] = []
+    # Keep only the latest terminal `result` record in RAM rather than buffering every
+    # stream-json event for up to 24 h (#233).
+    final: dict[str, Any] | None = None
 
     async def pump() -> None:
+        nonlocal final
         async for line in stdout:
             if (record := _parse_line(line)) is not None:
-                events.append(record)
+                if record.get("type") == "result":
+                    final = record
                 if on_record is not None:
                     await on_record(record)
         await proc.wait()
@@ -301,8 +305,8 @@ async def execute(
     duration_ms = int((loop.time() - started) * 1000)
     result = build_result(
         msg,
-        events,
-        _final(events),
+        [],
+        final,
         exit_code=proc.returncode if outcome == "done" else None,
         timed_out=outcome == "timed_out",
         duration_ms=duration_ms,
@@ -405,17 +409,29 @@ def clean_env_git() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in ENV_KEEP}
 
 
+TOUCHED_FILES_DEBOUNCE_S: Final = 2.0
+
+
 class _RunStream:
     """Turns a run's stream-json records into `stream` messages: assistant text is `log`,
     a tool call is `tool_call`, then each newly touched file in the worktree is
     `file_touched`; `seq` counts from 1 per run."""
 
-    def __init__(self, msg: Run, state: "StateStore", worktree: Path | None) -> None:
+    def __init__(
+        self,
+        msg: Run,
+        state: "StateStore",
+        worktree: Path | None,
+        *,
+        debounce_s: float = TOUCHED_FILES_DEBOUNCE_S,
+    ) -> None:
         self.msg = msg
         self.state = state
         self.worktree = worktree
         self.seq = 0
         self.touched: set[str] = set()
+        self.debounce_s = debounce_s
+        self._last_files_at: float | None = None
 
     async def line(self, kind: StreamKind, text: str) -> None:
         self.seq += 1
@@ -436,9 +452,17 @@ class _RunStream:
             await self.line("tool_call", json.dumps(call, ensure_ascii=False))
             await self.files()
 
-    async def files(self) -> None:
+    async def files(self, *, force: bool = False) -> None:
         if self.worktree is None:
             return
+        now = asyncio.get_running_loop().time()
+        if (
+            not force
+            and self._last_files_at is not None
+            and (now - self._last_files_at) < self.debounce_s
+        ):
+            return
+        self._last_files_at = now
         for path in await touched_files(self.worktree):
             if path not in self.touched:
                 self.touched.add(path)
@@ -490,7 +514,7 @@ async def run_skill(msg: Run, state: "StateStore", cfg: DaemonConfig) -> None:
             result = await execute(
                 msg, cfg, cancel=cancel, workdir=worktree, on_record=stream.record
             )
-            await stream.files()
+            await stream.files(force=True)
         except InvalidProfile as exc:
             result = _failed(msg, str(exc))
         except worktree_mod.WorktreeRefused as exc:
