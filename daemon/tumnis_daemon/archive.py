@@ -189,6 +189,11 @@ def _pack(root: Path, dest: Path) -> None:
                 if info is None:
                     log.info("archive_skipped_special_file")
                     continue
+                if info.issym():
+                    # Enforce the exact same symlink target rule as `_restore_filter` at
+                    # pack time so an archive with absolute/escaping symlinks is refused
+                    # before the live profile is ever removed (#219).
+                    tarfile.data_filter(info, str(root))
                 members += 1
                 if members > MAX_ARCHIVE_MEMBERS:
                     raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
