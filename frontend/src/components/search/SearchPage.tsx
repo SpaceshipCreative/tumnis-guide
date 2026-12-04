@@ -66,20 +66,20 @@ function Hit({ hit }: { hit: SearchHit }) {
   );
   const className =
     "block rounded-md px-2 py-2 hover:bg-surface-muted focus-visible:bg-surface-muted";
-  if (hit.entity_type === "project") {
+  if (hit.entity_type === "task" && hit.project_id === null) {
+    return (
+      <Link to="/tasks" className={className}>
+        {body}
+      </Link>
+    );
+  }
+  if (hit.entity_type === "project" || hit.project_id === null) {
     return (
       <Link
         to="/projects/$projectId"
         params={{ projectId: hit.project_id ?? hit.entity_id }}
         className={className}
       >
-        {body}
-      </Link>
-    );
-  }
-  if (hit.project_id === null) {
-    return (
-      <Link to="/tasks" className={className}>
         {body}
       </Link>
     );

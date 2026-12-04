@@ -36,7 +36,7 @@ export function useNoteSave(
   const pending = useRef<string | null>(null);
   // Read through a call: a change typed while a save is in flight sets it meanwhile.
   const queued = (): boolean => pending.current !== null;
-  const inFlight = useRef(false);
+  const inFlightDocId = useRef<string | null>(null);
   // The editor closed while a save was in flight: if that save fails, it is sent once more.
   const closedInFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -51,12 +51,39 @@ export function useNoteSave(
     const versionChanged = version.current !== doc.version;
     if (
       idChanged ||
-      (versionChanged && !inFlight.current && pending.current === null)
+      (versionChanged &&
+        inFlightDocId.current !== docId.current &&
+        pending.current === null)
     ) {
       if (idChanged) {
         if (timer.current) clearTimeout(timer.current);
         timer.current = null;
+        const oldPending = pending.current;
+        const oldDocId = docId.current;
+        const oldVersion = version.current;
+        const oldSaved = saved.current;
+        const oldRaw = raw.current;
         pending.current = null;
+        if (
+          oldPending !== null &&
+          oldPending !== oldSaved &&
+          oldPending !== oldRaw &&
+          inFlightDocId.current !== oldDocId
+        ) {
+          void apiWrite({
+            kind: "update",
+            method: "PATCH",
+            path: `/knowledge/documents/${oldDocId}`,
+            body: { body_md: oldPending },
+            version: oldVersion,
+            idempotencyKey: crypto.randomUUID(),
+            schema: zDocumentDto,
+          })
+            .then((out) => onSaved.current?.(out))
+            .catch(() => {
+              // Best-effort flush of previous document on switch.
+            });
+        }
       }
       docId.current = doc.id;
       version.current = doc.version;
@@ -69,29 +96,32 @@ export function useNoteSave(
   const flush = useCallback(async (): Promise<void> => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    const targetId = docId.current;
     const next = pending.current;
-    if (next === null || inFlight.current) return;
+    if (next === null || inFlightDocId.current === targetId) return;
     pending.current = null;
     if (next === saved.current || next === raw.current) return;
-    inFlight.current = true;
+    inFlightDocId.current = targetId;
     setStatus("saving");
     let failed = false;
     try {
       const out = await apiWrite({
         kind: "update",
         method: "PATCH",
-        path: `/knowledge/documents/${doc.id}`,
+        path: `/knowledge/documents/${targetId}`,
         body: { body_md: next },
         version: version.current,
         idempotencyKey: crypto.randomUUID(),
         schema: zDocumentDto,
       });
+      onSaved.current?.(out);
+      if (docId.current !== targetId) return;
       version.current = out.version;
       saved.current = next;
       raw.current = next;
       setStatus("saved");
-      onSaved.current?.(out);
     } catch (error) {
+      if (docId.current !== targetId) return;
       if (error instanceof ConflictError) {
         setStatus("conflict");
       } else {
@@ -102,15 +132,21 @@ export function useNoteSave(
         setStatus("error");
       }
     } finally {
-      inFlight.current = false;
+      if (inFlightDocId.current === targetId) {
+        inFlightDocId.current = null;
+      }
       // A failed save is not retried at once: that would loop while the server fails.
       // Only when the editor closed meanwhile does it go out once more, its last chance.
-      if (queued() && (!failed || closedInFlight.current)) {
+      if (
+        docId.current === targetId &&
+        queued() &&
+        (!failed || closedInFlight.current)
+      ) {
         closedInFlight.current = false;
         void flush();
       }
     }
-  }, [doc.id]);
+  }, []);
 
   const schedule = useCallback(
     (next: string) => {
@@ -126,7 +162,7 @@ export function useNoteSave(
   // A change still waiting when the editor closes goes out then.
   useEffect(
     () => () => {
-      closedInFlight.current = inFlight.current;
+      closedInFlight.current = inFlightDocId.current === docId.current;
       if (pending.current !== null) void flush();
     },
     [flush],
