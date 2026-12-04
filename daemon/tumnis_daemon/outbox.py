@@ -112,24 +112,29 @@ class Outbox:
         body = _encode(msg)
         size = len(body.encode())
         stream = msg.get("type") == "stream"
-        with self._db:
-            self._db.execute("BEGIN IMMEDIATE")
-            cur = self._db.execute(
-                "INSERT OR IGNORE INTO outbox (message_id, type, kind, run_id, seq, size, body)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    str(msg["message_id"]),
-                    str(msg.get("type")),
-                    msg.get("kind") if stream else None,
-                    None if msg.get("run_id") is None else str(msg["run_id"]),
-                    msg.get("seq") if stream else None,
-                    size,
-                    body,
-                ),
-            )
-            if cur.rowcount:
-                self._total_bytes += size
-            self._make_room()
+        prev_total = self._total_bytes
+        try:
+            with self._db:
+                self._db.execute("BEGIN IMMEDIATE")
+                cur = self._db.execute(
+                    "INSERT OR IGNORE INTO outbox (message_id, type, kind, run_id, seq, size, body)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(msg["message_id"]),
+                        str(msg.get("type")),
+                        msg.get("kind") if stream else None,
+                        None if msg.get("run_id") is None else str(msg["run_id"]),
+                        msg.get("seq") if stream else None,
+                        size,
+                        body,
+                    ),
+                )
+                if cur.rowcount:
+                    self._total_bytes += size
+                self._make_room()
+        except BaseException:
+            self._total_bytes = prev_total
+            raise
 
     def _total(self) -> int:
         return self._total_bytes
@@ -200,15 +205,21 @@ class Outbox:
         if not wanted:
             return []
         removed: list[dict[str, Any]] = []
-        with self._db:
-            self._db.execute("BEGIN IMMEDIATE")
-            for message_id in wanted:
-                row = self._db.execute(
-                    "DELETE FROM outbox WHERE message_id = ? RETURNING body, size", (message_id,)
-                ).fetchone()
-                if row is not None:
-                    self._total_bytes = max(0, self._total_bytes - int(row[1]))
-                    removed.append(json.loads(row[0]))
+        prev_total = self._total_bytes
+        try:
+            with self._db:
+                self._db.execute("BEGIN IMMEDIATE")
+                for message_id in wanted:
+                    row = self._db.execute(
+                        "DELETE FROM outbox WHERE message_id = ? RETURNING body, size",
+                        (message_id,),
+                    ).fetchone()
+                    if row is not None:
+                        self._total_bytes = max(0, self._total_bytes - int(row[1]))
+                        removed.append(json.loads(row[0]))
+        except BaseException:
+            self._total_bytes = prev_total
+            raise
         return removed
 
     def depth(self) -> int:

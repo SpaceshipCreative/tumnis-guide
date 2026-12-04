@@ -8,6 +8,7 @@ carries a pinned model version, never an alias. Phase 1 skills call no tools; P2
 the first to use it.
 """
 
+import asyncio
 import contextlib
 import logging
 import os
@@ -26,29 +27,39 @@ _QUESTION_TYPES: Final = {"choice": Choice, "score": Score, "noul": Noul}
 logging.getLogger("typesafe_sdk").setLevel(logging.INFO)
 
 _client_state: tuple[str, AsyncTypeSafeClient] | None = None
+_client_lock: asyncio.Lock | None = None
+
+
+def _lock() -> asyncio.Lock:
+    global _client_lock  # noqa: PLW0603
+    if _client_lock is None:
+        _client_lock = asyncio.Lock()
+    return _client_lock
 
 
 async def _get_client(api_key: str) -> AsyncTypeSafeClient:
     """Reuse one `AsyncTypeSafeClient` (and its HTTP connection pool) across calls (#233)."""
     global _client_state  # noqa: PLW0603
-    if _client_state is not None:
-        cached_key, cached = _client_state
-        if cached_key == api_key:
-            return cached
-        _client_state = None
-        await cached.aclose()
-    client = AsyncTypeSafeClient(api_key=api_key, model=PINNED_MODEL)
-    _client_state = (api_key, client)
-    return client
+    async with _lock():
+        if _client_state is not None:
+            cached_key, cached = _client_state
+            if cached_key == api_key:
+                return cached
+            _client_state = None
+            await cached.aclose()
+        client = AsyncTypeSafeClient(api_key=api_key, model=PINNED_MODEL)
+        _client_state = (api_key, client)
+        return client
 
 
 async def close_client() -> None:
     """Close the shared `AsyncTypeSafeClient` on server shutdown."""
     global _client_state  # noqa: PLW0603
-    if _client_state is not None:
-        _, cached = _client_state
-        _client_state = None
-        await cached.aclose()
+    async with _lock():
+        if _client_state is not None:
+            _, cached = _client_state
+            _client_state = None
+            await cached.aclose()
 
 
 @contextlib.asynccontextmanager
