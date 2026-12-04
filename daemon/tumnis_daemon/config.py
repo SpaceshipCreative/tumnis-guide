@@ -53,6 +53,8 @@ class DaemonConfig:
     outbox_max_bytes: int = OUTBOX_MAX_BYTES
     # Hermes's home; a profile lives in <hermes_home>/profiles/<name> (P2-10's probes)
     hermes_home: Path = field(default_factory=lambda: Path.home() / ".hermes")
+    # Test-only escape hatch for offline file:// bare-repo fixtures; never enabled from TOML.
+    allow_local_clone_urls: bool = False
 
     def read_token(self) -> str:
         return self.token_file.read_text(encoding="utf-8").strip()
