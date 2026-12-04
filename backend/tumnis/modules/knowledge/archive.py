@@ -259,6 +259,20 @@ async def _archive_index(s: AsyncSession, folder: RowMapping, project_id: UUID) 
 # --- unarchive -------------------------------------------------------------------------------
 
 
+async def _enqueue_restored_embeddings(
+    workspace_id: UUID, restored_versions: list[tuple[UUID, UUID | None]]
+) -> None:
+    ctx = _ctx(workspace_id)
+    for doc_id, version_id in restored_versions:
+        try:
+            if _embed_starter is not None:
+                await _embed_starter(workspace_id, doc_id, version_id)
+            else:
+                await api.embed_document(ctx, doc_id, version_id)
+        except Exception:  # never skip remaining docs or pack cleanup on enqueue hiccup
+            _log.warning("unarchive_embed_failed", document_id=str(doc_id))
+
+
 async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
     pending_deletes: list[_DeleteAfterCommit] = []
     restored_versions: list[tuple[UUID, UUID | None]] = []
@@ -286,13 +300,7 @@ async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
                             restored_versions.append(key)
             await blobs.delete_blobs(s, module=MODULE, kind=kind, project_id=project_id)
     if restored_versions:
-        if _embed_starter is not None:
-            for doc_id, version_id in restored_versions:
-                await _embed_starter(workspace_id, doc_id, version_id)
-        else:
-            ctx = _ctx(workspace_id)
-            for doc_id, version_id in restored_versions:
-                await api.embed_document(ctx, doc_id, version_id)
+        await _enqueue_restored_embeddings(workspace_id, restored_versions)
     await _delete_storage_paths(workspace_id, pending_deletes)
 
 

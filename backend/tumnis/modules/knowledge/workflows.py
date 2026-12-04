@@ -761,7 +761,7 @@ async def enqueue_document_embed(
 ) -> None:
     """Enqueue `knowledge_embed_document` on `EMBED_QUEUE` in a fresh context so callers
     inside DBOS steps (such as `unarchive_folder`) never inherit the parent workflow id."""
-    wf_id = f"embed:{document_id}:{version_id or 'latest'}"
+    wf_id = f"embed:{document_id}:{version_id or 'latest'}:{uuid.uuid4().hex[:12]}"
 
     async def enqueue() -> None:
         with SetWorkflowID(wf_id):
