@@ -275,16 +275,17 @@ async def _enqueue_restored_embeddings(
 
 async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
     pending_deletes: list[_DeleteAfterCommit] = []
+    had_pack_blobs = False
     restored_versions: list[tuple[UUID, UUID | None]] = []
     seen_versions: set[tuple[UUID, UUID | None]] = set()
     async with tenant_session(_ctx(workspace_id)) as s:
         for _ref, raw in await blobs.blobs(
             s, module=MODULE, kind=FOLDER_PACK, project_id=project_id
         ):
+            had_pack_blobs = True
             to_delete = await _unpack_folder(s, project_id, json.loads(raw))
             if to_delete is not None:
                 pending_deletes.append(to_delete)
-        await blobs.delete_blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
         for kind, table in ((FOLDER_FILES, "folder_files"), (CHUNKS, "chunks")):
             for _ref, raw in await blobs.blobs(s, module=MODULE, kind=kind, project_id=project_id):
                 rows = blobs.decode_rows(raw)
@@ -302,6 +303,9 @@ async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
     if restored_versions:
         await _enqueue_restored_embeddings(workspace_id, restored_versions)
     await _delete_storage_paths(workspace_id, pending_deletes)
+    if had_pack_blobs:
+        async with tenant_session(_ctx(workspace_id)) as s:
+            await blobs.delete_blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
 
 
 async def _unpack_folder(
