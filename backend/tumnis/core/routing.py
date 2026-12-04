@@ -197,6 +197,22 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}".lower()
 
 
+def public_base_url(request: Request) -> str:
+    """Configured `PUBLIC_BASE_URL` for external callback and webhook URLs (#216).
+    Falls back to `request.base_url` only in local `dev` self-hosted deployments."""
+    settings = request.app.state.settings
+    configured: str | None = settings.public_base_url
+    if configured:
+        return configured
+    if settings.deployment_env == "dev" and settings.deployment_mode != "hosted":
+        return str(request.base_url)
+    raise ProblemError(
+        500,
+        "public_base_url_not_configured",
+        "PUBLIC_BASE_URL must be configured before building external callback URLs",
+    )
+
+
 def _check_origin(request: Request) -> None:
     """A browser write whose Origin is not this app's (PUBLIC_BASE_URL, else the
     request's own origin) is 403 `bad_origin` (P0-13, SEC-1). Clients that send no Origin

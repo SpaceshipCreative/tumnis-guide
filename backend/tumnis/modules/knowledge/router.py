@@ -41,7 +41,14 @@ from tumnis.core.ids import uuid7
 from tumnis.core.net import NetPolicy
 from tumnis.core.pagination import Page, PageParams, page_params
 from tumnis.core.principal import principal_of
-from tumnis.core.routing import RoutePolicy, TumnisRoute, authorize, route_policy, v1_router
+from tumnis.core.routing import (
+    RoutePolicy,
+    TumnisRoute,
+    authorize,
+    public_base_url,
+    route_policy,
+    v1_router,
+)
 from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.versioning import Version
 from tumnis.modules.knowledge import api, move, uploads
@@ -751,7 +758,7 @@ async def create_s3_source(
 ) -> api.S3SourceCreated:
     async with tenant_session(ctx) as s:
         return await api.create_s3_source(
-            ctx, s, body, net=_net(request), base_url=str(request.base_url)
+            ctx, s, body, net=_net(request), base_url=public_base_url(request)
         )
 
 

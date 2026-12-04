@@ -976,12 +976,13 @@ class OAuthStart(BaseModel):
 
 
 class OAuthGrant(BaseModel):
-    """What the worker exchanges: the code, the PKCE verifier and the redirect URI."""
+    """What the worker exchanges: the code, the PKCE verifier, redirect URI, and RFC 9207 `iss`."""
 
     provider: str
     code: str
     code_verifier: str
     redirect_uri: str
+    iss: str | None = None
 
 
 def _state_hash(state: str) -> bytes:
@@ -1119,6 +1120,7 @@ async def read_oauth_grant(
         code=code.decode(),
         code_verifier=verifier.decode(),
         redirect_uri=row["redirect_uri"],
+        iss=row["iss"],
     )
 
 
@@ -1973,6 +1975,12 @@ async def complete_oauth(
     client = await ConnectionTokenStorage(ctx, connection_id, clock=clock).get_client_info()
     if server is None or client is None:
         raise ReauthRequired("oauth", "no registration to exchange the code with")
+    if (grant.iss is not None and grant.iss.rstrip("/") != server.issuer.rstrip("/")) or (
+        server.iss_parameter_supported and grant.iss is None
+    ):
+        await consume_oauth_grant(ctx, pending_id)
+        await audit_state_mismatch(ctx, now=clock.now())
+        return ConnectionStatus.pending_auth
     try:
         tokens = await oauth.exchange(
             server,

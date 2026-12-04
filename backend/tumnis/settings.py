@@ -459,8 +459,13 @@ async def read_markers(url: str) -> list[Marker]:
 
 
 # workspace_settings keys that hold a real provider credential; a preview refuses to boot on
-# a database holding any of them (A0.5). Provider slots join as their WPs land (P1-01).
-PROVIDER_SECRET_KEYS: tuple[str, ...] = ("decisions.jev",)
+# a database holding any of them (A0.5). Every module storing provider secrets joins here.
+PROVIDER_SECRET_KEYS: tuple[str, ...] = (
+    "decisions.jev",
+    "calendar.google",
+    "github",
+    "coolify",
+)
 
 
 async def read_provider_settings(url: str, keys: Sequence[str] = PROVIDER_SECRET_KEYS) -> list[str]:
