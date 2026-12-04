@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import json
 import secrets
+import weakref
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -1542,17 +1543,28 @@ async def oauth_server_of(
     return None if stored is None else OAuthServer.model_validate(stored)
 
 
+_refresh_locks: weakref.WeakValueDictionary[UUID, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def _refresh_lock(connection_id: UUID) -> asyncio.Lock:
+    lock = _refresh_locks.get(connection_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _refresh_locks[connection_id] = lock
+    return lock
+
+
 async def access_token(
     ctx: WorkspaceContext, connection_id: UUID, *, oauth: OAuthPort, clock: Clock
 ) -> str:
-    """A live access token. One expiring within REFRESH_MARGIN is refreshed while the
-    connection row is locked (SELECT ... FOR UPDATE), and the new tokens (a rotated
-    refresh token included) are stored in that same transaction before anyone uses them:
-    a second caller waits for the lock, then finds the fresh token. A refused refresh, or
-    a grant with nothing to refresh with, raises ReauthRequired."""
-    async with tenant_session(ctx) as s:
-        row = await _row(s, connection_id, lock=True)
-        blob = await _blob(s, ctx, connection_id)
+    """A live access token. One expiring within REFRESH_MARGIN is refreshed outside any
+    DB transaction (coalesced per connection via an in-process lock so slow OAuth HTTPS
+    calls never hold a Postgres connection or row lock, #231). A refused refresh, or a
+    grant with nothing to refresh with, raises ReauthRequired."""
+    async with _refresh_lock(connection_id):
+        async with tenant_session(ctx) as s:
+            row = await _row(s, connection_id)
+            blob = await _blob(s, ctx, connection_id)
         tokens = blob.get("tokens") or {}
         if not tokens.get("access_token"):
             raise ReauthRequired(row.provider, "no grant")
@@ -1575,9 +1587,12 @@ async def access_token(
             raise ReauthRequired(row.provider, exc.error) from None
         if fresh.refresh_token is None:  # RFC 6749 section 6: the old one stays valid
             fresh = fresh.model_copy(update={"refresh_token": refresh_token})
-        await put_credentials(
-            ctx, connection_id, {**blob, "tokens": _tokens_in(fresh, now)}, session=s
-        )
+        async with tenant_session(ctx) as s:
+            await _row(s, connection_id, lock=True)
+            latest_blob = await _blob(s, ctx, connection_id)
+            await put_credentials(
+                ctx, connection_id, {**latest_blob, "tokens": _tokens_in(fresh, now)}, session=s
+            )
         return fresh.access_token
 
 
