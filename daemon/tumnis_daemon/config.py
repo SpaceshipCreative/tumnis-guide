@@ -33,6 +33,7 @@ from tumnis_daemon.container import (
     DEFAULT_PIDS_LIMIT,
     DEFAULT_TMPFS_SIZE,
     ContainerConfig,
+    validate_config,
 )
 
 AGENT_HOME: Final = Path("/home/tumnis-agent")  # R-26
@@ -102,10 +103,16 @@ _CONTAINER_KEYS: Final = frozenset(
 
 
 def _load_container(raw: Any) -> ContainerConfig:
-    """Parse `[container]` from `daemon.toml`. Fails closed: container isolation defaults to
-    enabled in production configs, and malformed or unknown keys raise `ValueError` (#220)."""
+    """Parse and validate `[container]` from `daemon.toml` (#220).
+
+    When `[container]` is omitted, isolation stays disabled for backwards-compatible
+    local/test configs (such as stub-hermes E2E suites); `daemon.toml.example` enables it
+    by default for production installs. When `[container]` is present, it must be a table
+    with known keys, defaults to `enabled = True`, and fails fast at startup if its image,
+    runtime, network, or limits are invalid.
+    """
     if raw is None:
-        return ContainerConfig(enabled=True)
+        return ContainerConfig(enabled=False)
     if not isinstance(raw, dict):
         raise ValueError("[container] in daemon.toml must be a table")
     unknown = set(raw) - _CONTAINER_KEYS
@@ -113,7 +120,7 @@ def _load_container(raw: Any) -> ContainerConfig:
         raise ValueError(f"unknown [container] keys in daemon.toml: {sorted(unknown)}")
     network = raw.get("network")
     user = raw.get("user")
-    return ContainerConfig(
+    cfg = ContainerConfig(
         enabled=bool(raw.get("enabled", True)),
         runtime=str(raw.get("runtime", "docker")),
         image=str(raw.get("image", "")),
@@ -126,6 +133,9 @@ def _load_container(raw: Any) -> ContainerConfig:
         tmpfs_size=str(raw.get("tmpfs_size", DEFAULT_TMPFS_SIZE)),
         network=None if network is None else str(network),
     )
+    if cfg.enabled:
+        validate_config(cfg)
+    return cfg
 
 
 def load_config(path: Path) -> DaemonConfig:

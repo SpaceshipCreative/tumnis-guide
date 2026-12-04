@@ -71,7 +71,7 @@ def container_name_for(run_id: object) -> str:
     return f"{_CONTAINER_NAME_PREFIX}{raw}"
 
 
-def _validate_config(cfg: ContainerConfig) -> None:
+def validate_config(cfg: ContainerConfig) -> None:
     if not cfg.enabled:
         raise ContainerIsolationError("container isolation is not enabled")
     runtime_name = Path(cfg.runtime).name
@@ -90,6 +90,70 @@ def _validate_config(cfg: ContainerConfig) -> None:
         raise ContainerIsolationError(f"invalid cpus: {cfg.cpus!r}")
     if not _LIMIT_RE.fullmatch(cfg.tmpfs_size):
         raise ContainerIsolationError(f"invalid tmpfs_size: {cfg.tmpfs_size!r}")
+    if cfg.network == "host":
+        raise ContainerIsolationError("host networking is forbidden for agent containers")
+
+
+_validate_config = validate_config
+
+
+def _resolve_worktree_git_mount(
+    workspace_dir: Path,
+    *,
+    state_dir: Path,
+    hermes_profiles_dir: Path,
+    token_file: Path,
+) -> Path | None:
+    """When `workspace_dir` is a git worktree whose `.git` file points to a mirror/repo
+    gitdir outside the workspace, return that single repository's common git directory so
+    `git status`/`diff`/`commit` work inside the container without exposing `state.db` or
+    other repos (#220)."""
+    dot_git = workspace_dir / ".git"
+    if not dot_git.is_file():
+        return None
+    try:
+        first_line = dot_git.read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, IndexError):
+        return None
+    if not first_line.startswith("gitdir:"):
+        return None
+    raw_gitdir = first_line.removeprefix("gitdir:").strip()
+    if not raw_gitdir:
+        return None
+    gitdir = Path(raw_gitdir)
+    if not gitdir.is_absolute():
+        gitdir = workspace_dir / gitdir
+    gitdir = gitdir.resolve()
+    common = gitdir
+    commondir_file = gitdir / "commondir"
+    if commondir_file.is_file():
+        try:
+            rel_common = commondir_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            rel_common = ""
+        if rel_common:
+            common = (gitdir / rel_common).resolve()
+    if common == workspace_dir or common.is_relative_to(workspace_dir):
+        return None
+    # Never mount the parent `repos/` or `worktrees/` containers — only one repo's gitdir.
+    if common in (
+        (state_dir / "repos").resolve(),
+        (state_dir / "worktrees").resolve(),
+    ):
+        raise ContainerIsolationError(f"refused overly broad git mount: {common}")
+    return _assert_safe_mount(
+        common,
+        state_dir=state_dir,
+        hermes_profiles_dir=hermes_profiles_dir,
+        token_file=token_file,
+    )
+
+
+def _tmpfs_ownership(run_user: str) -> str:
+    uid, sep, gid = run_user.partition(":")
+    if sep and uid.isdigit() and gid.isdigit():
+        return f",uid={uid},gid={gid}"
+    return ""
 
 
 def _assert_safe_mount(
@@ -182,17 +246,29 @@ def build_run_argv(
         f"--cpus={container_cfg.cpus}",
     ]
     if container_cfg.read_only_rootfs:
+        owner = _tmpfs_ownership(run_user)
         argv.extend(
             [
                 "--read-only",
                 "--tmpfs",
                 f"/tmp:rw,noexec,nosuid,size={container_cfg.tmpfs_size}",  # noqa: S108
+                "--tmpfs",
+                f"{CONTAINER_HOME}/.cache:rw,nosuid,nodev,mode=0700{owner},size={container_cfg.tmpfs_size}",
+                "--tmpfs",
+                f"{CONTAINER_HOME}/.config:rw,noexec,nosuid,nodev,mode=0700{owner},size=64m",
             ]
         )
     if container_cfg.network:
         if container_cfg.network == "host":
             raise ContainerIsolationError("host networking is forbidden for agent containers")
         argv.extend(["--network", container_cfg.network])
+
+    git_common = _resolve_worktree_git_mount(
+        safe_workspace,
+        state_dir=state_dir,
+        hermes_profiles_dir=hermes_profiles_dir,
+        token_file=token_file,
+    )
 
     container_profile = f"{CONTAINER_HERMES_HOME}/profiles/{msg.profile}"
     argv.extend(
@@ -201,12 +277,22 @@ def build_run_argv(
             f"type=bind,src={safe_profile},dst={container_profile}",
             "--mount",
             f"type=bind,src={safe_workspace},dst={CONTAINER_WORKDIR}",
+        ]
+    )
+    if git_common is not None:
+        argv.extend(["--mount", f"type=bind,src={git_common},dst={git_common}"])
+    argv.extend(
+        [
             "--workdir",
             CONTAINER_WORKDIR,
             "-e",
             f"HOME={CONTAINER_HOME}",
             "-e",
             f"HERMES_HOME={CONTAINER_HERMES_HOME}",
+            "-e",
+            f"XDG_CACHE_HOME={CONTAINER_HOME}/.cache",
+            "-e",
+            f"XDG_CONFIG_HOME={CONTAINER_HOME}/.config",
         ]
     )
     # Forward only TUMNIS_TOKEN and HERMES_* by name (values live in subprocess env only).

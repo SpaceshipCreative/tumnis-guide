@@ -101,10 +101,40 @@ def test_issue_220_container_argv_enforces_hardening_and_mount_isolation(
     assert "state.db" not in joined
     assert "tumnis-master" not in joined
 
+    # Writable cache/config tmpfs mounts match the host UID/GID under read-only rootfs.
+    tmpfs_args = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--tmpfs"]
+    assert any(
+        "/home/agent/.cache:" in arg and f"uid={os.getuid()},gid={os.getgid()}" in arg
+        for arg in tmpfs_args
+    )
+    assert "XDG_CACHE_HOME=/home/agent/.cache" in argv
+
     mounts = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--mount"]
     assert len(mounts) == 2
     assert f"src={target_profile.resolve()},dst=/home/agent/.hermes/profiles/acme-site" in mounts[0]
     assert f"src={worktree_dir.resolve()},dst=/workspace" in mounts[1]
+
+    # When the workspace is a git worktree pointing at a mirror under state_dir/repos,
+    # build_run_argv mounts ONLY that single repo's common gitdir at its matching path.
+    mirror_dir = cfg.state_dir / "repos" / "abc123.git"
+    wt_gitdir = mirror_dir / "worktrees" / "wt-1"
+    wt_gitdir.mkdir(parents=True)
+    (wt_gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    (worktree_dir / ".git").write_text(f"gitdir: {wt_gitdir.resolve()}\n", encoding="utf-8")
+    wt_argv, _ = container.build_run_argv(
+        ccfg,
+        run_msg,
+        profile_dir=target_profile,
+        workspace_dir=worktree_dir,
+        query_relpath=".tumnis/query.txt",
+        env={},
+        state_dir=cfg.state_dir,
+        hermes_profiles_dir=profiles_dir,
+        token_file=cfg.token_file,
+    )
+    wt_mounts = [wt_argv[i + 1] for i, tok in enumerate(wt_argv) if tok == "--mount"]
+    assert len(wt_mounts) == 3
+    assert f"src={mirror_dir.resolve()},dst={mirror_dir.resolve()}" in wt_mounts[2]
 
 
 @pytest.mark.req("SEC-8", "R-26")
@@ -253,8 +283,8 @@ def test_issue_220_systemd_load_credential_and_no_docker_in_template_mcp(
     assert "command: docker" not in tpl_cfg
     assert "command: tumnis-github-mcp" in tpl_cfg
 
-    # Production daemon.toml fails closed with container isolation enabled by default and
-    # rejects unknown [container] keys instead of silently dropping the sandbox.
+    # `[container]` fails fast at load_config() time on missing image or unknown keys,
+    # while configs omitting `[container]` keep backwards-compatible local execution.
     toml_path = tmp_path / "daemon.toml"
     toml_path.write_text(
         'server_url = "wss://tumnis.example"\n'
@@ -264,7 +294,15 @@ def test_issue_220_systemd_load_credential_and_no_docker_in_template_mcp(
         encoding="utf-8",
     )
     loaded = config_mod.load_config(toml_path)
-    assert loaded.container.enabled is True
+    assert loaded.container.enabled is False
+
+    enabled_no_image = tmp_path / "no_image.toml"
+    enabled_no_image.write_text(
+        toml_path.read_text(encoding="utf-8") + "\n[container]\nenabled = true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="image"):
+        config_mod.load_config(enabled_no_image)
 
     bad_toml = tmp_path / "bad.toml"
     bad_toml.write_text(
