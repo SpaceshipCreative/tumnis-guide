@@ -19,6 +19,8 @@ services:
   seed: *image
   api:
     <<: *image
+    environment:
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${TUMNIS_TEST_PORT:-8080}}
     ports:
       - "127.0.0.1:${TUMNIS_TEST_PORT:-8080}:8080"
   # Off unless the backups overlay resets the profile (issue #21).
