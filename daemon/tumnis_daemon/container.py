@@ -135,12 +135,11 @@ def _resolve_worktree_git_mount(
             common = (gitdir / rel_common).resolve()
     if common == workspace_dir or common.is_relative_to(workspace_dir):
         return None
-    # Never mount the parent `repos/` or `worktrees/` containers — only one repo's gitdir.
-    if common in (
-        (state_dir / "repos").resolve(),
-        (state_dir / "worktrees").resolve(),
-    ):
-        raise ContainerIsolationError(f"refused overly broad git mount: {common}")
+    # Only a single mirror strictly under `state_dir/repos` may be mounted as a gitdir,
+    # so a compromised `.git` pointer can never mount another profile or arbitrary host path.
+    repos_root = (state_dir / "repos").resolve()
+    if common == repos_root or not common.is_relative_to(repos_root):
+        raise ContainerIsolationError(f"refused git mount outside mirror repos: {common}")
     return _assert_safe_mount(
         common,
         state_dir=state_dir,
