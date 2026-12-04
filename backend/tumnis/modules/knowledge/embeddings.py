@@ -338,7 +338,7 @@ def create_embedding_index(owner_url: str, model: str, dims: int) -> str:
     name = hnsw_index_name(model)
     dsn = make_url(owner_url).set(drivername="postgresql").render_as_string(hide_password=False)
     ddl = sql.SQL(
-        "CREATE INDEX IF NOT EXISTS {name} ON embeddings"
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON embeddings"
         " USING hnsw ((embedding::vector({dims})) {opclass})"
         " WITH (m = {m}, ef_construction = {ef}) WHERE model = {model}"
     ).format(
