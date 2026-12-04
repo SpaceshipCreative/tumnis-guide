@@ -133,14 +133,18 @@ def mirror_path(cfg: DaemonConfig, clone_url: str) -> Path:
 
 
 def _is_valid_bare_repo(mirror: Path) -> bool:
-    """True when `mirror` is a usable bare git repository (not a partial/corrupt dir)."""
-    if not ((mirror / "HEAD").is_file() and (mirror / "config").is_file()):
-        return False
-    try:
-        out = _git(mirror, "rev-parse", "--is-bare-repository").strip()
-    except (subprocess.SubprocessError, OSError):
-        return False
-    return out == "true"
+    """True when `mirror` has the deterministic layout of a bare git repository
+    (not a partial/corrupt dir left by an interrupted clone)."""
+    return (
+        (mirror / "HEAD").is_file()
+        and (mirror / "config").is_file()
+        and (mirror / "objects").is_dir()
+    )
+
+
+def _has_active_worktrees(mirror: Path) -> bool:
+    wt = mirror / "worktrees"
+    return wt.is_dir() and any(wt.iterdir())
 
 
 def _clone_mirror_atomic(cfg: DaemonConfig, clone_url: str, mirror: Path) -> None:
@@ -187,7 +191,11 @@ def prepare(cfg: DaemonConfig, run_id: str, loc: CodeLocation) -> Path:
         with _mirror_lock(mirror):
             for stale in mirrors_dir(cfg).glob(f".{mirror.name}.*.tmp"):
                 shutil.rmtree(stale, ignore_errors=True)
-            if mirror.exists() and not _is_valid_bare_repo(mirror):
+            if (
+                mirror.exists()
+                and not _is_valid_bare_repo(mirror)
+                and not _has_active_worktrees(mirror)
+            ):
                 shutil.rmtree(mirror, ignore_errors=True)
             if not mirror.exists():
                 _clone_mirror_atomic(cfg, loc.clone_url, mirror)
@@ -195,7 +203,7 @@ def prepare(cfg: DaemonConfig, run_id: str, loc: CodeLocation) -> Path:
                 try:
                     _git(mirror, "fetch", "--quiet", "--prune", "origin")
                 except subprocess.CalledProcessError:
-                    if _is_valid_bare_repo(mirror):
+                    if _is_valid_bare_repo(mirror) or _has_active_worktrees(mirror):
                         raise
                     shutil.rmtree(mirror, ignore_errors=True)
                     _clone_mirror_atomic(cfg, loc.clone_url, mirror)
