@@ -114,11 +114,32 @@ def test_issue_220_container_argv_enforces_hardening_and_mount_isolation(
     assert f"src={target_profile.resolve()},dst=/home/agent/.hermes/profiles/acme-site" in mounts[0]
     assert f"src={worktree_dir.resolve()},dst=/workspace" in mounts[1]
 
-    # When the workspace is a git worktree pointing at a mirror under state_dir/repos,
-    # build_run_argv mounts ONLY that single repo's common gitdir at its matching path.
+
+@pytest.mark.req("SEC-8", "R-26")
+@pytest.mark.wp("P2-07")
+def test_issue_220_worktree_mirror_mount_pinning_and_env_guard(
+    cfg: config_mod.DaemonConfig, tmp_path: Path
+) -> None:
+    """T-ISSUE-220-05
+    Worktree runs mount only the daemon-owned mirror with read-only `config`/`hooks`
+    overlays, fail closed on cross-repo pointers or missing overlays, and never let
+    forwarded `HERMES_HOME` override the pinned container path (#220).
+    """
+    from tumnis_daemon import container  # noqa: PLC0415
+
+    profiles_dir = tmp_path / "hermes" / "profiles"
+    target_profile = profiles_dir / "acme-site"
+    target_profile.mkdir(parents=True)
+    worktree_dir = tmp_path / "worktree"
+    (worktree_dir / ".tumnis").mkdir(parents=True)
+    run_msg = _make_run(profile="acme-site")
+    ccfg = container.ContainerConfig(enabled=True, image="tumnis-agent:v1")
+
     mirror_dir = cfg.state_dir / "repos" / "abc123.git"
     wt_gitdir = mirror_dir / "worktrees" / "wt-1"
     wt_gitdir.mkdir(parents=True)
+    (mirror_dir / "config").write_text("[core]\n\tbare = true\n", encoding="utf-8")
+    (mirror_dir / "hooks").mkdir()
     (wt_gitdir / "commondir").write_text("../..\n", encoding="utf-8")
     (worktree_dir / ".git").write_text(f"gitdir: {wt_gitdir.resolve()}\n", encoding="utf-8")
     wt_argv, _ = container.build_run_argv(
@@ -127,14 +148,64 @@ def test_issue_220_container_argv_enforces_hardening_and_mount_isolation(
         profile_dir=target_profile,
         workspace_dir=worktree_dir,
         query_relpath=".tumnis/query.txt",
-        env={},
+        env={"HERMES_HOME": "/host/should-not-override", "HERMES_MODEL": "ok"},
         state_dir=cfg.state_dir,
         hermes_profiles_dir=profiles_dir,
         token_file=cfg.token_file,
+        expected_git_common=mirror_dir,
     )
     wt_mounts = [wt_argv[i + 1] for i, tok in enumerate(wt_argv) if tok == "--mount"]
-    assert len(wt_mounts) == 3
+    assert len(wt_mounts) == 5
     assert f"src={mirror_dir.resolve()},dst={mirror_dir.resolve()}" in wt_mounts[2]
+    assert (
+        f"src={(mirror_dir / 'config').resolve()},dst={(mirror_dir / 'config').resolve()},readonly"
+        in wt_mounts[3]
+    )
+    assert (
+        f"src={(mirror_dir / 'hooks').resolve()},dst={(mirror_dir / 'hooks').resolve()},readonly"
+        in wt_mounts[4]
+    )
+    env_flags = [wt_argv[i + 1] for i, tok in enumerate(wt_argv) if tok == "-e"]
+    assert "HERMES_HOME=/home/agent/.hermes" in env_flags
+    assert "HERMES_HOME" not in env_flags
+    assert "HERMES_MODEL" in env_flags
+
+    other_mirror = cfg.state_dir / "repos" / "other.git"
+    other_wt = other_mirror / "worktrees" / "wt-2"
+    other_wt.mkdir(parents=True)
+    (other_mirror / "config").write_text("", encoding="utf-8")
+    (other_mirror / "hooks").mkdir()
+    (other_wt / "commondir").write_text("../..\n", encoding="utf-8")
+    (worktree_dir / ".git").write_text(f"gitdir: {other_wt.resolve()}\n", encoding="utf-8")
+    with pytest.raises(container.ContainerIsolationError, match="expected mirror"):
+        container.build_run_argv(
+            ccfg,
+            run_msg,
+            profile_dir=target_profile,
+            workspace_dir=worktree_dir,
+            query_relpath=".tumnis/query.txt",
+            env={},
+            state_dir=cfg.state_dir,
+            hermes_profiles_dir=profiles_dir,
+            token_file=cfg.token_file,
+            expected_git_common=mirror_dir,
+        )
+
+    (mirror_dir / "hooks").rmdir()
+    (worktree_dir / ".git").write_text(f"gitdir: {wt_gitdir.resolve()}\n", encoding="utf-8")
+    with pytest.raises(container.ContainerIsolationError, match="protected path"):
+        container.build_run_argv(
+            ccfg,
+            run_msg,
+            profile_dir=target_profile,
+            workspace_dir=worktree_dir,
+            query_relpath=".tumnis/query.txt",
+            env={},
+            state_dir=cfg.state_dir,
+            hermes_profiles_dir=profiles_dir,
+            token_file=cfg.token_file,
+            expected_git_common=mirror_dir,
+        )
 
 
 @pytest.mark.req("SEC-8", "R-26")

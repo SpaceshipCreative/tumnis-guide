@@ -28,6 +28,7 @@ from tumnis_daemon.protocol import (
     TEXT_MAX,
     HealthCheck,
     HealthReport,
+    RepoLocation,
     Result,
     ResultV2,
     Run,
@@ -278,6 +279,11 @@ async def execute(
     env = run_env(cfg, msg)
     container_name: str | None = None
     if cfg.container.enabled:
+        expected_git_common: Path | None = None
+        if workdir is not None:
+            loc = code_location_of(msg.packet)
+            if isinstance(loc, RepoLocation):
+                expected_git_common = worktree_mod.mirror_path(cfg, loc.clone_url)
         argv, container_name = container_mod.build_run_argv(
             cfg.container,
             msg,
@@ -289,6 +295,7 @@ async def execute(
             hermes_profiles_dir=cfg.hermes_profiles_dir,
             token_file=cfg.token_file,
             hermes_bin=cfg.hermes_bin,
+            expected_git_common=expected_git_common,
         )
     else:
         argv = hermes_argv(cfg, msg, query)

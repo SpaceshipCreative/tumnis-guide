@@ -103,11 +103,12 @@ def _resolve_worktree_git_mount(
     state_dir: Path,
     hermes_profiles_dir: Path,
     token_file: Path,
+    expected_git_common: Path | None = None,
 ) -> Path | None:
-    """When `workspace_dir` is a git worktree whose `.git` file points to a mirror/repo
-    gitdir outside the workspace, return that single repository's common git directory so
-    `git status`/`diff`/`commit` work inside the container without exposing `state.db` or
-    other repos (#220)."""
+    """When `workspace_dir` is a git worktree whose `.git` file points to a mirror gitdir
+    outside the workspace, return that repository's common git directory only when it matches
+    the daemon-owned `expected_git_common` under `state_dir/repos`, preventing cross-repo
+    mirror mounts or arbitrary host mounts (#220)."""
     dot_git = workspace_dir / ".git"
     if not dot_git.is_file():
         return None
@@ -135,11 +136,14 @@ def _resolve_worktree_git_mount(
             common = (gitdir / rel_common).resolve()
     if common == workspace_dir or common.is_relative_to(workspace_dir):
         return None
-    # Only a single mirror strictly under `state_dir/repos` may be mounted as a gitdir,
-    # so a compromised `.git` pointer can never mount another profile or arbitrary host path.
+    if expected_git_common is None:
+        raise ContainerIsolationError(
+            f"refused unexpected external git mount without daemon-owned mirror: {common}"
+        )
+    expected = expected_git_common.resolve()
     repos_root = (state_dir / "repos").resolve()
-    if common == repos_root or not common.is_relative_to(repos_root):
-        raise ContainerIsolationError(f"refused git mount outside mirror repos: {common}")
+    if common == repos_root or not common.is_relative_to(repos_root) or common != expected:
+        raise ContainerIsolationError(f"refused git mount not matching expected mirror: {common}")
     return _assert_safe_mount(
         common,
         state_dir=state_dir,
@@ -195,6 +199,20 @@ def _assert_safe_mount(
     return resolved
 
 
+def _append_git_mounts(argv: list[str], git_common: Path | None) -> None:
+    if git_common is None:
+        return
+    argv.extend(["--mount", f"type=bind,src={git_common},dst={git_common}"])
+    # Protect mirror `config` and `hooks` with read-only overlays so a compromised
+    # agent cannot plant git hooks or `core.fsmonitor`/`core.sshCommand` on the host.
+    # Fail closed if either protected path is absent so the container can never create it.
+    for protected in ("config", "hooks"):
+        target = git_common / protected
+        if not target.exists():
+            raise ContainerIsolationError(f"mirror is missing protected path: {target}")
+        argv.extend(["--mount", f"type=bind,src={target},dst={target},readonly"])
+
+
 def build_run_argv(
     container_cfg: ContainerConfig,
     msg: Run,
@@ -207,6 +225,7 @@ def build_run_argv(
     hermes_profiles_dir: Path,
     token_file: Path,
     hermes_bin: str = "hermes",
+    expected_git_common: Path | None = None,
 ) -> tuple[list[str], str]:
     """Build hardened `<runtime> run` argv isolating one Hermes run to its profile and
     workspace only. Secret values (like `TUMNIS_TOKEN`) are passed by env var name (`-e VAR`),
@@ -274,6 +293,7 @@ def build_run_argv(
         state_dir=state_dir,
         hermes_profiles_dir=hermes_profiles_dir,
         token_file=token_file,
+        expected_git_common=expected_git_common,
     )
 
     container_profile = f"{CONTAINER_HERMES_HOME}/profiles/{msg.profile}"
@@ -285,14 +305,7 @@ def build_run_argv(
             f"type=bind,src={safe_workspace},dst={CONTAINER_WORKDIR}",
         ]
     )
-    if git_common is not None:
-        argv.extend(["--mount", f"type=bind,src={git_common},dst={git_common}"])
-        # Protect mirror `config` and `hooks` with read-only overlays so a compromised
-        # agent cannot plant git hooks or `core.fsmonitor`/`core.sshCommand` on the host.
-        for protected in ("config", "hooks"):
-            target = git_common / protected
-            if target.exists():
-                argv.extend(["--mount", f"type=bind,src={target},dst={target},readonly"])
+    _append_git_mounts(argv, git_common)
     argv.extend(
         [
             "--workdir",
@@ -307,8 +320,11 @@ def build_run_argv(
             f"XDG_CONFIG_HOME={CONTAINER_HOME}/.config",
         ]
     )
-    # Forward only TUMNIS_TOKEN and HERMES_* by name (values live in subprocess env only).
+    # Forward only TUMNIS_TOKEN and non-pinned HERMES_* by name (values live in subprocess env).
+    pinned_env = {"HERMES_HOME"}
     for key in sorted(env):
+        if key in pinned_env:
+            continue
         if key == "TUMNIS_TOKEN" or key.startswith("HERMES_"):
             argv.extend(["-e", key])
 
