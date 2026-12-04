@@ -148,9 +148,23 @@ import base64, hashlib, hmac, json, os, re, struct, time, urllib.request, uuid
 
 base = os.environ["BASE"]
 text = open(os.environ["SEED_FILE"], encoding="utf-8").read()
-email = re.search(r"email:\s*([^\s,}]+)", text).group(1)
-password = re.search(r'password:\s*"?([^"\s,}]+)"?', text).group(1)
-secret = re.search(r"totp_secret:\s*([A-Z2-7]+)", text).group(1)
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:
+    yaml = None
+if yaml is not None:
+    doc = yaml.safe_load(text) or {}
+    users = doc.get("users") or []
+    if not users:
+        raise SystemExit("seed file contains no users")
+    user = users[0]
+    email, password, secret = str(user["email"]), str(user["password"]), str(user["totp_secret"])
+else:
+    users_block = text.split("\nusers:", 1)[-1]
+    first_user = users_block.split("\n  -", 2)[1] if "\n  -" in users_block else users_block
+    email = re.search(r"email:\s*([^\s,}]+)", first_user).group(1)
+    password = re.search(r'password:\s*"?([^"\s,}]+)"?', first_user).group(1)
+    secret = re.search(r"totp_secret:\s*([A-Z2-7]+)", first_user).group(1)
 
 def totp(b32: str) -> str:
     pad = "=" * ((8 - len(b32) % 8) % 8)
