@@ -48,6 +48,13 @@ export function backoffMs(attempts: number): number {
 const FORGET_TRIES = 5;
 const FORGET_RETRY_MS = 500;
 
+// Serialize IndexedDB mutations so EDIT's put(next) always completes before any
+// subsequent forget(next.idempotencyKey) delete (#234).
+let idbChain: Promise<void> = Promise.resolve();
+function enqueueIdb(op: () => Promise<void>): void {
+  idbChain = idbChain.then(op, op);
+}
+
 /** Deletes a stored item, trying again if IndexedDB refuses, so it does not come back
  * on the next load. */
 async function forget(key: string): Promise<void> {
@@ -91,7 +98,13 @@ export const offlineQueueMachine = setup({
           : context.items,
     }),
     persistNew: (_, params: { item: QueueItem }) => {
-      void idbQueue.put(params.item);
+      enqueueIdb(async () => {
+        try {
+          await idbQueue.put(params.item);
+        } catch {
+          // IndexedDB unavailable: item stays in memory.
+        }
+      });
     },
     // What was stored joins what was captured while the read ran (the read can have
     // started before that capture was written): one row per key, oldest first.
@@ -107,7 +120,7 @@ export const offlineQueueMachine = setup({
     dropHead: assign({ items: ({ context }) => context.items.slice(1) }),
     forgetHead: ({ context }) => {
       const head = context.items[0];
-      if (head) void forget(head.idempotencyKey);
+      if (head) enqueueIdb(() => forget(head.idempotencyKey));
     },
     bumpAttempts: assign({
       items: ({ context }) =>
@@ -152,7 +165,14 @@ export const offlineQueueMachine = setup({
       // The new row is written first, and the send that follows finds it there; the old
       // row goes only once the new one is safely stored.
       enqueue(() => {
-        void idbQueue.put(next).then(() => forget(old.idempotencyKey));
+        enqueueIdb(async () => {
+          try {
+            await idbQueue.put(next);
+          } catch {
+            // IndexedDB unavailable: item stays in memory.
+          }
+          await forget(old.idempotencyKey);
+        });
       });
     }),
     announceSynced: () => {
@@ -195,8 +215,8 @@ export const offlineQueueMachine = setup({
             params: ({ event }) => ({ items: event.output }),
           },
         },
-        // IndexedDB unavailable: run in memory.
-        onError: "idle",
+        // IndexedDB unavailable: run in memory, routing any items enqueued while loading (#234).
+        onError: "routing",
       },
     },
     routing: {

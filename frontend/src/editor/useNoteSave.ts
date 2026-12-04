@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentDto } from "../api/types.gen";
 import { zDocumentDto } from "../api/zod.gen";
 import { apiWrite, ConflictError } from "../lib/fetch";
-import { editorMode, roundTrip } from "./markdown";
+import { analyzeMarkdown } from "./markdown";
 
 export const SAVE_DEBOUNCE_MS = 400;
 
@@ -25,11 +25,12 @@ export function useNoteSave(
   opts: { onSaved?: (saved: DocumentDto) => void } = {},
 ): NoteSave {
   const loaded = doc.body_md ?? "";
+  const docId = useRef(doc.id);
   // What the note already is, as far as a save is concerned.
   const saved = useRef<string | null>(null);
   // A rich note's baseline is its canonical form (opening never rewrites it); a note
   // shown as source is compared with its text as stored.
-  saved.current ??= editorMode(loaded) === "rich" ? roundTrip(loaded) : loaded;
+  saved.current ??= analyzeMarkdown(loaded).canonical;
   const raw = useRef(loaded);
   const version = useRef(doc.version);
   const pending = useRef<string | null>(null);
@@ -42,6 +43,28 @@ export function useNoteSave(
   const onSaved = useRef(opts.onSaved);
   onSaved.current = opts.onSaved;
   const [status, setStatus] = useState<SaveStatus>("idle");
+
+  // Reset baseline refs when switching documents or receiving an external version update
+  // while idle so subsequent edits never PATCH with a stale version (#234).
+  useEffect(() => {
+    const idChanged = docId.current !== doc.id;
+    const versionChanged = version.current !== doc.version;
+    if (
+      idChanged ||
+      (versionChanged && !inFlight.current && pending.current === null)
+    ) {
+      if (idChanged) {
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = null;
+        pending.current = null;
+      }
+      docId.current = doc.id;
+      version.current = doc.version;
+      raw.current = loaded;
+      saved.current = analyzeMarkdown(loaded).canonical;
+      setStatus("idle");
+    }
+  }, [doc.id, doc.version, loaded]);
 
   const flush = useCallback(async (): Promise<void> => {
     if (timer.current) clearTimeout(timer.current);

@@ -8,6 +8,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
+import {
+  coolifyListDeployStatusQueryKey,
+  projectsGetProjectQueryKey,
+  projectsListProjectsQueryKey,
+} from "../../api/@tanstack/react-query.gen";
 import type { ProjectLinkIn, ProjectOut } from "../../api/types.gen";
 import { ApiError, apiWrite, useWrite } from "../../lib/fetch";
 import { formatInstant } from "../dashboard/format";
@@ -184,7 +189,17 @@ export function CoolifyApps({
       }),
     onSuccess: () => {
       setUuid("");
-      void queryClient.invalidateQueries();
+      void queryClient.invalidateQueries({
+        queryKey: projectsGetProjectQueryKey({
+          path: { project_id: project.id },
+        }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: projectsListProjectsQueryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: coolifyListDeployStatusQueryKey(),
+      });
     },
   });
   const withApps = (next: readonly string[]): ProjectLinkIn[] => [

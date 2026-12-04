@@ -50,7 +50,50 @@ function bodyRoundTrip(body: string): string {
   }
 }
 
+export interface MarkdownAnalysis {
+  readonly mode: "rich" | "source";
+  readonly canonical: string;
+}
+
+const ANALYSIS_CACHE_MAX = 32;
+const analysisCache = new Map<string, MarkdownAnalysis>();
+
+/**
+ * Single cached headless Tiptap round-trip + token comparison for `src` (#234):
+ * prevents `useNoteSave` and `MarkdownField` from spinning up 3 redundant headless
+ * editors on every note open.
+ */
+export function analyzeMarkdown(src: string): MarkdownAnalysis {
+  const hit = analysisCache.get(src);
+  if (hit !== undefined) {
+    analysisCache.delete(src);
+    analysisCache.set(src, hit);
+    return hit;
+  }
+  const { frontmatter, body } = splitFrontmatter(src);
+  let result: MarkdownAnalysis;
+  try {
+    const rtBody = bodyRoundTrip(body);
+    const safe =
+      JSON.stringify(tokens(body)) === JSON.stringify(tokens(rtBody));
+    result = {
+      mode: safe ? "rich" : "source",
+      canonical: safe ? joinFrontmatter(frontmatter, rtBody) : src,
+    };
+  } catch {
+    result = { mode: "source", canonical: src };
+  }
+  analysisCache.set(src, result);
+  if (analysisCache.size > ANALYSIS_CACHE_MAX) {
+    const oldest = analysisCache.keys().next().value;
+    if (oldest !== undefined) analysisCache.delete(oldest);
+  }
+  return result;
+}
+
 export function roundTrip(src: string): string {
+  const cached = analysisCache.get(src);
+  if (cached?.mode === "rich") return cached.canonical;
   const { frontmatter, body } = splitFrontmatter(src);
   return joinFrontmatter(frontmatter, bodyRoundTrip(body));
 }
@@ -94,18 +137,10 @@ function tokens(markdown: string): Shape {
 
 /** True when the editor keeps everything the body says (only the spelling may change). */
 export function canEditSafely(src: string): boolean {
-  const { body } = splitFrontmatter(src);
-  try {
-    return (
-      JSON.stringify(tokens(body)) ===
-      JSON.stringify(tokens(bodyRoundTrip(body)))
-    );
-  } catch {
-    return false;
-  }
+  return analyzeMarkdown(src).mode === "rich";
 }
 
 /** How a note opens: in the rich editor, or as Markdown source when that would lose something. */
 export function editorMode(src: string): "rich" | "source" {
-  return canEditSafely(src) ? "rich" : "source";
+  return analyzeMarkdown(src).mode;
 }
