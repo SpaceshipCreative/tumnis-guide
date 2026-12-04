@@ -228,6 +228,9 @@ data_smoke() {
     return
   fi
   if [ -z "${TUMNIS_KEY:-}" ]; then
+    mint_rehearsal_key
+  fi
+  if [ -z "${TUMNIS_KEY:-}" ]; then
     fail "$label: TUMNIS_KEY unset; refusing to skip data smoke"
   fi
   BASE="$BASE" LABEL="$label" EXPECT="$expect" python3 - <<'PY'
