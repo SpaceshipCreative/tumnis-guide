@@ -1778,7 +1778,7 @@ async def record_file(  # one keyword per column
     await s.execute(
         stmt.on_conflict_do_update(
             index_elements=[_files.c.workspace_id, _files.c.location_id, _files.c.path],
-            set_=values,
+            set_={**values, "deleted_at": None},
         )
     )
 
@@ -3104,6 +3104,7 @@ async def purge_trash(s: AsyncSession, cutoff: datetime, *, limit: int) -> int:
     if not ids:
         return 0
     versions = select(_versions.c.id).where(_versions.c.document_id.in_(ids))
+    await s.execute(delete(_confirmations).where(_confirmations.c.document_id.in_(ids)))
     await s.execute(delete(_pending).where(_pending.c.document_version_id.in_(versions)))
     await s.execute(delete(_chunks).where(_chunks.c.document_id.in_(ids)))
     await s.execute(delete(_artifacts).where(_artifacts.c.version_id.in_(versions)))
