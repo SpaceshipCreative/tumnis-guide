@@ -60,6 +60,7 @@ async def test_issue_227_archive_project_refuses_to_mark_archived_when_runner_re
     project_id = str(uuid.uuid4())
     actor = f"user:{uuid.uuid4()}"
     finished_called: list[str] = []
+    aborted_called: list[str] = []
 
     async def fake_begin(_ws: str, _pid: str) -> bool:
         return True
@@ -77,6 +78,10 @@ async def test_issue_227_archive_project_refuses_to_mark_archived_when_runner_re
         finished_called.append(pid)
         return True
 
+    async def spy_abort(_ws: str, pid: str, _actor: str) -> bool:
+        aborted_called.append(pid)
+        return True
+
     async def fake_run_logs(_ws: str, _pid: str) -> bool:
         return False
 
@@ -91,8 +96,10 @@ async def test_issue_227_archive_project_refuses_to_mark_archived_when_runner_re
     monkeypatch.setattr(workflows, "excerpts_step", noop)
     monkeypatch.setattr(workflows, "folder_step", noop)
     monkeypatch.setattr(workflows, "finish_archive_step", spy_finish)
+    monkeypatch.setattr(workflows, "abort_archive_step", spy_abort, raising=False)
     monkeypatch.setattr(DBOS, "workflow_id", "wf-archive-refused", raising=False)
 
     with pytest.raises(RuntimeError, match="did not complete"):
         await inspect.unwrap(workflows.archive_project)(ws_id, project_id, actor)
     assert finished_called == []
+    assert aborted_called == [project_id]

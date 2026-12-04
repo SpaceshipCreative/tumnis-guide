@@ -191,6 +191,12 @@ async def folder_step(workspace_id: str, project_id: str) -> None:
 
 
 @DBOS.step()
+async def abort_archive_step(workspace_id: str, project_id: str, actor: str) -> bool:
+    async with tenant_session(_ctx(workspace_id, actor)) as s:
+        return await api.abort_archive(s, UUID(project_id))
+
+
+@DBOS.step()
 async def finish_archive_step(workspace_id: str, project_id: str, actor: str) -> bool:
     async with tenant_session(_ctx(workspace_id, actor)) as s:
         done = await api.move_archive_state(s, UUID(project_id), expect="archiving", to="archived")
@@ -211,6 +217,7 @@ async def archive_project(workspace_id: str, project_id: str, actor: str) -> str
         done = await _answer(workspace_id, "archive", archive_id, workflow_id)
         if done is None or not await store_archive_step(workspace_id, project_id, done):
             _log.warning("profile_not_archived", project_id=project_id, reply=done)
+            await abort_archive_step(workspace_id, project_id, actor)
             raise ProfileNotArchived(f"profile archive {archive_id} did not complete")
     while await run_logs_step(workspace_id, project_id):
         pass
