@@ -15,6 +15,7 @@ range twice is harmless). Results, tool calls, touched files, artifacts and ever
 are never dropped.
 """
 
+import contextlib
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -90,10 +91,12 @@ class Outbox:
 
     def __del__(self) -> None:
         # A store dropped without close() (a test, a crash path) closes its connection
-        # rather than leaving it to the interpreter.
+        # rather than leaving it to the interpreter. If GC collects it on a worker thread
+        # (e.g. inside asyncio.to_thread), sqlite3 refuses cross-thread close; suppress it.
         db = getattr(self, "_db", None)
         if db is not None:
-            db.close()
+            with contextlib.suppress(sqlite3.ProgrammingError):
+                db.close()
 
     # --- the outbox ------------------------------------------------------------------
 
