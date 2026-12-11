@@ -563,6 +563,30 @@ def register_owner_taint(owner_type: OwnerType, raise_taint: OwnerTaint) -> None
     _OWNER_TAINT[owner_type] = raise_taint
 
 
+OwnerProject = Callable[[AsyncSession, UUID], Awaitable[UUID | None]]
+_OWNER_PROJECT: dict[str, OwnerProject] = {}
+
+
+def register_owner_project(owner_type: OwnerType, lookup: OwnerProject) -> None:
+    """A module that owns an owner type tells integrations which project an owner belongs
+    to (None when the owner is missing or has no project, such as an Inbox task)."""
+    _OWNER_PROJECT[owner_type] = lookup
+
+
+async def _owner_project(s: AsyncSession, owner_type: str, owner_id: UUID) -> UUID | None:
+    if owner_type == "project":
+        return owner_id
+    lookup = _OWNER_PROJECT.get(owner_type)
+    if lookup is None:
+        return None
+    return await lookup(s, owner_id)
+
+
+async def context_item_project(s: AsyncSession, item: ContextItemOut) -> UUID | None:
+    """The project a context item belongs to, or None when unresolvable or not in a project."""
+    return await _owner_project(s, item.owner_type, item.owner_id)
+
+
 async def link_context(
     ctx: WorkspaceContext,
     *,
@@ -719,12 +743,18 @@ async def owned_context_item_ids(
     return list(rows)
 
 
-async def context_item_texts(s: AsyncSession, ids: Sequence[UUID]) -> list[ContextItemText]:
+async def context_item_texts(
+    s: AsyncSession,
+    ids: Sequence[UUID],
+    *,
+    project_ids: Collection[UUID] | None = None,
+) -> list[ContextItemText]:
     """The live context items among `ids`, in that order, each with the text of what it
     points at: a message's subject and body, a note's title and body, a person, an
     artifact, a thread's subject; a URL's address. An event or a document (owned by
     calendar and knowledge) is named by its type and id here: its content reaches the
-    packet through its own module (passages, P1-17)."""
+    packet through its own module (passages, P1-17). When `project_ids` is set, items
+    whose owner cannot be resolved to one of those projects are omitted (R-28)."""
     wanted = list(dict.fromkeys(ids))
     if not wanted:
         return []
@@ -734,11 +764,22 @@ async def context_item_texts(s: AsyncSession, ids: Sequence[UUID]) -> list[Conte
             select(_context).where(_context.c.id.in_(wanted), _context.c.deleted_at.is_(None))
         )
     }
+    allowed_projects = None if project_ids is None else frozenset(project_ids)
+    owner_projects: dict[tuple[str, UUID], UUID | None] = {}
     out: list[ContextItemText] = []
     for item_id in wanted:
         item = items.get(item_id)
         if item is None:
             continue
+        if allowed_projects is not None:
+            owner_key = (str(item.owner_type), item.owner_id)
+            if owner_key not in owner_projects:
+                owner_projects[owner_key] = await _owner_project(
+                    s, str(item.owner_type), item.owner_id
+                )
+            owner_project = owner_projects[owner_key]
+            if owner_project is None or owner_project not in allowed_projects:
+                continue
         attrs: dict[str, str] = {}
         text, source = item.target_url or "", str(item.target_type)
         table = _TABLES.get(item.target_type)
@@ -976,12 +1017,13 @@ class OAuthStart(BaseModel):
 
 
 class OAuthGrant(BaseModel):
-    """What the worker exchanges: the code, the PKCE verifier and the redirect URI."""
+    """What the worker exchanges: the code, the PKCE verifier, redirect URI, and RFC 9207 `iss`."""
 
     provider: str
     code: str
     code_verifier: str
     redirect_uri: str
+    iss: str | None = None
 
 
 def _state_hash(state: str) -> bytes:
@@ -1119,6 +1161,7 @@ async def read_oauth_grant(
         code=code.decode(),
         code_verifier=verifier.decode(),
         redirect_uri=row["redirect_uri"],
+        iss=row["iss"],
     )
 
 
@@ -1973,6 +2016,12 @@ async def complete_oauth(
     client = await ConnectionTokenStorage(ctx, connection_id, clock=clock).get_client_info()
     if server is None or client is None:
         raise ReauthRequired("oauth", "no registration to exchange the code with")
+    if (grant.iss is not None and grant.iss.rstrip("/") != server.issuer.rstrip("/")) or (
+        server.iss_parameter_supported and grant.iss is None
+    ):
+        await consume_oauth_grant(ctx, pending_id)
+        await audit_state_mismatch(ctx, now=clock.now())
+        return ConnectionStatus.pending_auth
     try:
         tokens = await oauth.exchange(
             server,

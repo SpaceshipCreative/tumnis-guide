@@ -1778,7 +1778,7 @@ async def record_file(  # one keyword per column
     await s.execute(
         stmt.on_conflict_do_update(
             index_elements=[_files.c.workspace_id, _files.c.location_id, _files.c.path],
-            set_=values,
+            set_={**values, "deleted_at": None},
         )
     )
 
@@ -2643,10 +2643,14 @@ class KnowledgeHit(BaseModel):
 
 
 def _dto(row: Row) -> DocumentDTO:
-    """The row as served: a file's text stays hidden until it is released (`ready`);
-    an app text entry's body is always its own (#99)."""
+    """The row as served: a file's text stays hidden until it is released (`ready` with a
+    released `current_version_id`); an app text entry's body is always its own (#99, #209)."""
     data = dict(row)
-    if data.get("status") != "ready" and not is_note(data):
+    unreleased_file = (
+        data.get("source") in {FOLDER_SOURCE, UPLOAD_SOURCE, "s3_source"}
+        and data.get("current_version_id") is None
+    )
+    if not is_note(data) and (data.get("status") != "ready" or unreleased_file):
         data["body_md"] = None
     return DocumentDTO.model_validate(data)
 
@@ -2847,12 +2851,20 @@ async def update_text_entry(
 
 
 async def add_link(
-    s: AsyncSession, project_id: UUID | None, url: str, title: str | None
+    s: AsyncSession,
+    project_id: UUID | None,
+    url: str,
+    title: str | None,
+    *,
+    origin: Literal["user_text", "agent"] = "user_text",
+    tainted: bool = False,
 ) -> DocumentDTO:
-    """A link kept as a knowledge item: trusted, never fetched (FR-15.5); the URL is its
-    `provider_url` and it has no body, version or chunks."""
+    """A link kept as a knowledge item: never fetched (FR-15.5); the URL is its
+    `provider_url` and it has no body, version or chunks. A person's link is trusted;
+    an agent's or tainted caller's link inherits agent trust and caller taint (#214)."""
     await _check_project(s, project_id)
-    trust, tainted = default_trust("link")
+    trust, by_origin = default_trust("agent" if origin == "agent" else "link")
+    is_tainted = tainted or by_origin
     row = (
         (
             await s.execute(
@@ -2862,7 +2874,7 @@ async def add_link(
                     title=title or url,
                     kind="link",
                     trust=trust,
-                    tainted=tainted,
+                    tainted=is_tainted,
                     provider_url=url,
                     content_hash=hashlib.sha256(url.encode()).digest(),
                     source=LINK_SOURCE,
@@ -3040,6 +3052,10 @@ async def edit_document(  # the patchable fields, each optional
         if not is_note(row) and row["source"] != AGENT_SOURCE:
             raise ProblemError(409, "not_text", "Only text entries can be edited here")
     if values:
+        if tainted:
+            values["tainted"] = True
+        if origin == "agent":
+            values["trust"] = "untrusted"
         dto = await _set_fields(s, document_id, values, version)
         version = dto.version
     if body_md is not None:
@@ -3104,6 +3120,7 @@ async def purge_trash(s: AsyncSession, cutoff: datetime, *, limit: int) -> int:
     if not ids:
         return 0
     versions = select(_versions.c.id).where(_versions.c.document_id.in_(ids))
+    await s.execute(delete(_confirmations).where(_confirmations.c.document_id.in_(ids)))
     await s.execute(delete(_pending).where(_pending.c.document_version_id.in_(versions)))
     await s.execute(delete(_chunks).where(_chunks.c.document_id.in_(ids)))
     await s.execute(delete(_artifacts).where(_artifacts.c.version_id.in_(versions)))

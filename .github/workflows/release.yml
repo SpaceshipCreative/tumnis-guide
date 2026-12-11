@@ -53,6 +53,7 @@ jobs:
         run: python3 scripts/release/check_changelog.py "${GITHUB_REF_NAME}"
       - name: Image name (the one compose.yaml deploys; registry names are lowercase)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tumnis" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
@@ -63,11 +64,12 @@ jobs:
           context: .
           file: deploy/Dockerfile
           push: true
-          load: true # Trivy reads the image from the local daemon
           build-args: VERSION=${{ github.ref_name }}
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}
       - name: CycloneDX SBOM of the image
-        run: scripts/ci/sbom.sh "${IMAGE}:${GITHUB_REF_NAME}" sbom.cdx.json
+        run: |
+          docker pull "${IMAGE}:${GITHUB_REF_NAME}"
+          scripts/ci/sbom.sh "${IMAGE}:${GITHUB_REF_NAME}" sbom.cdx.json
       # worker-extract's image (Scott decision 97): the app-extract stage, with Docling, CPU
       # torch and Docling's models; compose.yaml pulls it as the release's tag plus `-extract`.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -76,11 +78,12 @@ jobs:
           file: deploy/Dockerfile
           target: app-extract
           push: true
-          load: true
           build-args: VERSION=${{ github.ref_name }}
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}-extract
       - name: CycloneDX SBOM of the extract image
-        run: scripts/ci/sbom.sh "${IMAGE}:${GITHUB_REF_NAME}-extract" sbom-extract.cdx.json
+        run: |
+          docker pull "${IMAGE}:${GITHUB_REF_NAME}-extract"
+          scripts/ci/sbom.sh "${IMAGE}:${GITHUB_REF_NAME}-extract" sbom-extract.cdx.json
       - name: OpenAPI spec at this tag (the contract job keeps it equal to the code)
         run: cp schemas/openapi.json "openapi-${GITHUB_REF_NAME}.json"
       - name: JSON Schemas at this tag (every family and version, P4-06)
@@ -102,7 +105,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" --json assets > "$RUNNER_TEMP/assets.json"
-          python3 scripts/release/verify_assets.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets.json"
+          python3 scripts/release/verify_assets.py --with-extract "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets.json"
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

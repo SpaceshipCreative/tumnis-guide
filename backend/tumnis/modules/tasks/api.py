@@ -1114,6 +1114,7 @@ async def update_task(
     now: datetime | None = None,
     label_source: LabelSource | None = None,
     label_override: bool = True,
+    tainted: bool = False,
 ) -> TaskOut:
     """Changes the fields the patch sets at `version`; emits `task.updated` with the names
     of the fields whose value changed (R-06). Setting a label records who set it
@@ -1142,6 +1143,8 @@ async def update_task(
         values["label_suggestion"] = None
     if "first_action" in values:  # written here: no longer the placeholder or the agent's
         values[FIRST_ACTION_SOURCE] = None
+    if rules.raise_only(row["tainted"], tainted) != row["tainted"]:
+        values["tainted"] = True
     changed = [field for field, value in values.items() if row[field] != value]
     updated = await _versioned(s, task_id, version, values or {"updated_at": func.now()})
     if changed:
@@ -1217,7 +1220,7 @@ async def set_ai_label(
     row = await _row(s, task_id, lock=True)
     if not may_auto_label(row["label_source"]) or _retitled(row, for_title):
         return None
-    values = {
+    values: dict[str, Any] = {
         "label": label,
         "label_source": source,
         "label_reason": reason,
@@ -1225,6 +1228,9 @@ async def set_ai_label(
         "label_decision_id": decision_id,
         "label_suggestion": None,
     }
+    cleared_estimate = label == Label.AI and row["estimate_minutes"] is not None
+    if cleared_estimate:
+        values["estimate_minutes"] = None
     updated = (
         (
             await s.execute(
@@ -1243,13 +1249,20 @@ async def set_ai_label(
     )
     if updated is None:
         return None
-    await _changed(s, updated, ["label", "label_reason", "label_source"], now)
+    changed_fields = ["label", "label_reason", "label_source"]
+    before_change: dict[str, Any] = {"label": row["label"], **_label_meta(row)}
+    after_change: dict[str, Any] = {"label": str(label), **_label_meta(updated)}
+    if cleared_estimate:
+        changed_fields.append("estimate_minutes")
+        before_change["estimate_minutes"] = row["estimate_minutes"]
+        after_change["estimate_minutes"] = None
+    await _changed(s, updated, changed_fields, now)
     return await record_change(
         s,
         SYSTEM_ACTOR,
         task_id,
-        {"label": row["label"], **_label_meta(row)},
-        {"label": str(label), **_label_meta(updated)},
+        before_change,
+        after_change,
     )
 
 
@@ -2010,7 +2023,16 @@ async def _raise_owner_taint(s: AsyncSession, task_id: UUID) -> None:
     await raise_taint(s, task_id)
 
 
+async def _task_owner_project(s: AsyncSession, task_id: UUID) -> UUID | None:
+    """integrations' hook: the project a live task belongs to, or None for Inbox/missing."""
+    project_id: UUID | None = await s.scalar(
+        select(_tasks.c.project_id).where(_tasks.c.id == task_id, _live(_tasks))
+    )
+    return project_id
+
+
 integrations.register_owner_taint("task", _raise_owner_taint)
+integrations.register_owner_project("task", _task_owner_project)
 
 
 async def _retention_holds(
@@ -2127,14 +2149,20 @@ async def link_context_item(
     context_item_id: UUID,
     *,
     now: datetime | None = None,
+    project_ids: frozenset[UUID] | None = None,
 ) -> TaskContextItemOut:
     """Links the task to outside content through a ContextItem (FR-14.2), the only way a
     task reaches a message, note, event, artifact, file or URL. Linking again keeps one
     link; a new (or restored) link emits `context_item.linked` (P2-03). 404 for a task or
-    context item the caller cannot see. A tainted item taints the task (`rules.raise_only`,
+    context item the caller cannot see (including a context item outside a project-limited
+    caller's `project_ids`, R-28). A tainted item taints the task (`rules.raise_only`,
     P2-08)."""
     row = await _row(s, task_id)
     item = await _context_item(s, context_item_id)
+    if project_ids is not None:
+        item_project = await integrations.context_item_project(s, item)
+        if item_project is None or item_project not in project_ids:
+            raise NotFound("context_items", context_item_id)
     link_id = await _link(s, actor, task_id, row["project_id"], item, now=now)
     if rules.raise_only(row["tainted"], item.tainted) != row["tainted"]:
         await raise_taint(s, task_id, now=now)
@@ -2970,6 +2998,7 @@ class QueuedTask(BaseModel):
     tainted: bool
     has_acceptance_criteria: bool
     queued_at: datetime
+    queued_by: str | None = None
     may_run_unattended: bool
 
 
@@ -3033,6 +3062,21 @@ async def may_run_unattended_for(s: AsyncSession, task_id: UUID) -> bool:
     return rules.may_run_unattended(_view(await _row(s, task_id)))
 
 
+def _queued_task(row: Mapping[Any, Any]) -> QueuedTask:
+    return QueuedTask(
+        task_id=row["id"],
+        project_id=row["project_id"],
+        title=row["title"],
+        label=_label(row["label"]),
+        status=Status(row["status"]),
+        tainted=bool(row["tainted"]),
+        has_acceptance_criteria=not _blank(row["acceptance_criteria"]),
+        queued_at=row["unattended_queued_at"],
+        queued_by=row["unattended_queued_by"],
+        may_run_unattended=rules.may_run_unattended(_view(row)),
+    )
+
+
 async def unattended_queue(s: AsyncSession) -> list[QueuedTask]:
     """The live tasks of the workspace in context queued for the unattended window, in
     queued order (then id)."""
@@ -3047,31 +3091,40 @@ async def unattended_queue(s: AsyncSession) -> list[QueuedTask]:
         .mappings()
         .all()
     )
-    return [
-        QueuedTask(
-            task_id=row["id"],
-            project_id=row["project_id"],
-            title=row["title"],
-            label=_label(row["label"]),
-            status=Status(row["status"]),
-            tainted=bool(row["tainted"]),
-            has_acceptance_criteria=not _blank(row["acceptance_criteria"]),
-            queued_at=row["unattended_queued_at"],
-            may_run_unattended=rules.may_run_unattended(_view(row)),
+    return [_queued_task(row) for row in rows]
+
+
+async def lock_unattended_task(s: AsyncSession, task_id: UUID) -> QueuedTask | None:
+    """Locks and re-reads a queued task (`FOR UPDATE`) inside the dispatch transaction so
+    taint or eligibility changes made after listing cannot race past the refusal check (#214)."""
+    row = (
+        (
+            await s.execute(
+                select(_tasks)
+                .where(
+                    _tasks.c.id == task_id,
+                    _live(_tasks),
+                    _tasks.c.unattended_queued_at.is_not(None),
+                )
+                .with_for_update()
+            )
         )
-        for row in rows
-    ]
+        .mappings()
+        .first()
+    )
+    return None if row is None else _queued_task(row)
 
 
 async def consume_unattended(s: AsyncSession, task_id: UUID) -> bool:
     """Clears the task's queue flag in the caller's transaction (the tick, as it requests
-    the run): True when it was queued, False when another tick took it first."""
+    the run): True when it was queued and untainted, False otherwise."""
     taken = await s.scalar(
         update(_tasks)
         .where(
             _tasks.c.id == task_id,
             _live(_tasks),
             _tasks.c.unattended_queued_at.is_not(None),
+            _tasks.c.tainted.is_(False),
         )
         .values(unattended_queued_at=None, unattended_queued_by=None)
         .returning(_tasks.c.id)

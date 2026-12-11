@@ -197,6 +197,22 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}".lower()
 
 
+def public_base_url(request: Request) -> str:
+    """Configured `PUBLIC_BASE_URL` for external callback and webhook URLs (#216).
+    Falls back to `request.base_url` only in local `dev` self-hosted deployments."""
+    settings = request.app.state.settings
+    configured: str | None = settings.public_base_url
+    if configured:
+        return configured
+    if settings.deployment_env == "dev" and settings.deployment_mode != "hosted":
+        return str(request.base_url)
+    raise ProblemError(
+        500,
+        "public_base_url_not_configured",
+        "PUBLIC_BASE_URL must be configured before building external callback URLs",
+    )
+
+
 def _check_origin(request: Request) -> None:
     """A browser write whose Origin is not this app's (PUBLIC_BASE_URL, else the
     request's own origin) is 403 `bad_origin` (P0-13, SEC-1). Clients that send no Origin
@@ -382,7 +398,7 @@ def _nul_in_json(document: Any) -> str | None:
                 return _location(where)
         elif isinstance(item, dict):
             for key, child in item.items():
-                if NUL in key:
+                if isinstance(key, str) and NUL in key:
                     return _location(where)
                 stack.append((child, (where, key)))
         elif isinstance(item, list):
@@ -415,6 +431,16 @@ async def _nul_in_body(request: Request) -> str | None:
     except (ValueError, RecursionError):
         return None  # not JSON: FastAPI answers its own 422 `validation_error`
     return _nul_in_json(document)
+
+
+def check_nul_document(document: Any) -> None:
+    """422 `validation_error` for a NUL character anywhere in a decoded JSON mapping/list
+    (used by MCP and `agent_surface.invoke` to match `TumnisRoute`'s body check)."""
+    where = _nul_in_json(document)
+    if where is not None:
+        if len(where) > NUL_WHERE_MAX:
+            where = where[: NUL_WHERE_MAX - 3] + "..."
+        raise ProblemError(422, "validation_error", f"{where}: {NUL_DETAIL}")
 
 
 async def _check_nul(request: Request) -> None:

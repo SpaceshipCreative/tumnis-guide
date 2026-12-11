@@ -372,6 +372,7 @@ class Provision(Envelope):
     mode: Literal["create", "link"]
     template: Literal["project-template"]
     template_version: str = Field(max_length=64)
+    project_id: UUID | None = None
 
 
 @versioned("runner", "error", 1)

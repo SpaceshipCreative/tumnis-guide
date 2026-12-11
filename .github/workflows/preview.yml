@@ -33,26 +33,37 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository_owner }}/tumnis
       COOLIFY_URL: ${{ vars.COOLIFY_URL }}
       COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
-      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Preview URL
         run: echo "PREVIEW_URL=${PREVIEW_URL_TEMPLATE//\{pr\}/$PR}" >> "$GITHUB_ENV"
         env:
           PREVIEW_URL_TEMPLATE: ${{ vars.PREVIEW_URL_TEMPLATE }}
       - name: Status pending
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           gh api "repos/${{ github.repository }}/statuses/$SHA" -f state=pending
           -f context=preview -f description="deploying" -f target_url="$PREVIEW_URL"
-      - name: Build and push the image
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          image="${IMAGE,,}"
+          docker build -f deploy/Dockerfile --build-arg "VERSION=pr-$PR-$SHA" -t "$image:pr-$PR-$SHA" .
+      - name: Push the image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           image="${IMAGE,,}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -f deploy/Dockerfile --build-arg "VERSION=pr-$PR-$SHA" -t "$image:pr-$PR-$SHA" .
           docker push "$image:pr-$PR-$SHA"
+      - name: Logout of GHCR
+        if: always()
+        run: docker logout ghcr.io || true
       - name: Deploy the preview and wait
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
           set -euo pipefail
           scripts/deploy/coolify.sh set-env TUMNIS_VERSION "pr-$PR-$SHA" preview
@@ -73,6 +84,8 @@ jobs:
           npx playwright test --grep @smoke --project phone
       - name: Status
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           gh api "repos/${{ github.repository }}/statuses/$SHA"
           -f state=${{ job.status == 'success' && 'success' || 'failure' }}

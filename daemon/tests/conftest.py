@@ -114,7 +114,10 @@ def git(cwd: Path | None, *args: str) -> str:
 def agent_config(cfg: DaemonConfig, tmp_path: Path) -> DaemonConfig:
     """The test config with the agent home and the unit's ReadWritePaths drop-in under
     `tmp_path` (called in a test body: the fields arrive with P2-07)."""
-    return replace(cfg, agent_home=tmp_path / "home", paths_dropin=tmp_path / "paths.conf")
+    extra: dict[str, Any] = (
+        {"allow_local_clone_urls": True} if hasattr(cfg, "allow_local_clone_urls") else {}
+    )
+    return replace(cfg, agent_home=tmp_path / "home", paths_dropin=tmp_path / "paths.conf", **extra)
 
 
 def worktree_paths(repo: Path) -> list[str]:

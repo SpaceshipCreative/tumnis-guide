@@ -162,39 +162,73 @@ def _member(name: str, st: os.stat_result, path: Path) -> tarfile.TarInfo | None
     return info
 
 
+MAX_ARCHIVE_MEMBERS: Final = 50_000
+MAX_ARCHIVE_BYTES: Final = 1024 * 1024 * 1024  # 1 GiB unpacked cap
+
+
 def _pack(root: Path, dest: Path) -> None:
-    """Write `root` (the folder itself as `.`, then its tree) to `dest` as tar + zstd."""
+    """Write `root` (the folder itself as `.`, then its tree) to `dest` as tar + zstd,
+    created atomically with mode 0600 so profile secrets are never world-readable.
+    Enforces the same member and byte caps as `_pack_manifest` and `_extract` so an
+    oversized profile is refused before archiving rather than archived un-restorably."""
     cctx = zstandard.ZstdCompressor(level=LEVEL)
-    with dest.open("xb") as raw:
-        with (
-            cctx.stream_writer(raw, closefd=False) as zw,
-            tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
-        ):
-            top = _member(".", root.lstat(), root)
-            if top is not None:
-                tar.addfile(top)
-            for rel, st, path in _walk(root):
-                info = _member(rel, st, path)
-                if info is None:
-                    log.info("archive_skipped_special_file")
-                elif info.isreg():
-                    with path.open("rb") as f:
-                        tar.addfile(info, f)
-                else:
-                    tar.addfile(info)
-        raw.flush()
-        os.fsync(raw.fileno())
+    members = 0
+    total_bytes = 0
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as raw:
+            with (
+                cctx.stream_writer(raw, closefd=False) as zw,
+                tarfile.open(fileobj=zw, mode="w|", format=tarfile.PAX_FORMAT) as tar,
+            ):
+                top = _member(".", root.lstat(), root)
+                if top is not None:
+                    members += 1
+                    tar.addfile(top)
+                for rel, st, path in _walk(root):
+                    info = _member(rel, st, path)
+                    if info is None:
+                        log.info("archive_skipped_special_file")
+                        continue
+                    if info.issym():
+                        # Enforce the exact same symlink target rule as `_restore_filter` at
+                        # pack time so an archive with absolute/escaping symlinks is refused
+                        # before the live profile is ever removed (#219).
+                        tarfile.data_filter(info, str(root))
+                    members += 1
+                    if members > MAX_ARCHIVE_MEMBERS:
+                        raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
+                    if info.isreg():
+                        total_bytes += max(0, info.size)
+                        if total_bytes > MAX_ARCHIVE_BYTES:
+                            raise tarfile.FilterError(
+                                f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
+                            )
+                        with path.open("rb") as f:
+                            tar.addfile(info, f)
+                    else:
+                        tar.addfile(info)
+            raw.flush()
+            os.fsync(raw.fileno())
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def _pack_manifest(pack: Path) -> Manifest:
     """The manifest of the files and symlinks inside a pack (read in one pass)."""
     entries: list[tuple[str, int, str]] = []
+    members = 0
+    total_bytes = 0
     with (
         pack.open("rb") as raw,
         zstandard.ZstdDecompressor().stream_reader(raw) as zr,
         tarfile.open(fileobj=zr, mode="r|") as tar,
     ):
         for member in tar:
+            members += 1
+            if members > MAX_ARCHIVE_MEMBERS:
+                raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
             if member.issym():
                 entries.append(_link_entry(member.name, member.linkname))
             elif member.isreg():
@@ -204,29 +238,50 @@ def _pack_manifest(pack: Path) -> Manifest:
                 digest = hashlib.sha256()
                 with f:
                     while chunk := f.read(CHUNK):
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_ARCHIVE_BYTES:
+                            raise tarfile.FilterError(
+                                f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes"
+                            )
                         digest.update(chunk)
                 entries.append((member.name, member.size, digest.hexdigest()))
     return Manifest.of(entries)
 
 
 def _restore_filter(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo:
-    """`tar_filter`'s safety checks, then the member's own permission bits back (without
-    setuid, setgid or sticky). Only directories, regular files and symlinks are packed;
-    anything else (a hard link, a device) is refused. Owners are never set: the daemon
-    never runs as root, and tarfile changes owners only for root."""
+    """`data_filter`'s safety checks (blocking absolute/escaping symlinks, path traversal,
+    and group/world-writable or special mode bits). Only directories, regular files and
+    symlinks are allowed. Preserves restrictive directory modes (e.g. 0700) with group
+    and other write stripped, since `data_filter` resets directory modes to `None`."""
     if not (member.isdir() or member.isreg() or member.issym()):
         raise tarfile.FilterError(f"refused archive member type for {member.name!r}")
-    safe = tarfile.tar_filter(member, dest)
-    return safe.replace(mode=member.mode & PERMISSION_BITS, deep=False)
+    safe = tarfile.data_filter(member, dest)
+    if member.isdir():
+        safe = safe.replace(mode=member.mode & 0o755, deep=False)
+    return safe
 
 
 def _extract(pack: Path, dest: Path) -> None:
+    members = 0
+    total_bytes = 0
+
+    def _bounded_filter(member: tarfile.TarInfo, target: str) -> tarfile.TarInfo:
+        nonlocal members, total_bytes
+        members += 1
+        if members > MAX_ARCHIVE_MEMBERS:
+            raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_MEMBERS} members")
+        if member.isreg():
+            total_bytes += max(0, member.size)
+            if total_bytes > MAX_ARCHIVE_BYTES:
+                raise tarfile.FilterError(f"archive exceeds {MAX_ARCHIVE_BYTES} unpacked bytes")
+        return _restore_filter(member, target)
+
     with (
         pack.open("rb") as raw,
         zstandard.ZstdDecompressor().stream_reader(raw) as zr,
         tarfile.open(fileobj=zr, mode="r|") as tar,
     ):
-        tar.extractall(dest, filter=_restore_filter)  # noqa: S202  # filtered: _restore_filter
+        tar.extractall(dest, filter=_bounded_filter)  # noqa: S202  # filtered: _bounded_filter
 
 
 # --- the daemon's files --------------------------------------------------------------------
@@ -346,6 +401,8 @@ def _archive_sync(msg: Archive, cfg: DaemonConfig, busy: frozenset[str]) -> Arch
     fields_keys = ("path", "size", "sha256", "manifest_digest")
     if index.is_file() and pack.is_file():  # a resent archive: the same answer
         kept = json.loads(index.read_text(encoding="utf-8"))
+        if kept.get("profile") != msg.profile:
+            return _archive_error(msg, "invalid_name", "archive id belongs to a different profile")
         _finish_archive(cfg, msg.profile, home)
         return ArchiveDone(
             **envelope(msg.correlation_id),
@@ -495,8 +552,20 @@ async def handle_purge(msg: PurgeArchive, cfg: DaemonConfig) -> None:
 
 async def archive(msg: Archive, state: "StateStore", cfg: DaemonConfig) -> None:
     """Answer an `archive` reliably (kept until the server acks it); a profile with a run
-    in progress (running or waiting for its turn) is refused."""
-    result = await handle_archive(msg, cfg, busy=state.busy_profiles())
+    in progress (running or waiting for its turn) is refused, a duplicate resent archive
+    waits for the in-flight archive to finish so it can return the idempotent answer, and
+    incoming runs wait until an in-flight archive completes (#228)."""
+    while msg.profile in state.archiving_profiles:
+        await state.wait_if_archiving(msg.profile)
+    if not state.begin_archive(msg.profile):
+        await state.send_reliably(
+            _archive_error(msg, "active_run", "a run of this profile is in progress")
+        )
+        return
+    try:
+        result = await handle_archive(msg, cfg, busy=state.busy_profiles())
+    finally:
+        state.end_archive(msg.profile)
     await state.send_reliably(result)
 
 

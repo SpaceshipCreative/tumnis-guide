@@ -648,7 +648,7 @@ class _RunnerSocket:
             run_status = None if run is None else run.status
             workflow_id = None if run is None else run.workflow_id
             cancelled = isinstance(message, ResultV2) and message.status == "cancelled"
-            dispatched_run = workflow_id == api.dispatch_workflow_id(message.run_id)
+            dispatched_run = api.is_dispatched_workflow(message.run_id, workflow_id)
             # Acked and ignored: after the protocol-1 fallback (the server cancelled the run
             # itself, and the old daemon ran it to the end anyway), and a dispatch_run
             # run's answer to our own stop (its log is closed).
@@ -722,6 +722,30 @@ class _RunnerSocket:
             )
 
     async def _health_report(self, message: HealthReport) -> None:
+        """The runner's answer to a `health_check` (#55): accepted only from the runner
+        (in this workspace) to which the matching `health_check` for `message.profile` was
+        dispatched. Also acks that outbound row in case the runner's ack was lost."""
+        async with tenant_session(self.ctx) as s:
+            payload = await s.scalar(
+                update(_messages)
+                .where(
+                    _messages.c.message_id == uuid5(message.request_id, "health_check"),
+                    _messages.c.direction == "out",
+                    _messages.c.type == "health_check",
+                    _messages.c.runner_id == self.runner_id,
+                )
+                .values(
+                    status="acked",
+                    acked_at=func.coalesce(_messages.c.acked_at, self.now()),
+                )
+                .returning(_messages.c.payload)
+            )
+        if not isinstance(payload, dict) or payload.get("profile") != message.profile:
+            _log.warning(
+                "dropped a health report for a check not sent to this runner",
+                extra={"request": str(message.request_id), "runner": str(self.runner_id)},
+            )
+            return
         try:
             await self.hub.client().send_async(
                 api.health_workflow_id(message.request_id),

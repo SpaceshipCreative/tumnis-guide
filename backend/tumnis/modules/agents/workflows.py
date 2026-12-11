@@ -476,11 +476,17 @@ class RunHandleData(BaseModel):
 dispatch_workflow_id = api.dispatch_workflow_id
 
 
-def _requester(created_by: str) -> ActorRef | None:
+def _requester(created_by: str, *, profile_api_key_id: UUID | None = None) -> ActorRef | None:
     """Who moves the task to In progress for the run: the person or agent who asked for it
-    (START is a human or agent edge); None for a system request, which leaves it."""
+    (START is a human or agent edge); for a system-requested run (such as an unattended
+    overnight tick without a recorded human actor), fall back to the profile's API key so
+    the task enters `in_progress` and later `in_review` (#222)."""
     actor = ActorRef(created_by)
-    return None if tasks.actor_kind(actor) is tasks.ActorKind.SYSTEM else actor
+    if tasks.actor_kind(actor) is not tasks.ActorKind.SYSTEM:
+        return actor
+    if profile_api_key_id is not None:
+        return ActorRef(f"api_key:{profile_api_key_id}")
+    return None
 
 
 _PAUSE_REASON: Final[dict[str, str]] = {
@@ -556,7 +562,12 @@ async def prepare_run(workspace_id: str, run_id: str) -> Prepared:
         row = (
             (
                 await s.execute(
-                    select(*_runs.c, _profiles.c.project_id, _profiles.c.status.label("pstatus"))
+                    select(
+                        *_runs.c,
+                        _profiles.c.project_id,
+                        _profiles.c.status.label("pstatus"),
+                        _profiles.c.api_key_id.label("profile_api_key_id"),
+                    )
                     .select_from(_runs.join(_profiles, _profiles.c.id == _runs.c.profile_id))
                     .where(_runs.c.id == run)
                     .with_for_update(of=_runs)
@@ -617,7 +628,7 @@ async def prepare_run(workspace_id: str, run_id: str) -> Prepared:
                 state_seq=row["state_seq"] + 1,
             )
         )
-        actor = _requester(row["created_by"])
+        actor = _requester(row["created_by"], profile_api_key_id=row["profile_api_key_id"])
         # A stuck run (P4-02) works on one step for the person: the task keeps its status.
         stuck = row["kind"] == RunKind.STUCK.value
         if actor is not None and not stuck and task.status in ("backlog", "today"):
@@ -689,6 +700,9 @@ async def send_to_agent(workspace_id: str, run_id: str) -> RunHandleData:
         packet = await _with_token(ctx, packet)
     except (auth.ScopeEscalation, ValueError) as exc:
         return handle.model_copy(update={"refused": f"no_packet: {exc}"[:200]})
+    if packet.tainted:
+        async with tenant_session(ctx) as s:
+            await s.execute(update(_runs).where(_runs.c.id == run).values(tainted=True))
     try:
         adapter = await api.adapter_for(row.profile_id, ctx=ctx)
         with use_workspace(ctx):  # the fake runner of compose.test plays in this workspace
@@ -923,7 +937,16 @@ class Supervision(BaseModel):
 
 
 def supervise_workflow_id(run_id: UUID, version: str) -> str:
-    return f"supervise:{run_id}:{version}"
+    return f"{api.SUPERVISE_PREFIX}{run_id}:{version}"
+
+
+def _dispatched_workflow_clause() -> Any:
+    """SQL predicate matching both `dispatch_run` (`<run_id>`) and post-deploy
+    `supervise_run` (`supervise:<run_id>:<version>`) workflow IDs (#223)."""
+    run_text = cast(_runs.c.id, Text)
+    return (_runs.c.workflow_id == run_text) | _runs.c.workflow_id.startswith(
+        api.SUPERVISE_PREFIX + run_text + ":"
+    )
 
 
 @DBOS.step()
@@ -1043,15 +1066,15 @@ async def sweep_workspace_step(workspace_id: str, now: datetime) -> list[tuple[s
         if not offline:
             return []
         profiles = select(_profiles.c.id).where(_profiles.c.runner_id.in_(offline))
-        # A dispatch_run run (its workflow id is its run id) is ended by its workflow, told
-        # through run.signal in this transaction (P2-04): the log, tokens and run.finished
-        # follow its one end path.
+        # A dispatch_run or post-deploy supervise_run run is ended by its workflow, told
+        # through run.signal in this transaction (P2-04, #223): the log, tokens and
+        # run.finished follow its one end path.
         dispatched = (
             await s.execute(
                 select(_runs.c.id).where(
                     _runs.c.status.in_((RunStatus.RUNNING.value, RunStatus.WAITING_ON_HUMAN.value)),
                     _runs.c.profile_id.in_(profiles),
-                    _runs.c.workflow_id == cast(_runs.c.id, Text),
+                    _dispatched_workflow_clause(),
                 )
             )
         ).all()
@@ -1067,7 +1090,7 @@ async def sweep_workspace_step(workspace_id: str, now: datetime) -> list[tuple[s
                 .where(
                     _runs.c.status == "running",
                     _runs.c.profile_id.in_(profiles),
-                    _runs.c.workflow_id.is_distinct_from(cast(_runs.c.id, Text)),
+                    _runs.c.workflow_id.is_(None) | ~_dispatched_workflow_clause(),
                 )
                 .values(status="runner_lost", finished_at=now, error="runner_lost")
                 .returning(_runs.c.id, _runs.c.workflow_id)
@@ -1486,25 +1509,28 @@ async def send_provision_step(  # noqa: PLR0917  # the message's fields, spelled
     profile is still `provisioning`: one taken over meanwhile (the seed adopts it; DBOS
     cannot stop a step already running) keeps its runner and gets no message (False)."""
     request_id = api.provision_request_id(workflow_id)
-    message = Provision(
-        message_id=api.provision_message_id(request_id),
-        correlation_id=workflow_id,
-        sent_at=SystemClock().now(),
-        request_id=request_id,
-        profile=name,
-        mode="link" if mode == "link" else "create",
-        template=api.TEMPLATE_NAME,
-        template_version=api.TEMPLATE_VERSION,
-    )
     async with tenant_session(_ctx(workspace_id)) as s:
-        placed = await s.scalar(
-            update(_profiles)
-            .where(_profiles.c.id == UUID(profile_id), _profiles.c.status == "provisioning")
-            .values(runner_id=UUID(runner_id))
-            .returning(_profiles.c.id)
-        )
+        placed = (
+            await s.execute(
+                update(_profiles)
+                .where(_profiles.c.id == UUID(profile_id), _profiles.c.status == "provisioning")
+                .values(runner_id=UUID(runner_id))
+                .returning(_profiles.c.id, _profiles.c.project_id)
+            )
+        ).first()
         if placed is None:
             return False
+        message = Provision(
+            message_id=api.provision_message_id(request_id),
+            correlation_id=workflow_id,
+            sent_at=SystemClock().now(),
+            request_id=request_id,
+            profile=name,
+            mode="link" if mode == "link" else "create",
+            template=api.TEMPLATE_NAME,
+            template_version=api.TEMPLATE_VERSION,
+            project_id=placed.project_id,
+        )
         await s.execute(
             insert(_messages)
             .values(
@@ -1768,8 +1794,13 @@ async def enrich_placeholder_step(
     snap = TaskSnapshot.model_validate(snapshot)
     placeholder = None
     if snap.first_action is None or not snap.first_action.strip():
+        async with tenant_session(_ctx(workspace_id)) as s:
+            local_only = await projects.local_decisions_only(snap.project_id, session=s)
         placeholder = await generation_api.placeholder_first_action(
-            title=snap.title, project_name=project_name, project_id=snap.project_id
+            title=snap.title,
+            project_name=project_name,
+            project_id=snap.project_id,
+            local_only=local_only,
         )
     async with tenant_session(_ctx(workspace_id)) as s:
         await tasks.set_enrichment_status(s, snap.id, "pending", placeholder=placeholder)
@@ -2111,21 +2142,20 @@ async def profile_health_sweep(scheduled_at: datetime, context: Any) -> int:
 
 
 @DBOS.step()
-async def active_dispatch_runs_step(workspace_id: str) -> list[str]:
-    """The workspace's active runs that a `dispatch_run` workflow serves or will serve (its
-    id is the run's id); `run_skill` runs keep their own path."""
+async def active_dispatch_runs_step(workspace_id: str) -> list[tuple[str, str]]:
+    """The workspace's active runs served by `dispatch_run` or post-deploy `supervise_run`,
+    as `(run_id, workflow_id)` pairs; `run_skill` runs keep their own path (#223)."""
     async with tenant_session(_ctx(workspace_id)) as s:
-        found: list[UUID] = list(
-            await s.scalars(
-                select(_runs.c.id).where(
+        found = (
+            await s.execute(
+                select(_runs.c.id, _runs.c.workflow_id).where(
                     _runs.c.status.in_(api.ACTIVE_RUN),
                     _runs.c.deleted_at.is_(None),
-                    (_runs.c.workflow_id.is_(None))
-                    | (_runs.c.workflow_id == cast(_runs.c.id, Text)),
+                    (_runs.c.workflow_id.is_(None)) | _dispatched_workflow_clause(),
                 )
             )
-        )
-        return [str(run_id) for run_id in found]
+        ).all()
+        return [(str(row.id), row.workflow_id or str(row.id)) for row in found]
 
 
 @DBOS.step()
@@ -2148,23 +2178,25 @@ async def fail_orphan_step(workspace_id: str, run_id: str, reason: str) -> bool:
 @DBOS.workflow(name="reconcile_runs")
 async def reconcile_runs(scheduled_at: datetime, context: Any) -> list[str]:
     """Scheduled hourly (DBOS passes the scheduled time and the schedule's context): fails
-    every active run whose `dispatch_run` workflow is CANCELLED, ERROR or past its recovery
-    attempts; returns their ids."""
+    every active run whose `dispatch_run` or `supervise_run` workflow is CANCELLED, ERROR
+    or past its recovery attempts; returns their run ids."""
     ended: list[str] = []
     for workspace_id in await list_workspaces_step():
         active = await active_dispatch_runs_step(workspace_id)
         if not active:
             continue
+        run_by_workflow = {workflow_id: run_id for run_id, workflow_id in active}
         dead = await DBOS.list_workflows_async(
-            workflow_ids=active,
+            workflow_ids=list(run_by_workflow),
             status=list(api.ENDED_WORKFLOW_REASONS),
             load_input=False,
             load_output=False,
         )
         for workflow in dead:
+            run_id = run_by_workflow[workflow.workflow_id]
             reason = api.ENDED_WORKFLOW_REASONS[str(workflow.status)]
-            if await fail_orphan_step(workspace_id, workflow.workflow_id, reason):
-                ended.append(workflow.workflow_id)
+            if await fail_orphan_step(workspace_id, run_id, reason):
+                ended.append(run_id)
     return ended
 
 

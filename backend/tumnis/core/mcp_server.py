@@ -35,7 +35,7 @@ from starlette.requests import Request
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from tumnis.core import agent_surface
+from tumnis.core import agent_surface, modules
 from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.errors import Problem, ProblemError, problem, problem_response
 from tumnis.core.principal import Principal, principal_of, unauthenticated
@@ -158,7 +158,30 @@ def build_server() -> Server[Any, Request]:
 
     @server.list_tools()  # type: ignore[no-untyped-call, untyped-decorator]
     async def list_tools() -> list[types.Tool]:
-        return [tool_of(op) for op in agent_surface.ops()]
+        request = server.request_context.request
+        caller = getattr(request.state, CALLER_STATE, None) if request is not None else None
+        workspace_id = (
+            caller.principal.workspace_id
+            if isinstance(caller, agent_surface.Caller) and not caller.principal.anonymous
+            else None
+        )
+        visible: list[types.Tool] = []
+        enabled_by_mod: dict[str, bool] = {}
+        for op in agent_surface.ops():
+            mod = agent_surface.op_module(op)
+            if mod is not None:
+                allowed = enabled_by_mod.get(mod)
+                if allowed is None:
+                    allowed = (
+                        await modules.enabled(mod, workspace_id)
+                        if workspace_id is not None
+                        else not modules.is_deployment_disabled(mod)
+                    )
+                    enabled_by_mod[mod] = allowed
+                if not allowed:
+                    continue
+            visible.append(tool_of(op))
+        return visible
 
     @server.call_tool(validate_input=False)  # type: ignore[untyped-decorator]
     async def handle_call(name: str, arguments: dict[str, Any]) -> types.CallToolResult:

@@ -256,3 +256,64 @@ def test_worker_configures_the_slot_from_the_environment(
         model="Qwen/Qwen2.5-3B-Instruct",
         placeholder_timeout_ms=1500,
     )
+
+
+@pytest.mark.req("Data flow rule 6")
+@pytest.mark.wp("P1-03")
+async def test_issue_212_local_decisions_only_blocks_non_local_generation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Data flow rule 6: a project with `local_decisions_only=True` never sends its task
+    title or focus message to a non-local generation endpoint, while a local LAN endpoint
+    remains allowed."""
+    from tumnis.core.tenancy import WorkspaceContext, use_workspace  # noqa: PLC0415
+    from tumnis.core.types import SYSTEM_ACTOR  # noqa: PLC0415
+    from tumnis.modules.projects import api as projects  # noqa: PLC0415
+
+    async def _is_local_only(project_id: UUID, *, session: object = None) -> bool:
+        return project_id == PROJECT_ID
+
+    monkeypatch.setattr(projects, "local_decisions_only", _is_local_only)
+
+    fake = FakeGeneration(text="Open the agreement.")
+    configure_generation(
+        GenerationSettings(base_url="https://api.openai.com", model="gpt-4o-mini"),
+        provider=fake,
+    )
+    ctx = WorkspaceContext(
+        workspace_id=UUID("01926f00-0000-7000-8000-000000000001"), actor=SYSTEM_ACTOR
+    )
+    with use_workspace(ctx):
+        first = await placeholder_first_action(
+            title=TITLE, project_name=PROJECT, project_id=PROJECT_ID
+        )
+        spoken = await spoken_focus_message(
+            text="Focus check-in on sensitive project.", project_id=PROJECT_ID
+        )
+    assert first is None
+    assert spoken is None
+    assert fake.calls == []
+
+    # Without a workspace context or explicit `local_only`, non-local endpoints fail closed.
+    assert (
+        await placeholder_first_action(title=TITLE, project_name=PROJECT, project_id=PROJECT_ID)
+        is None
+    )
+    assert await spoken_focus_message(text="Focus check-in.", project_id=PROJECT_ID) is None
+    assert fake.calls == []
+
+    # A local LAN endpoint is still allowed for local_decisions_only projects.
+    configure_generation(
+        GenerationSettings(base_url="http://192.168.1.50:8000", model="Qwen/Qwen2.5-3B"),
+        provider=fake,
+    )
+    with use_workspace(ctx):
+        local_first = await placeholder_first_action(
+            title=TITLE, project_name=PROJECT, project_id=PROJECT_ID
+        )
+        local_spoken = await spoken_focus_message(
+            text="Focus check-in on sensitive project.", project_id=PROJECT_ID
+        )
+    assert local_first == "Open the agreement."
+    assert local_spoken == "Open the agreement."
+    assert len(fake.calls) == 2

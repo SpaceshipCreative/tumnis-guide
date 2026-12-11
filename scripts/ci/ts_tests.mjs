@@ -78,14 +78,17 @@ function extract(file) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const blocks = {};
 
-  function visit(node, describes) {
+  function visit(node, describes, inheritedSkip, inheritedOnly) {
     if (ts.isCallExpression(node)) {
       const callee = calleeText(node, sf);
       const args = node.arguments;
       const fn = args.length > 0 ? args[args.length - 1] : undefined;
       if (DESCRIBE.test(callee) && isFunction(fn)) {
         const title = titleOf(args[0], sf);
-        ts.forEachChild(fn.body, (child) => visit(child, [...describes, title]));
+        const dMods = callee.split(".").slice(1);
+        const nextSkip = inheritedSkip || dMods.includes("skip") || dMods.includes("fixme");
+        const nextOnly = inheritedOnly || dMods.includes("only");
+        ts.forEachChild(fn.body, (child) => visit(child, [...describes, title], nextSkip, nextOnly));
         return;
       }
       if (TEST.test(callee) && args.length >= 2 && isFunction(fn)) {
@@ -108,16 +111,17 @@ function extract(file) {
           line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
           tags: tagsOf(node, title, sf),
           fails: leadingFail || modifiers.includes("fails") || modifiers.includes("fail"),
-          skip: modifiers.includes("skip") || modifiers.includes("fixme"),
+          skip: inheritedSkip || modifiers.includes("skip") || modifiers.includes("fixme"),
+          only: inheritedOnly || modifiers.includes("only"),
           text: `${base}(${printedArgs.join(", ")})`,
         };
         return;
       }
     }
-    ts.forEachChild(node, (child) => visit(child, describes));
+    ts.forEachChild(node, (child) => visit(child, describes, inheritedSkip, inheritedOnly));
   }
 
-  visit(sf, []);
+  visit(sf, [], false, false);
   return blocks;
 }
 

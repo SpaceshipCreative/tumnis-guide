@@ -10,7 +10,7 @@ version it already serves.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from sqlalchemy import Table, delete, func, insert, or_, select, update
@@ -169,11 +169,17 @@ async def set_status(
     s: AsyncSession, version_id: UUID, status: Status, reason: str | None = None
 ) -> None:
     """The version's status, and the document's while the document has no other current
-    version to serve."""
+    version to serve. Quarantining clears any stored text on the version (and on the
+    document when it has no other released version)."""
+    ver_values: dict[str, Any] = {"status": status, "status_reason": reason}
+    doc_values: dict[str, Any] = {"status": status, "status_reason": reason}
+    if status == "quarantined":
+        ver_values["body_md"] = ""
+        doc_values["body_md"] = None
     document_id = await s.scalar(
         update(_versions)
         .where(_versions.c.id == version_id)
-        .values(status=status, status_reason=reason)
+        .values(**ver_values)
         .returning(_versions.c.document_id)
     )
     if document_id is None:
@@ -187,7 +193,7 @@ async def set_status(
                 _documents.c.current_version_id == version_id,
             ),
         )
-        .values(status=status, status_reason=reason)
+        .values(**doc_values)
     )
 
 
@@ -202,7 +208,15 @@ async def set_content(s: AsyncSession, version_id: UUID, *, digest: bytes, size:
     if document_id is None:
         raise NotFound("document_versions", version_id)
     await s.execute(
-        update(_documents).where(_documents.c.id == document_id).values(content_hash=digest)
+        update(_documents)
+        .where(
+            _documents.c.id == document_id,
+            or_(
+                _documents.c.current_version_id.is_(None),
+                _documents.c.current_version_id == version_id,
+            ),
+        )
+        .values(content_hash=digest)
     )
 
 
@@ -289,15 +303,24 @@ async def mark_ready(s: AsyncSession, version_id: UUID) -> str:
     info = await version_info(s, version_id)
     if info.status == "ready":
         return "already_ready"
-    await s.execute(
-        update(_versions)
-        .where(_versions.c.id == version_id)
-        .values(status="ready", status_reason=None)
-    )
+    ver = (
+        await s.execute(
+            update(_versions)
+            .where(_versions.c.id == version_id)
+            .values(status="ready", status_reason=None)
+            .returning(_versions.c.body_md, _versions.c.content_hash)
+        )
+    ).one()
     await s.execute(
         update(_documents)
         .where(_documents.c.id == info.document_id)
-        .values(status="ready", status_reason=None, current_version_id=version_id)
+        .values(
+            status="ready",
+            status_reason=None,
+            current_version_id=version_id,
+            body_md=ver.body_md,
+            content_hash=ver.content_hash,
+        )
     )
     fields = {
         "document_id": info.document_id,

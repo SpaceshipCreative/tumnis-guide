@@ -15,8 +15,9 @@ from typing import Final
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from tumnis.core import crypto
 from tumnis.core.cache import CacheKey, CacheSpec, invalidate_on_commit, register_cache
@@ -33,6 +34,35 @@ SETTINGS_CACHE = register_cache(
     )
 )
 _ABSENT = b""  # cached "never set"
+_PENDING_KEYS: Final = "tumnis_pending_data_keys"
+
+
+@event.listens_for(Session, "after_commit")
+def _publish_data_keys(session: Session) -> None:
+    pending: dict[tuple[UUID, int], bytes] | None = session.info.pop(_PENDING_KEYS, None)
+    if not pending:
+        return
+    for (workspace_id, key_version), data_key in pending.items():
+        crypto.remember_data_key(workspace_id, key_version, data_key)
+
+
+@event.listens_for(Session, "after_rollback")
+def _drop_pending_data_keys(session: Session) -> None:
+    session.info.pop(_PENDING_KEYS, None)
+
+
+def _pending_key(session: AsyncSession, workspace_id: UUID, key_version: int) -> bytes | None:
+    pending: dict[tuple[UUID, int], bytes] | None = session.sync_session.info.get(_PENDING_KEYS)
+    return None if pending is None else pending.get((workspace_id, key_version))
+
+
+def _remember_on_commit(
+    session: AsyncSession, workspace_id: UUID, key_version: int, data_key: bytes
+) -> None:
+    """Keep a newly generated data key transaction-local until commit so a rolled-back
+    transaction never pollutes the process-wide data-key cache (#224)."""
+    pending: dict[tuple[UUID, int], bytes] = session.sync_session.info.setdefault(_PENDING_KEYS, {})
+    pending[(workspace_id, key_version)] = data_key
 
 
 def settings_cache_key(workspace_id: UUID, key: str) -> CacheKey:
@@ -84,6 +114,9 @@ def _unwrap(workspace_id: UUID, key_version: int, master_version: int, wrapped: 
 
 
 async def _data_key(session: AsyncSession, workspace_id: UUID, key_version: int) -> bytes:
+    pending = _pending_key(session, workspace_id, key_version)
+    if pending is not None:
+        return pending
     remembered = crypto.remembered_data_key(workspace_id, key_version)
     if remembered is not None:
         return remembered
@@ -103,10 +136,13 @@ async def _sealing_key(session: AsyncSession, workspace_id: UUID) -> tuple[int, 
         )
         params = {"v": FIRST_KEY_VERSION, "mv": master_version, "wrapped": wrapped}
         if (await session.execute(_NEW_KEY, params)).one_or_none() is not None:
-            crypto.remember_data_key(workspace_id, FIRST_KEY_VERSION, data_key)
+            _remember_on_commit(session, workspace_id, FIRST_KEY_VERSION, data_key)
             return FIRST_KEY_VERSION, data_key
         row = (await session.execute(_ACTIVE_KEY)).one()  # a concurrent first write won
     key_version = int(row.key_version)
+    pending = _pending_key(session, workspace_id, key_version)
+    if pending is not None:
+        return key_version, pending
     remembered = crypto.remembered_data_key(workspace_id, key_version)
     if remembered is not None:
         return key_version, remembered

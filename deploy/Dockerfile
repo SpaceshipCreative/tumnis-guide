@@ -37,6 +37,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 #     on, so this layer, which still runs the old apt, turns them off, fails on any index
 #     error, and checks that the fixed apt is installed before the later layers use it.
 #   - zlib (CVE-2026-76844, CVE-2026-85091): zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1
+#   - glibc (CVE-2026-136270): libc-bin and libc6 2.41-12+deb13u6
+#   - zstd (CVE-2026-124851): libzstd1 1.5.7+dfsg-1+deb13u1
 # --only-upgrade installs nothing new. Unpinned on purpose: the security suite keeps only the
 # current version, so a pin would break the build at the next DSA. Once Renovate bumps the
 # digest above to one that ships these versions or later, drop the package from this list;
@@ -45,8 +47,11 @@ RUN apt-get update --error-on=any \
     && apt-get install -o Acquire::Retries=0 -y --no-install-recommends --only-upgrade \
         apt \
         libapt-pkg7.0 \
+        libc-bin \
+        libc6 \
         libpcre2-8-0 \
         libssl3t64 \
+        libzstd1 \
         openssl \
         openssl-provider-legacy \
         zlib1g \
