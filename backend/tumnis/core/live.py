@@ -51,10 +51,11 @@ _WS_TO_HTTP: Final = {"ws": "http", "wss": "https", "http": "http", "https": "ht
 
 _MARKS: Final = "tumnis_live_marks"
 _REVOKES: Final = "tumnis_live_revokes"
-_NOTIFY = text(
+_NOTIFY_BATCH = text(
     "SELECT pg_notify(:channel, json_build_object("
     "'ws', current_setting('app.workspace_id', true), "
-    "'entity', CAST(:entity AS text), 'id', CAST(:id AS text))::text)"
+    "'entity', m.entity, 'id', m.row_id)::text) "
+    "FROM unnest(CAST(:entities AS text[]), CAST(:ids AS text[])) AS m(entity, row_id)"
 )
 _REVOKE_NOTIFY = text(
     "SELECT pg_notify(:channel, json_build_object("
@@ -123,8 +124,16 @@ def _emit_marked(session: Session) -> None:
     if not marks and not revokes:
         return
     connection = session.connection()
-    for entity, row_id in sorted(marks or ()):
-        connection.execute(_NOTIFY, {"channel": LIVE_CHANNEL, "entity": entity, "id": row_id})
+    if marks:
+        ordered = sorted(marks)
+        connection.execute(
+            _NOTIFY_BATCH,
+            {
+                "channel": LIVE_CHANNEL,
+                "entities": [entity for entity, _ in ordered],
+                "ids": [row_id for _, row_id in ordered],
+            },
+        )
     for kind, target_id, ws_str in sorted(revokes or ()):
         connection.execute(
             _REVOKE_NOTIFY,
@@ -178,8 +187,16 @@ class LiveHub:
 
     @staticmethod
     def _put(queue: _Queue, message: LiveMessage) -> None:
-        with contextlib.suppress(asyncio.QueueFull):  # a stuck socket misses, then resyncs
+        try:
             queue.put_nowait(message)
+        except asyncio.QueueFull:
+            # Drain stale backlog and enqueue RESYNC so a slow client closes with 1012
+            # and refetches instead of silently dropping RESYNC or updates (#234).
+            while not queue.empty():
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()
+            with contextlib.suppress(asyncio.QueueFull):
+                queue.put_nowait(RESYNC)
 
     def _deliver(self, queue: _Queue, loop: asyncio.AbstractEventLoop, msg: LiveMessage) -> None:
         with contextlib.suppress(RuntimeError):  # that socket's loop has closed

@@ -788,6 +788,46 @@ class _ExistingFolderGuard:
         await self._inner.delete(path)
 
 
+@dataclasses.dataclass(frozen=True)
+class _PreparedBackend:
+    """Storage location metadata and unsealed config loaded inside a short DB session so
+    slow storage I/O (`stat`, `read` streaming) never holds a Postgres connection (#231)."""
+
+    row: dict[str, Any]
+    config: S3Config | SftpConfig | None
+    existing: tuple[str, ...]
+
+
+async def _prepare_backend(s: AsyncSession, location_id: UUID) -> _PreparedBackend:
+    row = dict(await _location_row(s, location_id))
+    config = await _open_config(s, row) if row["config_enc"] is not None else None
+    existing: tuple[str, ...] = tuple(
+        await s.scalars(
+            select(_folders.c.root_path).where(
+                _folders.c.location_id == row["id"],
+                _folders.c.mode == "existing",
+                _folders.c.deleted_at.is_(None),
+            )
+        )
+    )
+    return _PreparedBackend(row=row, config=config, existing=existing)
+
+
+@asynccontextmanager
+async def _open_prepared(
+    prepared: _PreparedBackend, *, net: NetPolicy, resolver: Resolver = system_resolver
+) -> AsyncIterator[StorageBackend]:
+    built = _backend(prepared.row, prepared.config, net=net, resolver=resolver)
+    guarded: StorageBackend = (
+        _ExistingFolderGuard(built, prepared.existing) if prepared.existing else built
+    )
+    hook = _backend_hook[0]
+    try:
+        yield hook(prepared.row, guarded) if hook is not None else guarded
+    finally:
+        await _close(built)
+
+
 @asynccontextmanager
 async def _opened(
     s: AsyncSession, row: RowMapping, *, net: NetPolicy, resolver: Resolver
@@ -840,8 +880,8 @@ def open_backend(
 
     @asynccontextmanager
     async def opened() -> AsyncIterator[StorageBackend]:
-        row = await _location_row(s, location_id)
-        async with _opened(s, row, net=net, resolver=resolver) as backend:
+        prepared = await _prepare_backend(s, location_id)
+        async with _open_prepared(prepared, net=net, resolver=resolver) as backend:
             yield backend
 
     return opened()
@@ -2557,11 +2597,12 @@ async def download_info(
             if current_ver is not None:
                 source_name, mime = current_ver.source_name, current_ver.mime
         full = await storage_path(s, doc["project_id"], doc["path"])
-        async with open_backend(s, doc["storage_location_id"], net=net) as backend:
-            try:
-                stat = await backend.stat(full)
-            except (StorageError, AdapterError) as exc:
-                raise _storage_problem(exc) from exc
+        prepared = await _prepare_backend(s, doc["storage_location_id"])
+    async with _open_prepared(prepared, net=net) as backend:
+        try:
+            stat = await backend.stat(full)
+        except (StorageError, AdapterError) as exc:
+            raise _storage_problem(exc) from exc
     if stat is None:
         raise ProblemError(404, "not_found", "No file at that path.")
     return DownloadInfo(
@@ -2577,12 +2618,11 @@ async def download_info(
 async def stream_file(
     ctx: WorkspaceContext, info: DownloadInfo, *, net: NetPolicy
 ) -> AsyncIterator[bytes]:
-    """The file's bytes from its location, the storage connection open for as long as the
-    response streams."""
-    async with (
-        tenant_session(ctx) as s,
-        open_backend(s, info.location_id, net=net) as backend,
-    ):
+    """The file's bytes from its location; releases the DB session before streaming bytes
+    so slow downloads never pin a Postgres connection (#231)."""
+    async with tenant_session(ctx) as s:
+        prepared = await _prepare_backend(s, info.location_id)
+    async with _open_prepared(prepared, net=net) as backend:
         async for chunk in backend.read(info.path):
             yield chunk
 

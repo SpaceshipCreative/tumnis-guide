@@ -338,7 +338,7 @@ def create_embedding_index(owner_url: str, model: str, dims: int) -> str:
     name = hnsw_index_name(model)
     dsn = make_url(owner_url).set(drivername="postgresql").render_as_string(hide_password=False)
     ddl = sql.SQL(
-        "CREATE INDEX IF NOT EXISTS {name} ON embeddings"
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON embeddings"
         " USING hnsw ((embedding::vector({dims})) {opclass})"
         " WITH (m = {m}, ef_construction = {ef}) WHERE model = {model}"
     ).format(
@@ -350,6 +350,15 @@ def create_embedding_index(owner_url: str, model: str, dims: int) -> str:
         model=sql.Literal(model),
     )
     with psycopg.connect(dsn, autocommit=True) as conn:
+        invalid = conn.execute(
+            "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
+            " WHERE c.relname = %s AND NOT i.indisvalid",
+            (name,),
+        ).fetchone()
+        if invalid is not None:
+            conn.execute(
+                sql.SQL("DROP INDEX CONCURRENTLY IF EXISTS {}").format(sql.Identifier(name))
+            )
         conn.execute(ddl)
         conn.execute(
             "UPDATE embedding_models SET index_name = %s, updated_at = now() WHERE model = %s",

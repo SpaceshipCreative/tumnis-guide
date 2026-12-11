@@ -24,7 +24,7 @@ from tumnis.core.outbox import emit
 from tumnis.core.pagination import Page, paginate
 from tumnis.core.principal import AuthFailure, Principal, PrincipalKind, register_resolver
 from tumnis.core.settings_store import SETTINGS_CACHE, seal_for_workspace, settings_cache_key
-from tumnis.core.tenancy import WorkspaceContext, tenant_session
+from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
 from tumnis.core.types import SYSTEM_ACTOR, ActorRef
 from tumnis.core.versioning import StaleVersion, Version, update_versioned
 from tumnis.modules.auth import keys, scopes, sessions, throttle, tokens
@@ -1358,12 +1358,14 @@ async def key_scopes(ctx: WorkspaceContext, key_id: UUID) -> frozenset[str] | No
     return await tokens.key_scopes(ctx, key_id)
 
 
-async def task_token_run(principal: Principal) -> UUID | None:
+async def task_token_run(
+    principal: Principal, *, session: AsyncSession | None = None
+) -> UUID | None:
     """The run a live task token belongs to (the agent surface's caller, R-31); None for
     any other principal, and for a token revoked since a process cached its lookup."""
     if principal.kind != "task_token" or principal.subject_id is None:
         return None
-    async with tenant_session(principal.workspace_context()) as s:
+    async with session_for(principal.workspace_context(), session) as s:
         run_id: UUID | None = await s.scalar(
             select(tokens.TASK_TOKENS.c.run_id).where(
                 # nosemgrep: tumnis-secret-eq  # a filter on the token row's id, not a secret
@@ -1389,7 +1391,9 @@ async def task_token_runs(s: AsyncSession, token_ids: Collection[UUID]) -> dict[
     return {row.id: row.run_id for row in rows}
 
 
-async def issue_device_token(ctx: WorkspaceContext, *, runner_id: UUID, now: datetime) -> str:
+async def issue_device_token(
+    ctx: WorkspaceContext, *, runner_id: UUID, now: datetime, session: AsyncSession | None = None
+) -> str:
     """A `tmd_` token for the runner (shown once); the previous one stops."""
-    new = await tokens.issue_device_token(ctx, runner_id=runner_id, now=now)
+    new = await tokens.issue_device_token(ctx, runner_id=runner_id, now=now, session=session)
     return new.display

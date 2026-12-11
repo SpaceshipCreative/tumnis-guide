@@ -129,12 +129,13 @@ async def revoke_task_tokens_for_run(
 
 
 async def issue_device_token(
-    ctx: WorkspaceContext, *, runner_id: UUID, now: datetime
+    ctx: WorkspaceContext, *, runner_id: UUID, now: datetime, session: AsyncSession | None = None
 ) -> keys.NewSecret:
     """A `tmd_` token for the runner; the runner's previous token is revoked in the same
-    transaction (and dropped from every process's cache on commit)."""
+    transaction (and dropped from every process's cache on commit). With `session`, runs in
+    the caller's transaction so callers never open a nested `tenant_session` (#231)."""
     new = keys.generate("tmd", crypto.peppers())
-    async with tenant_session(ctx) as s:
+    async with session_for(ctx, session) as s:
         result = await s.execute(
             update(DEVICE_TOKENS)
             .where(

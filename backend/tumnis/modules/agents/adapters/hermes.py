@@ -20,7 +20,7 @@ of two transports.
 import json
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 from uuid import UUID, uuid5
 
@@ -268,42 +268,63 @@ class DaemonTransport:
             correlation_id=packet.correlation_id,
         )
 
-    async def _events_after(self, run_id: UUID, seen: set[UUID]) -> list[RunEvent]:
+    async def _events_after(
+        self,
+        run_id: UUID,
+        seen: set[UUID],
+        cursor: tuple[datetime, UUID] | None,
+    ) -> tuple[list[RunEvent], tuple[datetime, UUID] | None]:
+        """Fetch only recent run events after `cursor` (with a 2 s overlap window
+        deduplicated by `seen` so concurrent commits with earlier `created_at` are never
+        skipped while avoiding O(N²) full-log scans, #232)."""
+        stmt = (
+            select(_events)
+            .where(_events.c.run_id == run_id, _events.c.deleted_at.is_(None))
+            .order_by(_events.c.created_at, _events.c.id)
+        )
+        if cursor is not None:
+            stmt = stmt.where(_events.c.created_at >= cursor[0] - timedelta(seconds=2))
         async with tenant_session(self.ctx) as s:
-            rows = (
-                await s.execute(
-                    select(_events)
-                    .where(_events.c.run_id == run_id, _events.c.deleted_at.is_(None))
-                    .order_by(_events.c.created_at, _events.c.id)
+            rows = (await s.execute(stmt)).mappings().all()
+        next_cursor = cursor
+        found: list[RunEvent] = []
+        for row in rows:
+            next_cursor = (row["created_at"], row["id"])
+            if row["message_id"] not in seen and row["kind"] in _STREAMED:
+                found.append(
+                    RunEvent(
+                        run_id=row["run_id"],
+                        message_id=row["message_id"],
+                        kind=row["kind"],
+                        payload=row["payload"],
+                        at=row["created_at"],
+                    )
                 )
-            ).mappings()
-            found = [
-                RunEvent(
-                    run_id=row["run_id"],
-                    message_id=row["message_id"],
-                    kind=row["kind"],
-                    payload=row["payload"],
-                    at=row["created_at"],
-                )
-                for row in rows
-                if row["message_id"] not in seen and row["kind"] in _STREAMED
-            ]
         seen.update(event.message_id for event in found)
-        return found
+        return found, next_cursor
 
     async def stream(self, run: RunHandle) -> AsyncIterator[RunEvent]:
         """The run's events up to its terminal one (`result` or `failed`): LISTEN on the
-        run events channel, with a poll as a backstop; replayed for a finished run."""
+        run events channel (filtering notices for this run), with a poll as a backstop;
+        replayed for a finished run."""
         seen: set[UUID] = set()
+        cursor: tuple[datetime, UUID] | None = None
+        want = str(run.run_id)
         async with await psycopg.AsyncConnection.connect(db.direct_dsn(), autocommit=True) as conn:
             await conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(RUN_EVENTS_CHANNEL)))
             while True:
-                for event in await self._events_after(run.run_id, seen):
+                batch, cursor = await self._events_after(run.run_id, seen, cursor)
+                for event in batch:
                     yield event
                     if event.kind in _TERMINAL:
                         return
-                async for _notice in conn.notifies(timeout=STREAM_POLL_S, stop_after=1):
-                    pass
+                async for notice in conn.notifies(timeout=STREAM_POLL_S):
+                    try:
+                        payload = json.loads(notice.payload)
+                    except ValueError:
+                        break
+                    if not isinstance(payload, dict) or payload.get("run") in (None, want):
+                        break
 
     async def cancel(self, run: RunHandle) -> None:
         """Stop a run. A finished run, or one no runner was ever sent, is left as it is
