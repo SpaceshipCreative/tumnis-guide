@@ -27,6 +27,19 @@
       "title": "Profile",
       "type": "string"
     },
+    "project_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Project Id"
+    },
     "request_id": {
       "format": "uuid",
       "title": "Request Id",

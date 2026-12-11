@@ -60,7 +60,7 @@ jobs:
           n="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tumnis:main"
           if ! out="$(docker pull -q "$n" 2>&1)"; then
             echo "$out"
-            grep -qi "manifest unknown" <<<"$out" || exit 1
+            grep -qiE "manifest unknown|not found" <<<"$out" || exit 1
             echo "::notice::no $n in the registry yet; N is built from the base commit $BASE_SHA"
             n="$BASE_SHA"
           fi

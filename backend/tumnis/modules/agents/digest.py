@@ -262,7 +262,13 @@ def _nonce() -> str:
     return f"u-{secrets.token_hex(8)}"
 
 
-async def _entry_out(ctx: WorkspaceContext, s: AsyncSession, row: RowMapping) -> DigestEntryOut:
+async def _entry_out(
+    ctx: WorkspaceContext,
+    s: AsyncSession,
+    row: RowMapping,
+    *,
+    project_ids: frozenset[UUID] | None = None,
+) -> DigestEntryOut:
     data: dict[str, Any] = dict(row["data"])
     body: str | None = None
     if row["kind"] == "task_commented":
@@ -275,7 +281,9 @@ async def _entry_out(ctx: WorkspaceContext, s: AsyncSession, row: RowMapping) ->
                 said, nonce=_nonce(), source="comment", item=None, attrs=attrs, trusted=False
             )
     elif row["kind"] == "context_linked" and data.get("context_item_id"):
-        found = await integrations.context_item_texts(s, [UUID(str(data["context_item_id"]))])
+        found = await integrations.context_item_texts(
+            s, [UUID(str(data["context_item_id"]))], project_ids=project_ids
+        )
         for linked in found:  # none when the item is gone
             attrs = {k: v for k, v in linked.attrs.items() if v}
             body = rules.render_block(
@@ -362,7 +370,7 @@ async def read_digest(
     )
     return DigestOut(
         scope=scope,
-        entries=[await _entry_out(ctx, s, row) for row in page],
+        entries=[await _entry_out(ctx, s, row, project_ids=project_ids) for row in page],
         next_cursor=encode_cursor(key, last, consumer_id, key_name),
         has_more=has_more,
     )

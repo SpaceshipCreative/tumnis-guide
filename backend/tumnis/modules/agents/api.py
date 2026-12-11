@@ -867,7 +867,7 @@ async def agent_for_project(
 # --- Project provisioning (P1-06) ------------------------------------------------------------
 
 TEMPLATE_NAME: Final = "project-template"  # profiles/project-template, shipped by the daemon
-TEMPLATE_VERSION: Final = "1.2.0"  # profiles/project-template/VERSION (a unit test holds them)
+TEMPLATE_VERSION: Final = "1.2.1"  # profiles/project-template/VERSION (a unit test holds them)
 PROVISION_TIMEOUT_S_DEFAULT: Final = 300  # plan default; settings.agents.provision_timeout_s
 PROVISIONING_FAILED: Final = "provisioning_failed"
 ProvisionMode = Literal["create", "link"]
@@ -1320,9 +1320,22 @@ _limits: dict[str, float | None] = {
 }
 
 
+SUPERVISE_PREFIX: Final = "supervise:"
+
+
 def dispatch_workflow_id(run_id: UUID) -> str:
     """A `dispatch_run` workflow's id is its run's id: enqueueing it twice runs it once."""
     return str(run_id)
+
+
+def is_dispatched_workflow(run_id: UUID, workflow_id: str | None) -> bool:
+    """Whether `workflow_id` belongs to a `dispatch_run` or post-deploy `supervise_run`
+    workflow for `run_id` (both are driven by `run.signal`, unlike `run_skill`; #223)."""
+    if workflow_id is None:
+        return False
+    return workflow_id == dispatch_workflow_id(run_id) or workflow_id.startswith(
+        f"{SUPERVISE_PREFIX}{run_id}:"
+    )
 
 
 def configure_runs(
@@ -1472,7 +1485,17 @@ async def request_run(  # the plan's signature, plus the context and session
         if refusal is not None:
             raise _refusal(refusal)
         assert profile is not None  # noqa: S101  # can_dispatch refused a missing one
-        run_id = delegation_id or uuid7()
+        run_tainted = task.tainted
+        if rerun_of is not None:
+            prev = (
+                await s.execute(
+                    select(_runs.c.tainted, _runs.c.delegation_id).where(_runs.c.id == rerun_of)
+                )
+            ).first()
+            if prev is not None:
+                run_tainted = run_tainted or bool(prev.tainted)
+                delegation_id = delegation_id or prev.delegation_id
+        run_id = uuid7() if rerun_of is not None else (delegation_id or uuid7())
         try:
             async with s.begin_nested():
                 await s.execute(
@@ -1484,7 +1507,7 @@ async def request_run(  # the plan's signature, plus the context and session
                         kind=kind.value,
                         status=RunStatus.QUEUED.value,
                         correlation_id=f"run:{run_id}",
-                        tainted=task.tainted,
+                        tainted=run_tainted,
                         rerun_of=rerun_of,
                     )
                 )

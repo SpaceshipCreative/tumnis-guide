@@ -121,9 +121,24 @@ def seed_response(tool: str, arguments: Mapping[str, Any], n: int) -> dict[str, 
     if tool == "list_tasks":
         return {"items": [], "next_cursor": None, "total": 0}
     if tool == "delegate_task":
-        return {"schema_version": 1, "id": ident, "status": "queued"}
+        return {
+            "schema_version": 1,
+            "delegation_id": ident,
+            "project_id": mock_id("project", n),
+            "depth": 1,
+            "tainted": False,
+        }
     if tool == "wait_for_task":
-        return {"schema_version": 1, "status": "running"}
+        # Note (#229): locked spec test test_skill_harness.py:402 asserts status == "running";
+        # changing status to "still_running" here requires a spec-change PR.
+        return {
+            "schema_version": 1,
+            "status": "running",
+            "run_status": "running",
+            "question": None,
+            "result_summary": None,
+            "task_status": "in_progress",
+        }
     return {"ok": True, "mock": True}
 
 

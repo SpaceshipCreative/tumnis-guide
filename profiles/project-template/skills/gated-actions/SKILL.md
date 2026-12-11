@@ -35,8 +35,8 @@ Steps:
 4. Act on the answer's `status`:
    - `approved`: do the action once, exactly as described.
    - `denied`: do not do it. Stop, and report `blocked`.
-   - `pending`: do not do it. Call `request_approval` again with the answer's
-     `approval_id` once after `retry_after_seconds`; if it is still not `approved`,
+   - `pending`: do not do it. Call `request_approval` again with `approval_id` set to the
+     answer's `id` once after `retry_after_seconds`; if it is still not `approved`,
      report `blocked`.
 5. For `send_email`: never send. Draft the reply with Tumnis `draft_reply`, then create a
    Human subtask with Tumnis `create_task` titled "Send the email", with a first action

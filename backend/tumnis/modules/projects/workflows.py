@@ -27,6 +27,7 @@ of its own keeps a long pack from holding up backups and audit checks.)
 
 import asyncio
 import contextvars
+from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
@@ -44,10 +45,33 @@ _log = structlog.get_logger(__name__)
 ARCHIVE_QUEUE: Final = "archive"
 ARCHIVE_CONCURRENCY: Final = 1
 # One recv at a time. After a slice without an answer, a command the agent server never
-# received (offline all along) is withdrawn, so it cannot hold the one queue slot.
+# received (offline all along) is withdrawn, so it cannot hold the one queue slot; after
+# `MAX_WAIT_SLICES` slices without a reply even for a delivered command, `_answer` gives up
+# so a lost runner reply cannot deadlock the global concurrency-1 archive queue (#227).
 WAIT_SLICE_S: Final = 3600
+MAX_WAIT_SLICES: Final = 3
 ARCHIVE_TOPIC_PREFIX: Final = "archive:"
 RESTORE_TOPIC_PREFIX: Final = "restore:"
+
+
+@dataclass
+class _Waits:
+    slice_s: float = float(WAIT_SLICE_S)
+    max_slices: int = MAX_WAIT_SLICES
+
+
+_waits = _Waits()
+
+
+def configure_waits(*, slice_s: float | None = None, max_slices: int | None = None) -> None:
+    """Override `_answer`'s slice duration and maximum slices (tests); omitted values reset."""
+    _waits.slice_s = float(WAIT_SLICE_S) if slice_s is None else slice_s
+    _waits.max_slices = MAX_WAIT_SLICES if max_slices is None else max_slices
+
+
+class ProfileNotArchived(RuntimeError):  # noqa: N818  # the archive's word
+    """The agent server refused, failed, or timed out archiving the project's profile."""
+
 
 KILL_BEGIN: Final = "projects.archive.begin"
 KILL_PROFILE_SENT: Final = "projects.archive.profile_sent"
@@ -130,17 +154,20 @@ async def _answer(
     workspace_id: str, command: str, archive_id: str, workflow_id: str
 ) -> dict[str, Any] | None:
     """The runner's answer to `command` (in the workflow body, R-30); None once a slice has
-    passed and the command was withdrawn, never having reached the runner."""
+    passed and the command was withdrawn (never reached the runner), or once `max_slices`
+    pass without a reply (#227)."""
     topic = ARCHIVE_TOPIC_PREFIX if command == "archive" else RESTORE_TOPIC_PREFIX
-    while True:
+    for _ in range(_waits.max_slices):
         done: dict[str, Any] | None = await DBOS.recv_async(
-            f"{topic}{archive_id}", timeout_seconds=WAIT_SLICE_S
+            f"{topic}{archive_id}", timeout_seconds=_waits.slice_s
         )
         if done is not None:
             return done
         if await withdraw_step(workspace_id, command, archive_id, workflow_id):
             _log.warning("runner_command_withdrawn", command=command, archive_id=archive_id)
-            return None
+            return {"withdrawn": True}
+    _log.warning("runner_command_timed_out", command=command, archive_id=archive_id)
+    return None
 
 
 @DBOS.step()
@@ -164,6 +191,12 @@ async def folder_step(workspace_id: str, project_id: str) -> None:
 
 
 @DBOS.step()
+async def abort_archive_step(workspace_id: str, project_id: str, actor: str) -> bool:
+    async with tenant_session(_ctx(workspace_id, actor)) as s:
+        return await api.abort_archive(s, UUID(project_id))
+
+
+@DBOS.step()
 async def finish_archive_step(workspace_id: str, project_id: str, actor: str) -> bool:
     async with tenant_session(_ctx(workspace_id, actor)) as s:
         done = await api.move_archive_state(s, UUID(project_id), expect="archiving", to="archived")
@@ -182,8 +215,15 @@ async def archive_project(workspace_id: str, project_id: str, actor: str) -> str
     archive_id = await send_archive_step(workspace_id, project_id, workflow_id)
     if archive_id is not None:
         done = await _answer(workspace_id, "archive", archive_id, workflow_id)
-        if done is None or not await store_archive_step(workspace_id, project_id, done):
+        if done is None:
+            # Delivered to the runner, but the reply timed out: the runner may still
+            # complete the archive, so do not revert the project to live blindly (#227).
+            _log.warning("profile_archive_delivered_timeout", project_id=project_id)
+            raise ProfileNotArchived(f"profile archive {archive_id} timed out after delivery")
+        if done.get("withdrawn") or not await store_archive_step(workspace_id, project_id, done):
             _log.warning("profile_not_archived", project_id=project_id, reply=done)
+            await abort_archive_step(workspace_id, project_id, actor)
+            raise ProfileNotArchived(f"profile archive {archive_id} did not complete")
     while await run_logs_step(workspace_id, project_id):
         pass
     await excerpts_step(workspace_id, project_id)
@@ -257,7 +297,11 @@ async def unarchive_project(workspace_id: str, project_id: str, actor: str) -> s
     archive_id = await send_restore_step(workspace_id, project_id, workflow_id)
     if archive_id is not None:
         done = await _answer(workspace_id, "restore", archive_id, workflow_id)
-        if done is None or not await finish_restore_step(workspace_id, project_id, done):
+        if (
+            done is None
+            or done.get("withdrawn")
+            or not await finish_restore_step(workspace_id, project_id, done)
+        ):
             raise ProfileNotRestored(f"profile archive {archive_id} did not restore")
     finished = await finish_unarchive_step(workspace_id, project_id, actor)
     return "unarchived" if finished else "skipped"

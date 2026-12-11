@@ -25,17 +25,14 @@ mcp_servers:
       - tumnis-jev-mcp
     env:
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY}
-  # GitHub's official MCP server, pinned by image tag (SEC-7). Hermes gives a stdio
-  # server only the variables in `env`; docker passes the token through by name.
+  # GitHub's official MCP server, bundled in the agent container from the pinned image tag
+  # (SEC-7, #220) so project agent containers never need /var/run/docker.sock mounted.
   github:
-    command: docker
+    command: tumnis-github-mcp
     args:
-      - run
-      - -i
-      - --rm
-      - -e
-      - GITHUB_PERSONAL_ACCESS_TOKEN
+      - --image-ref
       - ghcr.io/github/github-mcp-server:v1.12.2
+      - stdio
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_PERSONAL_ACCESS_TOKEN}
   # Coolify's own MCP endpoint (Streamable HTTP), served by the project's Coolify

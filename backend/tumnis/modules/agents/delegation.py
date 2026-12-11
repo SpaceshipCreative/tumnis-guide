@@ -291,6 +291,8 @@ async def delegate_task(call: surface.SurfaceCall, inp: DelegateIn) -> DelegateO
         )
     delegation_id = uuid7()
     tainted = call.tainted or task.tainted
+    if tainted and not task.tainted:
+        await tasks.raise_taint(s, task.id, now=call.now)
     await s.execute(
         insert(_delegations).values(
             id=delegation_id,

@@ -201,6 +201,7 @@ class TestPrincipalMiddleware:
                     kind="api_key",
                     workspace_id=uuid.UUID(workspace),
                     subject_id=uuid.UUID(principal),
+                    scopes=frozenset({"tasks:read"}),
                 )
         await self.app(scope, receive, send)
 

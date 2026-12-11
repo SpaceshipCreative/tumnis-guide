@@ -41,7 +41,14 @@ from tumnis.core.ids import uuid7
 from tumnis.core.net import NetPolicy
 from tumnis.core.pagination import Page, PageParams, page_params
 from tumnis.core.principal import principal_of
-from tumnis.core.routing import RoutePolicy, TumnisRoute, authorize, route_policy, v1_router
+from tumnis.core.routing import (
+    RoutePolicy,
+    TumnisRoute,
+    authorize,
+    public_base_url,
+    route_policy,
+    v1_router,
+)
 from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.versioning import Version
 from tumnis.modules.knowledge import api, move, uploads
@@ -474,7 +481,14 @@ async def create_text_entry(
 async def add_link(body: LinkIn, request: Request, session: SessionDep) -> api.DocumentDTO:
     """A link as a knowledge item; its content is never fetched."""
     _scoped_ctx(request, body.project_id)
-    return await api.add_link(session, body.project_id, str(body.url), body.title)
+    return await api.add_link(
+        session,
+        body.project_id,
+        str(body.url),
+        body.title,
+        origin=_origin(request),
+        tainted=await _tainted(request),
+    )
 
 
 # DELETE /knowledge/documents/{document_id} (to the trash) is `delete_document` above: one
@@ -751,7 +765,7 @@ async def create_s3_source(
 ) -> api.S3SourceCreated:
     async with tenant_session(ctx) as s:
         return await api.create_s3_source(
-            ctx, s, body, net=_net(request), base_url=str(request.base_url)
+            ctx, s, body, net=_net(request), base_url=public_base_url(request)
         )
 
 

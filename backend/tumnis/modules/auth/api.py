@@ -653,6 +653,7 @@ async def logout(s: AsyncSession, principal: Principal, *, now: datetime) -> Non
     """Revokes the calling session (`auth.logout`), in the caller's transaction."""
     user_id, session_id = _session_of(principal)
     await sessions.revoke(s, user_id, session_id, now)
+    live.revoke_live(s, "session", session_id, workspace_id=principal.workspace_id)
     await audit.record(
         s,
         "auth.logout",
@@ -688,6 +689,8 @@ async def revoke_other_sessions(s: AsyncSession, principal: Principal, *, now: d
     """Signs out every other device of the caller (R-21), `auth.sessions_revoked`."""
     user_id, session_id = _session_of(principal)
     revoked = await sessions.revoke_others(s, user_id, session_id, now)
+    for revoked_id in revoked:
+        live.revoke_live(s, "session", revoked_id, workspace_id=principal.workspace_id)
     await audit.record(
         s,
         "auth.sessions_revoked",
@@ -705,6 +708,7 @@ async def revoke_session(
     user_id, _ = _session_of(principal)
     if not await sessions.revoke(s, user_id, target, now):
         raise ProblemError(404, "not_found", "No such session")
+    live.revoke_live(s, "session", target, workspace_id=principal.workspace_id)
     await audit.record(
         s,
         "auth.sessions_revoked",
@@ -1235,6 +1239,7 @@ async def revoke_key(
             occurred_at=now,
         )
         await keys.invalidate(s, "tmn", old["prefix"], old["previous_prefix"])
+        live.revoke_live(s, "api_key", key_id, workspace_id=ctx.workspace_id)
         live.mark_changed(s, LIVE_ENTITY, key_id)
         return _key_out(row)
 
