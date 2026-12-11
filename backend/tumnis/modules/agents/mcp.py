@@ -37,12 +37,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 from sqlalchemy import Table, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tumnis.core import agent_surface as surface
 from tumnis.core import audit
 from tumnis.core.errors import ProblemError
 from tumnis.core.principal import Principal
-from tumnis.core.tenancy import WorkspaceContext, act_as, tenant_session
+from tumnis.core.tenancy import WorkspaceContext, act_as, session_for
 from tumnis.core.types import ActorRef
 from tumnis.modules.agents import api, delegation
 from tumnis.modules.agents.models import AgentProfile, RunRow
@@ -622,11 +623,13 @@ GET_WORKSPACE_DIGEST = surface.register_op(
 # --- Caller facts ----------------------------------------------------------------------------
 
 
-async def _profile_facts(principal: Principal) -> surface.CallerFacts | None:
+async def _profile_facts(
+    principal: Principal, *, session: AsyncSession | None = None
+) -> surface.CallerFacts | None:
     """The profile an API key is linked to (and whether it is the master's), or a task
     token's run's profile and taint; None for any other caller."""
     if principal.kind == "api_key" and principal.subject_id is not None:
-        async with tenant_session(principal.workspace_context()) as s:
+        async with session_for(principal.workspace_context(), session) as s:
             row = (
                 await s.execute(
                     select(_profiles.c.id, _profiles.c.role).where(
@@ -638,10 +641,10 @@ async def _profile_facts(principal: Principal) -> surface.CallerFacts | None:
         if row is None:
             return None
         return surface.CallerFacts(profile_id=row.id, is_master=row.role == "master")
-    run_id = await auth.task_token_run(principal)
+    run_id = await auth.task_token_run(principal, session=session)
     if run_id is None:
         return None
-    async with tenant_session(principal.workspace_context()) as s:
+    async with session_for(principal.workspace_context(), session) as s:
         run = (
             await s.execute(select(_runs.c.profile_id, _runs.c.tainted).where(_runs.c.id == run_id))
         ).first()

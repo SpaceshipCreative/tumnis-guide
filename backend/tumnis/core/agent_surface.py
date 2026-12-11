@@ -131,7 +131,7 @@ class Caller:
         return self.principal.subject_id
 
 
-FactsResolver = Callable[[Principal], Awaitable[CallerFacts | None]]
+FactsResolver = Callable[..., Awaitable[CallerFacts | None]]
 _facts: dict[str, FactsResolver] = {}
 
 
@@ -144,14 +144,30 @@ def unregister_caller_facts(name: str) -> None:
     _facts.pop(name, None)
 
 
-async def resolve_caller(principal: Principal) -> Caller:
-    """The caller for a principal: every registered resolver's facts, merged."""
+def _accepts_session(resolver: FactsResolver) -> bool:
+    try:
+        sig = inspect.signature(resolver)
+    except (TypeError, ValueError):
+        return False
+    return "session" in sig.parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
+async def resolve_caller(principal: Principal, *, session: AsyncSession | None = None) -> Caller:
+    """The caller for a principal: every registered resolver's facts, merged. When the
+    caller already holds a workspace `session` (REST twins), pass it through so resolvers
+    never open a nested `tenant_session` (#231)."""
     profile_id: UUID | None = None
     run_id: UUID | None = None
     is_master = run_tainted = False
     if not principal.anonymous:
         for resolver in list(_facts.values()):
-            found = await resolver(principal)
+            found = (
+                await resolver(principal, session=session)
+                if session is not None and _accepts_session(resolver)
+                else await resolver(principal)
+            )
             if found is None:
                 continue
             profile_id = profile_id or found.profile_id
@@ -510,7 +526,7 @@ async def rest_twin(
     clock: Clock = getattr(request.app.state, "clock", None) or SystemClock()
     return await invoke_rest(
         op,
-        await resolve_caller(principal_of(request)),
+        await resolve_caller(principal_of(request), session=session),
         raw,
         session=session,
         now=clock.now(),

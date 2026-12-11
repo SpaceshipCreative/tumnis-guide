@@ -17,7 +17,6 @@ from types import TracebackType
 from typing import Final, Self
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from tumnis.core import db
 from tumnis.modules.auth import rules
@@ -71,52 +70,52 @@ class Attempt:
         self.keys = keys if enabled else []
         self.now = now
         self.locked_now: list[Key] = []  # keys this failure locked
-        self._rows: dict[bytes, rules.Throttle] = {}
         self._outcome: tuple[str, tuple[Key, ...]] | None = None
-        self._session: AsyncSession | None = None
+        self._initial_rows: dict[bytes, rules.Throttle] = {}
 
     async def __aenter__(self) -> Self:
         if not self.keys:
             return self
-        session = db.app_sessionmaker()()
-        await session.begin()
-        self._session = session
-        try:
+        # Short transaction to check lockout state, released before Argon2id runs so
+        # password hashing never holds a DB connection or row lock (#231).
+        rows: dict[bytes, rules.Throttle] = {}
+        async with db.app_sessionmaker()() as session, session.begin():
             params = {"keys": [k.hash for k in self.keys], "now": self.now}
             for row in (await session.execute(_LOCK, params)).all():
-                self._rows[bytes(row.key_hash)] = rules.Throttle(
+                rows[bytes(row.key_hash)] = rules.Throttle(
                     row.failures, row.window_started_at, row.locked_until
                 )
-            waits = [
-                rules.lockout_state(
-                    state.failures,
-                    state.window_started_at,
-                    self.now,
-                    locked_until=state.locked_until,
-                    policy=k.policy,
-                ).retry_after_s
-                for k in self.keys
-                if (state := self._rows.get(k.hash)) is not None
-            ]
-        except BaseException:
-            await self._close(commit=False)
-            raise
+        waits = [
+            rules.lockout_state(
+                state.failures,
+                state.window_started_at,
+                self.now,
+                locked_until=state.locked_until,
+                policy=k.policy,
+            ).retry_after_s
+            for k in self.keys
+            if (state := rows.get(k.hash)) is not None
+        ]
         if any(waits):
-            await self._close(commit=True)
             raise LockedOut(max(waits))
+        self._initial_rows = rows
         return self
 
     def failed(self) -> None:
         self._outcome = ("failed", tuple(self.keys))
-        self.locked_now = []
-        for k in self.keys:
-            state = self._rows.get(k.hash)
-            before = state.failures if state else 0
-            window = state.window_started_at if state else None
-            after = rules.after_failure(before, window, self.now, policy=k.policy)
-            self._rows[k.hash] = after
-            if after.locked_until is not None:
-                self.locked_now.append(k)
+        # Compute provisional lockout immediately so callers inspecting `locked_now` inside
+        # the block see it; `__aexit__` reconciles authoritatively under the row lock.
+        self.locked_now = [
+            k
+            for k in self.keys
+            if rules.after_failure(
+                (state.failures if (state := self._initial_rows.get(k.hash)) else 0),
+                (state.window_started_at if state else None),
+                self.now,
+                policy=k.policy,
+            ).locked_until
+            is not None
+        ]
 
     def succeeded(self, *reset: Key) -> None:
         self._outcome = ("succeeded", reset)
@@ -127,39 +126,42 @@ class Attempt:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if exc is not None and self._outcome is None:
-            await self._close(commit=False)
+        if (exc is not None and self._outcome is None) or self._outcome is None or not self.keys:
             return
-        session = self._session
-        if session is None:  # no keys: lockouts off
+        kind, touched = self._outcome
+        if not touched:
             return
-        try:
-            if self._outcome is not None:
-                kind, touched = self._outcome
-                for k in touched:
-                    state = self._rows[k.hash] if kind == "failed" else None
-                    await session.execute(
-                        _PUT,
-                        {
-                            "key": k.hash,
-                            "failures": state.failures if state else 0,
-                            "window": state.window_started_at if state else self.now,
-                            "locked": state.locked_until if state else None,
-                        },
+        # Acquire row locks only for the fast atomic counter update after auth completes.
+        async with db.app_sessionmaker()() as session, session.begin():
+            params = {"keys": [k.hash for k in touched], "now": self.now}
+            current: dict[bytes, rules.Throttle] = {
+                bytes(row.key_hash): rules.Throttle(
+                    row.failures, row.window_started_at, row.locked_until
+                )
+                for row in (await session.execute(_LOCK, params)).all()
+            }
+            self.locked_now = []
+            for k in touched:
+                if kind == "failed":
+                    state = current.get(k.hash)
+                    before = state.failures if state else 0
+                    window = state.window_started_at if state else None
+                    after = rules.after_failure(before, window, self.now, policy=k.policy)
+                    if after.locked_until is not None:
+                        self.locked_now.append(k)
+                    failures, window_started, locked_until = (
+                        after.failures,
+                        after.window_started_at,
+                        after.locked_until,
                     )
-        except BaseException:
-            await self._close(commit=False)
-            raise
-        await self._close(commit=True)
-
-    async def _close(self, *, commit: bool) -> None:
-        session, self._session = self._session, None
-        if session is None:
-            return
-        try:
-            if commit:
-                await session.commit()
-            else:
-                await session.rollback()
-        finally:
-            await session.close()
+                else:
+                    failures, window_started, locked_until = 0, self.now, None
+                await session.execute(
+                    _PUT,
+                    {
+                        "key": k.hash,
+                        "failures": failures,
+                        "window": window_started,
+                        "locked": locked_until,
+                    },
+                )
