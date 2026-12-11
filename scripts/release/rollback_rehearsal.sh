@@ -296,6 +296,7 @@ compose down -v --remove-orphans >/dev/null 2>&1 || true
 log "1. deploy N"
 use "$N_IMAGE"
 compose up -d --wait --wait-timeout 180 postgres pgbouncer >&2
+compose run --rm --no-deps --pull never secrets >&2 || fail "secrets from N failed"
 migrate >&2
 compose run --rm --no-deps --pull never seed >&2 || fail "seed from N failed"
 roll

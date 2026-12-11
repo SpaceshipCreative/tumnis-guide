@@ -1637,7 +1637,9 @@ async def access_token(
             latest_exp = latest_tokens.get("expires_at")
             if (
                 latest_tokens.get("access_token")
-                and latest_tokens.get("refresh_token") != refresh_token
+                and not secrets.compare_digest(
+                    str(latest_tokens.get("refresh_token") or ""), refresh_token
+                )
                 and (
                     latest_exp is None or datetime.fromisoformat(latest_exp) - now > REFRESH_MARGIN
                 )

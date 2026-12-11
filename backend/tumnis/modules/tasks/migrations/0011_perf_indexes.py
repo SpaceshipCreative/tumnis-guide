@@ -35,4 +35,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for name, _ddl in reversed(_INDEXES):
-        op.execute(f"DROP INDEX {name}")
+        op.drop_index(name, table_name="tasks")
