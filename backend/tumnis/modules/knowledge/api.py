@@ -2194,8 +2194,8 @@ async def get_document_version(s: AsyncSession, version_id: UUID) -> DocumentVer
 
 class BackupSource(BaseModel):
     """One folder the nightly backup copies (REL-1): `source` is what `rclone copy` reads
-    (a server path, or `tumnis-<location id>:<bucket>/<prefix>/<folder>` for S3, a remote
-    the backup host configures), `dest` the project's own place under the backup remote."""
+    (a local path, or a path on the backup host's `tumnis-<location id>` remote for
+    S3 and SFTP), `dest` the project's own place under the backup remote."""
 
     project_id: UUID
     location_id: UUID
@@ -2233,6 +2233,9 @@ async def backup_sources(s: AsyncSession) -> list[BackupSource]:
             bucket, prefix = _s3_root(row.root)
             base = f"{bucket}/{prefix}" if prefix else bucket
             source = f"tumnis-{row.location_id}:{base}/{row.root_path}"
+        elif row.kind == "sftp":
+            # Preserve the leading slash only for an absolute root on the server.
+            source = f"tumnis-{row.location_id}:{row.root}/{row.root_path}"
         else:
             source = f"{row.root}/{row.root_path}"
         found.append(

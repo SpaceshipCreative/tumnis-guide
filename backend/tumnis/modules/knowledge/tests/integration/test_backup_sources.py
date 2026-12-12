@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from tests._pg import DbUrls
+    from tests._services import SftpEndpoint
     from tests.fixtures import WorkspaceHandle
     from tumnis.core.clock import FixedClock
 
@@ -87,3 +88,37 @@ async def test_manifest_includes_tumnis_made_and_opted_in_only(
             "existing",
         ),
     }
+
+
+@pytest.mark.req("REL-1", "FR-15.12")
+@pytest.mark.wp("P3-14")
+@pytest.mark.parametrize("absolute", [False, True])
+async def test_audit_02_sftp_backup_names_the_remote_and_preserves_the_root(
+    knowledge_ws: WorkspaceHandle, clock: FixedClock, sftp_server: SftpEndpoint, absolute: bool
+) -> None:
+    """T-P3-14-20
+    Both home-relative and absolute roots must stay on the configured SFTP server.
+    """
+    from tumnis.core.tenancy import tenant_session  # noqa: PLC0415
+    from tumnis.modules.knowledge import api as knowledge  # noqa: PLC0415
+    from tumnis.modules.knowledge.tests._sftp import make_root  # noqa: PLC0415
+    from tumnis.modules.knowledge.tests.integration._locations import (  # noqa: PLC0415
+        pinned_sftp_location,
+    )
+    from tumnis.modules.projects import api as projects  # noqa: PLC0415
+
+    root = await make_root(sftp_server)
+    if absolute:
+        root = "/" + root
+    location, _ = await pinned_sftp_location(knowledge_ws, sftp_server, default=True, root=root)
+    ctx = knowledge_ws.ctx
+    async with tenant_session(ctx) as s:
+        project = await projects.create_project(
+            s, ctx.actor, projects.ProjectCreate(name="Client notes"), now=clock.now()
+        )
+        folder = await knowledge.assign_project_folder(s, project.id)
+        [source] = await knowledge.backup_sources(s)
+
+    assert folder is not None
+    assert source.source == f"tumnis-{location.id}:{root}/{folder.root_path}"
+    assert source.dest == f"{knowledge_ws.id}/{project.id}"
