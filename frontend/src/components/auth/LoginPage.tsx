@@ -3,6 +3,7 @@
 import { useState, type SyntheticEvent } from "react";
 
 import { apiFetch, problemDetail } from "../../lib/fetch";
+import { AuthenticationCodeField } from "./AuthenticationCodeField";
 import { BUTTON, ERROR, FORM, INPUT, LABEL, PAGE, TITLE } from "./styles";
 
 type Step = { kind: "password" } | { kind: "code"; preauth: string };
@@ -40,7 +41,7 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
     setError(null);
     const response = await apiFetch("/v1/auth/totp", {
       method: "POST",
-      body: JSON.stringify({ preauth: step.preauth, code: code.trim() }),
+      body: JSON.stringify({ preauth: step.preauth, code }),
     });
     setBusy(false);
     if (!response.ok) {
@@ -95,20 +96,11 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
           className={FORM}
           onSubmit={(e) => void submitCode(e)}
         >
-          <label className={LABEL}>
-            Authentication code
-            <input
-              className={INPUT}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              required
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-              }}
-            />
-          </label>
+          <AuthenticationCodeField
+            code={code}
+            setCode={setCode}
+            setError={setError}
+          />
           <button type="submit" className={BUTTON} disabled={busy}>
             Verify
           </button>

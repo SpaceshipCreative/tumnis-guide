@@ -3,6 +3,7 @@
 import { useState, type SyntheticEvent } from "react";
 
 import { apiFetch, problemDetail } from "../../lib/fetch";
+import { AuthenticationCodeField } from "./AuthenticationCodeField";
 import { BUTTON, ERROR, FORM, INPUT, LABEL, PAGE, TITLE } from "./styles";
 
 interface Started {
@@ -49,7 +50,7 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
       method: "POST",
       body: JSON.stringify({
         setup_token: started.setup_token,
-        code: code.trim(),
+        code,
       }),
     });
     setBusy(false);
@@ -115,20 +116,11 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
           <p>
             Secret: <code>{secretOf(started.otpauth_uri)}</code>
           </p>
-          <label className={LABEL}>
-            Authentication code
-            <input
-              className={INPUT}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              required
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-              }}
-            />
-          </label>
+          <AuthenticationCodeField
+            code={code}
+            setCode={setCode}
+            setError={setError}
+          />
           <button type="submit" className={BUTTON} disabled={busy}>
             Verify
           </button>
