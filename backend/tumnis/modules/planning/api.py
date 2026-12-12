@@ -34,8 +34,8 @@ from tumnis.core.clock import local_to_utc
 from tumnis.core.errors import ProblemError
 from tumnis.core.outbox import emit
 from tumnis.core.settings_store import SettingSection, get_setting, register_section
-from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
-from tumnis.core.types import SYSTEM_ACTOR, Interval
+from tumnis.core.tenancy import WorkspaceContext, act_as, session_for, tenant_session
+from tumnis.core.types import SYSTEM_ACTOR, ActorRef, Interval
 from tumnis.core.versioning import NotFound, StaleVersion, Version
 from tumnis.modules.agents import api as agents
 from tumnis.modules.auth import api as auth
@@ -2172,26 +2172,45 @@ async def _start_or_refuse(  # one queued task in an open window
     now: datetime,
 ) -> Literal["started", "refused", "skipped"]:
     async with tenant_session(ctx) as s:
+        fresh = await tasks.lock_unattended_task(s, task.task_id)
+        if fresh is None:
+            return "skipped"
         release_at = await _release_at(s, bounds[1], tz)
-        refusal = await _refusal_now(s, task)
+        refusal = await _refusal_now(s, fresh)
         if refusal is not None:
-            await _refuse(s, task, refusal.value, REFUSAL_WORDS[refusal], bounds, release_at)
+            await _refuse(s, fresh, refusal.value, REFUSAL_WORDS[refusal], bounds, release_at)
             return "refused"
-        policy = await projects.get_policy(s, task.project_id)
+        policy = await projects.get_policy(s, fresh.project_id)
         if too_late_to_start(now, bounds[1], policy.max_run_minutes):
             return "skipped"  # stays queued for the next window
         try:
             async with s.begin_nested():
-                if not await tasks.consume_unattended(s, task.task_id):
+                if not await tasks.consume_unattended(s, fresh.task_id):
                     return "skipped"  # another tick took it
-                run_id = await agents.request_run(
-                    task.task_id, agents.RunKind.TASK, unattended=True, ctx=ctx, session=s, now=now
-                )
+                if fresh.queued_by and fresh.queued_by != SYSTEM_ACTOR:
+                    async with act_as(s, ActorRef(fresh.queued_by)) as run_ctx:
+                        run_id = await agents.request_run(
+                            fresh.task_id,
+                            agents.RunKind.TASK,
+                            unattended=True,
+                            ctx=run_ctx,
+                            session=s,
+                            now=now,
+                        )
+                else:
+                    run_id = await agents.request_run(
+                        fresh.task_id,
+                        agents.RunKind.TASK,
+                        unattended=True,
+                        ctx=ctx,
+                        session=s,
+                        now=now,
+                    )
                 await s.execute(
                     _UNATTENDED_RUNS.insert().values(
                         run_id=run_id,
-                        task_id=task.task_id,
-                        project_id=task.project_id,
+                        task_id=fresh.task_id,
+                        project_id=fresh.project_id,
                         window_start=bounds[0],
                         window_end=bounds[1],
                         release_at=release_at,
@@ -2199,7 +2218,7 @@ async def _start_or_refuse(  # one queued task in an open window
                 )
         except ProblemError as refused:  # the flag stays: the task is still queued
             words = _REQUEST_WORDS.get(refused.code, refused.code.replace("_", " ").capitalize())
-            await _refuse(s, task, refused.code, words, bounds, release_at)
+            await _refuse(s, fresh, refused.code, words, bounds, release_at)
             return "refused"
         return "started"
 

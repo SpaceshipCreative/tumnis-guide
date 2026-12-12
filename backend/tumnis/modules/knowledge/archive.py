@@ -18,10 +18,12 @@ alone (`sync._load`). Every step is idempotent: a replayed pack finds the pack w
 (it is written once), a replayed unpack finds the files back.
 """
 
+import contextlib
 import io
 import json
 import tarfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
@@ -40,6 +42,17 @@ from tumnis.modules.knowledge.storage import NotFound as FileMissing
 from tumnis.modules.projects import api as projects
 
 _log = structlog.get_logger(__name__)
+
+EmbedStarter = Callable[[UUID, UUID, UUID | None], Awaitable[None]]
+_embed_starter: EmbedStarter | None = None
+
+
+def register_embed_starter(starter: EmbedStarter | None) -> None:
+    """Register the DBOS enqueue hook (`knowledge.workflows.enqueue_document_embed`) used
+    to schedule durable, retriable embedding generation for restored documents (#226)."""
+    global _embed_starter  # noqa: PLW0603
+    _embed_starter = starter
+
 
 MODULE: Final = "knowledge"
 FOLDER_PACK: Final = "folder_pack"  # blob kind: where a folder's pack is and its manifest
@@ -127,22 +140,52 @@ def _unpack(packed: bytes) -> dict[str, bytes]:
     return out
 
 
+@dataclass(frozen=True)
+class _DeleteAfterCommit:
+    location_id: UUID
+    paths: tuple[str, ...]
+
+
+async def _delete_storage_paths(workspace_id: UUID, pending: list[_DeleteAfterCommit]) -> None:
+    """Delete storage objects only after the owning DB transaction has committed (#226)."""
+    if not pending:
+        return
+    async with tenant_session(_ctx(workspace_id)) as s:
+        for item in pending:
+            if not item.paths:
+                continue
+            async with api.open_backend(s, item.location_id, net=sync.net()) as backend:
+                for target in item.paths:
+                    with contextlib.suppress(FileMissing):
+                        await backend.delete(target)
+
+
 # --- archive ---------------------------------------------------------------------------------
 
 
 async def archive_folder(workspace_id: UUID, project_id: UUID) -> None:
+    pending_deletes: list[_DeleteAfterCommit] = []
     async with tenant_session(_ctx(workspace_id)) as s:
         folder = await _folder(s, project_id)
         if folder is None:
             return
-        if folder["mode"] == "tumnis_made" and await _pack_folder(s, folder, project_id):
-            return
-        await _archive_index(s, folder, project_id)
+        if folder["mode"] == "tumnis_made":
+            packed = await _pack_folder(s, folder, project_id)
+            if packed is not None:
+                if packed.paths:
+                    pending_deletes.append(packed)
+            else:
+                await _archive_index(s, folder, project_id)
+        else:
+            await _archive_index(s, folder, project_id)
+    await _delete_storage_paths(workspace_id, pending_deletes)
 
 
-async def _pack_folder(s: AsyncSession, folder: RowMapping, project_id: UUID) -> bool:
-    """Pack, verify, then delete the folder's files; False when the pack would be too big
-    (the caller archives the index instead)."""
+async def _pack_folder(
+    s: AsyncSession, folder: RowMapping, project_id: UUID
+) -> _DeleteAfterCommit | None:
+    """Pack and verify the folder's files, returning storage paths to delete after DB commit;
+    None when the pack would be too big (the caller archives the index instead)."""
     path = pack_path(folder["id"])
     root = folder["root_path"]
     async with api.open_backend(s, folder["location_id"], net=sync.net()) as backend:
@@ -150,11 +193,11 @@ async def _pack_folder(s: AsyncSession, folder: RowMapping, project_id: UUID) ->
         existing = await backend.stat(path)
         if existing is None:
             if not files:
-                return True  # an empty folder: nothing to keep
+                return _DeleteAfterCommit(folder["location_id"], ())  # empty: nothing to keep
             packed = _pack(files)
             if len(packed) > MAX_FILE_BYTES:
                 _log.warning("folder_pack_too_large", project_id=str(project_id))
-                return False
+                return None
             await backend.ensure_folder(ARCHIVES_DIR)
             await backend.write(path, _one(packed), None)
         kept = _unpack(await spool(backend.read(path)))
@@ -171,9 +214,9 @@ async def _pack_folder(s: AsyncSession, folder: RowMapping, project_id: UUID) ->
                 {"path": path, "root": root, "manifest": manifest.entries}, sort_keys=True
             ).encode(),
         )
-        for rel in sorted(files):
-            await backend.delete(f"{root}/{rel}")
-    return True
+    return _DeleteAfterCommit(
+        folder["location_id"], tuple(f"{root}/{rel}" for rel in sorted(files))
+    )
 
 
 async def _archive_index(s: AsyncSession, folder: RowMapping, project_id: UUID) -> None:
@@ -216,25 +259,64 @@ async def _archive_index(s: AsyncSession, folder: RowMapping, project_id: UUID) 
 # --- unarchive -------------------------------------------------------------------------------
 
 
+async def _enqueue_restored_embeddings(
+    workspace_id: UUID, restored_versions: list[tuple[UUID, UUID | None]]
+) -> None:
+    ctx = _ctx(workspace_id)
+    for doc_id, version_id in restored_versions:
+        try:
+            if _embed_starter is not None:
+                await _embed_starter(workspace_id, doc_id, version_id)
+            else:
+                await api.embed_document(ctx, doc_id, version_id)
+        except Exception:  # never skip remaining docs or pack cleanup on enqueue hiccup
+            _log.warning("unarchive_embed_failed", document_id=str(doc_id))
+
+
 async def unarchive_folder(workspace_id: UUID, project_id: UUID) -> None:
+    pending_deletes: list[_DeleteAfterCommit] = []
+    had_pack_blobs = False
+    restored_versions: list[tuple[UUID, UUID | None]] = []
+    seen_versions: set[tuple[UUID, UUID | None]] = set()
     async with tenant_session(_ctx(workspace_id)) as s:
         for _ref, raw in await blobs.blobs(
             s, module=MODULE, kind=FOLDER_PACK, project_id=project_id
         ):
-            await _unpack_folder(s, project_id, json.loads(raw))
-        await blobs.delete_blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
+            had_pack_blobs = True
+            to_delete = await _unpack_folder(s, project_id, json.loads(raw))
+            if to_delete is not None:
+                pending_deletes.append(to_delete)
         for kind, table in ((FOLDER_FILES, "folder_files"), (CHUNKS, "chunks")):
             for _ref, raw in await blobs.blobs(s, module=MODULE, kind=kind, project_id=project_id):
-                await blobs.restore_rows(s, table, blobs.decode_rows(raw))
+                rows = blobs.decode_rows(raw)
+                await blobs.restore_rows(s, table, rows)
+                if kind == CHUNKS:
+                    for row in rows:
+                        doc_id = UUID(str(row["document_id"]))
+                        vid_raw = row.get("document_version_id")
+                        vid = None if vid_raw is None else UUID(str(vid_raw))
+                        key = (doc_id, vid)
+                        if key not in seen_versions:
+                            seen_versions.add(key)
+                            restored_versions.append(key)
             await blobs.delete_blobs(s, module=MODULE, kind=kind, project_id=project_id)
+    if restored_versions:
+        await _enqueue_restored_embeddings(workspace_id, restored_versions)
+    await _delete_storage_paths(workspace_id, pending_deletes)
+    if had_pack_blobs:
+        async with tenant_session(_ctx(workspace_id)) as s:
+            await blobs.delete_blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
 
 
-async def _unpack_folder(s: AsyncSession, project_id: UUID, facts: dict[str, Any]) -> None:
+async def _unpack_folder(
+    s: AsyncSession, project_id: UUID, facts: dict[str, Any]
+) -> _DeleteAfterCommit | None:
     """Every packed file back where it was (a file already there with the same bytes is
-    left alone), the tree checked against the manifest, then the pack deleted."""
+    left alone), the tree checked against the manifest; returns the pack path to delete
+    after DB commit (#226)."""
     folder = await _folder(s, project_id)
     if folder is None:
-        return
+        return None
     root, path = facts["root"], facts["path"]
     want = blobs.Manifest.of(tuple(entry) for entry in facts["manifest"])
     async with api.open_backend(s, folder["location_id"], net=sync.net()) as backend:
@@ -255,14 +337,15 @@ async def _unpack_folder(s: AsyncSession, project_id: UUID, facts: dict[str, Any
         got = blobs.Manifest.of_files({rel: back[rel] for rel, _, _ in want.entries if rel in back})
         if got != want:
             raise PackMismatch(f"{root} does not match its manifest after the unpack")
-        await backend.delete(path)
+    return _DeleteAfterCommit(folder["location_id"], (path,))
 
 
 # --- purge -----------------------------------------------------------------------------------
 
 
 async def purge_archive(workspace_id: UUID, project_id: UUID) -> None:
-    """A purged project: its pack deleted from the location, and the knowledge blobs."""
+    """A purged project: its pack deleted from the location (idempotently), then the
+    knowledge blobs so a transient storage error rolls back and retries cleanly."""
     async with tenant_session(_ctx(workspace_id)) as s:
         packs = await blobs.blobs(s, module=MODULE, kind=FOLDER_PACK, project_id=project_id)
         folder = (
@@ -273,7 +356,8 @@ async def purge_archive(workspace_id: UUID, project_id: UUID) -> None:
         if packs and folder is not None:
             async with api.open_backend(s, folder.location_id, net=sync.net()) as backend:
                 for _ref, raw in packs:
-                    await backend.delete(json.loads(raw)["path"])
+                    with contextlib.suppress(FileMissing):
+                        await backend.delete(json.loads(raw)["path"])
         await blobs.delete_blobs(s, module=MODULE, project_id=project_id)
 
 

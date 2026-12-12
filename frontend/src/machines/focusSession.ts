@@ -74,7 +74,10 @@ export const focusSession = setup({
       event.type === "FOCUS_EVENT" && event.kind === "not_started",
     isCheckInOrSwitched: ({ event }) =>
       event.type === "FOCUS_EVENT" &&
-      (event.kind === "check_in_due" || event.kind === "switched"),
+      (event.kind === "check_in_due" ||
+        event.kind === "switched" ||
+        event.kind === "block_end" ||
+        event.kind === "day_end"),
     isGuardrail: ({ context }) => context.guardrail === true,
   },
   actions: {

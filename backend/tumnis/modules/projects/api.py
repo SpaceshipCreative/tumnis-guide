@@ -996,6 +996,32 @@ async def move_archive_state(
     return True
 
 
+async def abort_archive(s: AsyncSession, project_id: UUID) -> bool:
+    """Revert a project stuck in `archiving` back to live (clearing `archived_at` and
+    dropping its `project_archives` row) when the profile archive failed before any data
+    was moved out (#227). No-op when the project was purged or already moved on."""
+    try:
+        await _row(s, project_id, lock=True)
+    except NotFound:
+        return False
+    removed = await s.scalar(
+        delete(_archives)
+        .where(
+            _archives.c.project_id == project_id,
+            _archives.c.deleted_at.is_(None),
+            _archives.c.state == "archiving",
+        )
+        .returning(_archives.c.id)
+    )
+    if removed is None:
+        return False
+    await s.execute(
+        update(_projects).where(_projects.c.id == project_id, _live()).values(archived_at=None)
+    )
+    mark_changed(s, LIVE_ENTITY, project_id)
+    return True
+
+
 async def purge_project(
     s: AsyncSession,
     project_id: UUID,

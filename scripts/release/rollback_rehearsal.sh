@@ -133,6 +133,91 @@ revisions() {
     "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version"
 }
 
+# Mint a throwaway API key (plus session cookie for session-only POST /v1/projects) by
+# signing in as the seeded test user whenever TUMNIS_KEY was not provided (#230).
+mint_rehearsal_key() {
+  if [ -n "${TUMNIS_KEY:-}" ]; then
+    return
+  fi
+  if ! curl -fsS "$BASE/v1/openapi.json" | grep -q '"/v1/tasks"'; then
+    return
+  fi
+  local creds
+  creds="$(BASE="$BASE" SEED_FILE="$REPO/backend/fixtures/seed/workspace.yaml" python3 - <<'PY'
+import base64, hashlib, hmac, json, os, re, struct, time, urllib.request, uuid
+
+base = os.environ["BASE"]
+text = open(os.environ["SEED_FILE"], encoding="utf-8").read()
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:
+    yaml = None
+if yaml is not None:
+    doc = yaml.safe_load(text) or {}
+    users = doc.get("users") or []
+    if not users:
+        raise SystemExit("seed file contains no users")
+    user = users[0]
+    email, password, secret = str(user["email"]), str(user["password"]), str(user["totp_secret"])
+else:
+    users_block = text.split("\nusers:", 1)[-1]
+    first_user = users_block.split("\n  -", 2)[1] if "\n  -" in users_block else users_block
+    email = re.search(r"email:\s*([^\s,}]+)", first_user).group(1)
+    password = re.search(r'password:\s*"?([^"\s,}]+)"?', first_user).group(1)
+    secret = re.search(r"totp_secret:\s*([A-Z2-7]+)", first_user).group(1)
+
+def totp(b32: str) -> str:
+    pad = "=" * ((8 - len(b32) % 8) % 8)
+    key = base64.b32decode(b32.upper() + pad)
+    msg = struct.pack(">Q", int(time.time()) // 30)
+    h = hmac.new(key, msg, hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    code = (struct.unpack(">I", h[o : o + 4])[0] & 0x7FFFFFFF) % 1_000_000
+    return f"{code:06d}"
+
+def req(method: str, path: str, body=None, cookies=None, extra_headers=None):
+    headers = {"Content-Type": "application/json"}
+    if cookies:
+        headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    if extra_headers:
+        headers.update(extra_headers)
+    r = urllib.request.Request(
+        base + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
+    )
+    with urllib.request.urlopen(r, timeout=15) as resp:
+        set_cookies = {}
+        for hdr in resp.headers.get_all("Set-Cookie") or []:
+            pair = hdr.split(";", 1)[0]
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                set_cookies[k.strip()] = v.strip()
+        return json.load(resp), set_cookies
+
+login, _ = req("POST", "/v1/auth/login", {"email": email, "password": password})
+_, cookies = req("POST", "/v1/auth/totp", {"preauth": login["preauth"], "code": totp(secret)})
+session = cookies.get("__Host-tumnis_session", "")
+csrf = cookies.get("__Host-tumnis_csrf", "")
+if not session or not csrf:
+    raise SystemExit("sign-in did not set session/csrf cookies")
+created, _ = req(
+    "POST",
+    "/v1/keys",
+    {"name": "rollback-rehearsal", "scopes": ["tasks:read", "tasks:write"]},
+    cookies={"__Host-tumnis_session": session, "__Host-tumnis_csrf": csrf},
+    extra_headers={"X-CSRF-Token": csrf, "Idempotency-Key": str(uuid.uuid4())},
+)
+print(json.dumps({"key": created["key"], "session": session, "csrf": csrf}))
+PY
+  )" || fail "could not mint throwaway TUMNIS_KEY for data_smoke"
+  TUMNIS_KEY="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["key"])' "$creds")"
+  TUMNIS_SESSION_COOKIE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["session"])' "$creds")"
+  TUMNIS_CSRF_TOKEN="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["csrf"])' "$creds")"
+  export TUMNIS_KEY TUMNIS_SESSION_COOKIE TUMNIS_CSRF_TOKEN
+}
+
 # The data smoke (plan: create a project and a task, move it, list), once the projects and
 # tasks routes exist (P0-17, P0-18). $1 = step label, $2 = a title the list must show.
 data_smoke() {
@@ -143,28 +228,46 @@ data_smoke() {
     return
   fi
   if [ -z "${TUMNIS_KEY:-}" ]; then
-    log "::warning::$label: TUMNIS_KEY unset; data smoke skipped"
-    echo ""
-    return
+    mint_rehearsal_key
+  fi
+  if [ -z "${TUMNIS_KEY:-}" ]; then
+    fail "$label: TUMNIS_KEY unset; refusing to skip data smoke"
   fi
   BASE="$BASE" LABEL="$label" EXPECT="$expect" python3 - <<'PY'
 import json, os, sys, urllib.request, uuid
 
 base, label, expect = os.environ["BASE"], os.environ["LABEL"], os.environ["EXPECT"]
-headers = {"Authorization": f"Bearer {os.environ['TUMNIS_KEY']}", "Content-Type": "application/json"}
+key_headers = {"Authorization": f"Bearer {os.environ['TUMNIS_KEY']}", "Content-Type": "application/json"}
+session_cookie = os.environ.get("TUMNIS_SESSION_COOKIE", "")
+csrf_token = os.environ.get("TUMNIS_CSRF_TOKEN", "")
 
 
-def call(method, path, body=None):
+def call(method, path, body=None, *, use_session=False):
+    if use_session and session_cookie and csrf_token:
+        hdrs = {
+            "Content-Type": "application/json",
+            "Cookie": f"__Host-tumnis_session={session_cookie}; __Host-tumnis_csrf={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+            "Idempotency-Key": str(uuid.uuid4()),
+        }
+    else:
+        hdrs = {**key_headers, "Idempotency-Key": str(uuid.uuid4())}
     request = urllib.request.Request(
         base + path, method=method, data=None if body is None else json.dumps(body).encode(),
-        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        headers=hdrs,
     )
     with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
         return json.load(response)
 
 
 title = f"skew {label} {uuid.uuid4().hex[:8]}"
-project = call("POST", "/v1/projects", {"name": f"skew {label}"})
+if session_cookie and csrf_token:
+    project = call("POST", "/v1/projects", {"name": f"skew {label}"}, use_session=True)
+else:
+    projects = call("GET", "/v1/projects?limit=1")["items"]
+    if not projects:
+        sys.exit(f"{label}: no seeded project available for API-key data smoke")
+    project = projects[0]
 task = call("POST", "/v1/tasks", {"project_id": project["id"], "title": title})
 call("POST", f"/v1/tasks/{task['id']}/status", {"to": "today", "version": task["version"]})
 listed = json.dumps(call("GET", "/v1/tasks?limit=200"))
@@ -193,9 +296,11 @@ compose down -v --remove-orphans >/dev/null 2>&1 || true
 log "1. deploy N"
 use "$N_IMAGE"
 compose up -d --wait --wait-timeout 180 postgres pgbouncer >&2
+compose run --rm --no-deps --pull never secrets >&2 || fail "secrets from N failed"
 migrate >&2
 compose run --rm --no-deps --pull never seed >&2 || fail "seed from N failed"
 roll
+mint_rehearsal_key
 smoke "N" >/dev/null
 before="$(revisions)" || fail "cannot read alembic_version"
 

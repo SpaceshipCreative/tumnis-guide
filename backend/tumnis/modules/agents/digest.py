@@ -262,7 +262,14 @@ def _nonce() -> str:
     return f"u-{secrets.token_hex(8)}"
 
 
-async def _entry_out(ctx: WorkspaceContext, s: AsyncSession, row: RowMapping) -> DigestEntryOut:
+async def _entry_out(
+    ctx: WorkspaceContext,
+    s: AsyncSession,
+    row: RowMapping,
+    *,
+    project_ids: frozenset[UUID] | None = None,
+    context_texts: Mapping[UUID, integrations.ContextItemText] | None = None,
+) -> DigestEntryOut:
     data: dict[str, Any] = dict(row["data"])
     body: str | None = None
     if row["kind"] == "task_commented":
@@ -275,8 +282,12 @@ async def _entry_out(ctx: WorkspaceContext, s: AsyncSession, row: RowMapping) ->
                 said, nonce=_nonce(), source="comment", item=None, attrs=attrs, trusted=False
             )
     elif row["kind"] == "context_linked" and data.get("context_item_id"):
-        found = await integrations.context_item_texts(s, [UUID(str(data["context_item_id"]))])
-        for linked in found:  # none when the item is gone
+        cid = UUID(str(data["context_item_id"]))
+        if context_texts is not None:
+            linked_items = [context_texts[cid]] if cid in context_texts else []
+        else:
+            linked_items = await integrations.context_item_texts(s, [cid], project_ids=project_ids)
+        for linked in linked_items:  # none when the item is gone
             attrs = {k: v for k, v in linked.attrs.items() if v}
             body = rules.render_block(
                 linked.text,
@@ -360,9 +371,29 @@ async def read_digest(
             "issued_seq": issued.seq,
         },
     )
+    context_ids = list(
+        dict.fromkeys(
+            UUID(str(row["data"]["context_item_id"]))
+            for row in page
+            if row["kind"] == "context_linked" and row["data"].get("context_item_id")
+        )
+    )
+    context_texts = (
+        {
+            item.id: item
+            for item in await integrations.context_item_texts(
+                s, context_ids, project_ids=project_ids
+            )
+        }
+        if context_ids
+        else {}
+    )
     return DigestOut(
         scope=scope,
-        entries=[await _entry_out(ctx, s, row) for row in page],
+        entries=[
+            await _entry_out(ctx, s, row, project_ids=project_ids, context_texts=context_texts)
+            for row in page
+        ],
         next_cursor=encode_cursor(key, last, consumer_id, key_name),
         has_more=has_more,
     )

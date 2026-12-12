@@ -61,9 +61,17 @@ const BASE_DELAY_MS = 500;
  * messages that follow within this long are read together when it ends. */
 const LIVE_WINDOW_MS = 200;
 
+const POLICY_VIOLATION_CODE = 1008;
+
+export interface ConnectLiveOptions {
+  /** Called when the server closes `/ws` with 1008 POLICY_VIOLATION (session invalid). */
+  onAuthLost?: () => void;
+}
+
 export function connectLive(
   qc: QueryClient,
   url: string = liveUrl(),
+  opts?: ConnectLiveOptions,
 ): () => void {
   let ws: WebSocket | undefined;
   let attempt = 0;
@@ -126,8 +134,13 @@ export function connectLive(
         read(msg);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (event: CloseEvent) => {
       if (stopped) return;
+      if (event.code === POLICY_VIOLATION_CODE) {
+        stopped = true;
+        opts?.onAuthLost?.();
+        return;
+      }
       const delay =
         Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attempt) *
         (0.5 + Math.random() / 2);

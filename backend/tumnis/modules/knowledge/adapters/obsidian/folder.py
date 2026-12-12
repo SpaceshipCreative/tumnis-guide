@@ -17,6 +17,8 @@ import hashlib
 import os
 import posixpath
 import stat
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,13 +41,34 @@ _DIR_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 ALWAYS_PRUNED: Final = frozenset({".git"})
 
 
+_HASH_CACHE_MAX: Final = 100_000
+_HASH_CACHE_LOCK = threading.Lock()
+# Shared across VaultFiles instances so periodic syncs never re-hash unchanged files (#232).
+_SHARED_HASHES: OrderedDict[tuple[str, int, int, int, int], str] = OrderedDict()
+
+
+def _cache_get(key: tuple[str, int, int, int, int]) -> str | None:
+    with _HASH_CACHE_LOCK:
+        digest = _SHARED_HASHES.get(key)
+        if digest is not None:
+            _SHARED_HASHES.move_to_end(key)
+        return digest
+
+
+def _cache_put(key: tuple[str, int, int, int, int], digest: str) -> None:
+    with _HASH_CACHE_LOCK:
+        _SHARED_HASHES[key] = digest
+        _SHARED_HASHES.move_to_end(key)
+        while len(_SHARED_HASHES) > _HASH_CACHE_MAX:
+            _SHARED_HASHES.popitem(last=False)
+
+
 class VaultFiles:
     """Read-only access to the files under `root`, by fd."""
 
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
-        # (dev, inode, size, mtime_ns) -> sha256 hex
-        self._hashes: dict[tuple[int, int, int, int], str] = {}
+        self._root_key = str(self.root.resolve())
 
     def list_files(self, skip: Skip = never_skip) -> list[FileStat]:
         root_fd = os.open(self.root, _DIR_FLAGS)
@@ -79,14 +102,14 @@ class VaultFiles:
             before = os.fstat(fd)
             if not stat.S_ISREG(before.st_mode):
                 return None
-            key = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-            digest = self._hashes.get(key)
+            key = (self._root_key, before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+            digest = _cache_get(key)
             if digest is None:
                 digest = _hash(fd)
                 after = os.fstat(fd)
                 if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
                     return None  # still being written
-                self._hashes[key] = digest
+                _cache_put(key, digest)
         finally:
             os.close(fd)
         mtime = datetime.fromtimestamp(before.st_mtime, UTC)

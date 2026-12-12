@@ -374,6 +374,8 @@ class ProjectInput(BaseModel):
     client: str | None = None
     domains: list[str] = []
     brief_md: str = ""
+    brief_trusted: bool = True
+    brief_tainted: bool = False
     folder: str | None = None
     code_location: Annotated[CodeLocation, Field(discriminator="kind")] | None = None
 
@@ -550,7 +552,13 @@ def assemble(
         if stuck
         else inputs.policy
     )
-    brief = _block(project_in.brief_md, nonce=nonce, source="brief", trusted=True, tainted=False)
+    brief = _block(
+        project_in.brief_md,
+        nonce=nonce,
+        source="brief",
+        trusted=project_in.brief_trusted and not project_in.brief_tainted,
+        tainted=project_in.brief_tainted,
+    )
     passages = [_passage(p, nonce) for p in inputs.passages]
     context = _context_items(inputs.context_items, nonce)
     body = TaskRunRequest(
@@ -682,7 +690,11 @@ async def _tainted_token_authors(s: AsyncSession, authors: set[str]) -> set[str]
 
 
 async def gather_inputs(
-    s: AsyncSession, task_id: UUID, *, profile_id: UUID | None = None
+    s: AsyncSession,
+    task_id: UUID,
+    *,
+    profile_id: UUID | None = None,
+    project_ids: frozenset[UUID] | None = None,
 ) -> PacketInputs:
     """A task's packet inputs, read through the owning modules' apis in the caller's
     transaction (404 for a task the caller cannot see). The passages are the ones
@@ -696,9 +708,16 @@ async def gather_inputs(
         folder: str | None = (await knowledge.get_project_folder(s, task.project_id)).root_path
     except NotFound:
         folder = None
+    brief_trusted, brief_tainted = True, False
+    try:
+        brief_doc = await knowledge.get_brief(task.project_id, session=s)
+        brief_trusted = brief_doc.trust == "trusted" and not brief_doc.tainted
+        brief_tainted = brief_doc.tainted
+    except NotFound:
+        pass
     linked = await tasks.context_item_ids(s, task_id)
     owned = await integrations.owned_context_item_ids(s, "task", task_id)
-    items = await integrations.context_item_texts(s, [*linked, *owned])
+    items = await integrations.context_item_texts(s, [*linked, *owned], project_ids=project_ids)
     history = await tasks.estimate_history(s, task.project_id)
     chosen = await knowledge.passages_for(s, task_id)
     hints: list[str] = []
@@ -737,6 +756,8 @@ async def gather_inputs(
             client=context.client,
             domains=context.domains,
             brief_md=context.brief_md,
+            brief_trusted=brief_trusted,
+            brief_tainted=brief_tainted,
             folder=folder,
             code_location=code_location(context.code_path, context.repo_url),
         ),
@@ -1021,6 +1042,7 @@ async def packet_for_caller(
     run_id: UUID | None = None,
     profile_id: UUID | None = None,
     with_context: bool = True,
+    project_ids: frozenset[UUID] | None = None,
 ) -> TaskPacket:
     """`get_task_packet`: the task's packet as the caller would get it for a run, with no
     token (`callback.task_token: null`). The run is the caller's (a task token's) or a
@@ -1031,7 +1053,7 @@ async def packet_for_caller(
         return await enrich_packet(s, task_id, run_id=run_id, profile_id=profile_id)
     project = (await tasks.get_task(s, task_id)).project_id
     profile_id = profile_id or await _first_profile(s, project)
-    inputs = await gather_inputs(s, task_id, profile_id=profile_id)
+    inputs = await gather_inputs(s, task_id, profile_id=profile_id, project_ids=project_ids)
     if not with_context:
         inputs = inputs.model_copy(update={"context_items": []})
     return assemble(

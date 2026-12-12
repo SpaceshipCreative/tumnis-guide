@@ -8,8 +8,8 @@ import sqlalchemy as sa
 
 from tumnis.core.migration_helpers import create_tenant_table, drop_tenant_table
 
-revision = "tasks_0011"
-down_revision = "tasks_0010"
+revision = "tasks_0012"
+down_revision = "tasks_0011"
 branch_labels = None
 depends_on = None
 phase = "expand"

@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from tumnis_daemon import container as container_mod
 from tumnis_daemon import health
 from tumnis_daemon import worktree as worktree_mod
 from tumnis_daemon.config import DaemonConfig
@@ -27,6 +28,7 @@ from tumnis_daemon.protocol import (
     TEXT_MAX,
     HealthCheck,
     HealthReport,
+    RepoLocation,
     Result,
     ResultV2,
     Run,
@@ -268,9 +270,35 @@ async def execute(
     the result is `cancelled`."""
     if workdir is not None:
         query = write_query_file(workdir / ".tumnis", str(msg.packet["prompt_text"]))
+        workspace_dir = workdir
+        query_relpath = ".tumnis/query.txt"
     else:
-        query = write_query_file(run_dir_for(cfg, msg), str(msg.packet["prompt_text"]))
-    argv = hermes_argv(cfg, msg, query)
+        workspace_dir = run_dir_for(cfg, msg)
+        query = write_query_file(workspace_dir, str(msg.packet["prompt_text"]))
+        query_relpath = "query.txt"
+    env = run_env(cfg, msg)
+    container_name: str | None = None
+    if cfg.container.enabled:
+        expected_git_common: Path | None = None
+        if workdir is not None:
+            loc = code_location_of(msg.packet)
+            if isinstance(loc, RepoLocation):
+                expected_git_common = worktree_mod.mirror_path(cfg, loc.clone_url)
+        argv, container_name = container_mod.build_run_argv(
+            cfg.container,
+            msg,
+            profile_dir=cfg.hermes_profiles_dir / msg.profile,
+            workspace_dir=workspace_dir,
+            query_relpath=query_relpath,
+            env=env,
+            state_dir=cfg.state_dir,
+            hermes_profiles_dir=cfg.hermes_profiles_dir,
+            token_file=cfg.token_file,
+            hermes_bin=cfg.hermes_bin,
+            expected_git_common=expected_git_common,
+        )
+    else:
+        argv = hermes_argv(cfg, msg, query)
     loop = asyncio.get_running_loop()
     started = loop.time()
     proc = await asyncio.create_subprocess_exec(
@@ -279,30 +307,38 @@ async def execute(
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,  # never read: a pipe would only fill memory
-        env=run_env(cfg, msg),
+        env=env,
         start_new_session=True,
         limit=LINE_LIMIT,
     )
     stdout = proc.stdout
     assert stdout is not None  # noqa: S101  # PIPE above
-    events: list[dict[str, Any]] = []
+    # Keep only the latest terminal `result` record in RAM rather than buffering every
+    # stream-json event for up to 24 h (#233).
+    final: dict[str, Any] | None = None
 
     async def pump() -> None:
+        nonlocal final
         async for line in stdout:
             if (record := _parse_line(line)) is not None:
-                events.append(record)
+                if record.get("type") == "result":
+                    final = record
                 if on_record is not None:
                     await on_record(record)
         await proc.wait()
 
     limit = timeout_s if timeout_s is not None else msg.timeout_s
     grace = kill_grace_s if kill_grace_s is not None else cfg.kill_grace_s
-    outcome = await _supervise(proc, asyncio.create_task(pump()), cancel, limit, grace)
+    try:
+        outcome = await _supervise(proc, asyncio.create_task(pump()), cancel, limit, grace)
+    finally:
+        if container_name is not None:
+            await container_mod.force_remove_container(cfg.container.runtime, container_name)
     duration_ms = int((loop.time() - started) * 1000)
     result = build_result(
         msg,
-        events,
-        _final(events),
+        [],
+        final,
         exit_code=proc.returncode if outcome == "done" else None,
         timed_out=outcome == "timed_out",
         duration_ms=duration_ms,
@@ -405,17 +441,29 @@ def clean_env_git() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in ENV_KEEP}
 
 
+TOUCHED_FILES_DEBOUNCE_S: Final = 2.0
+
+
 class _RunStream:
     """Turns a run's stream-json records into `stream` messages: assistant text is `log`,
     a tool call is `tool_call`, then each newly touched file in the worktree is
     `file_touched`; `seq` counts from 1 per run."""
 
-    def __init__(self, msg: Run, state: "StateStore", worktree: Path | None) -> None:
+    def __init__(
+        self,
+        msg: Run,
+        state: "StateStore",
+        worktree: Path | None,
+        *,
+        debounce_s: float = TOUCHED_FILES_DEBOUNCE_S,
+    ) -> None:
         self.msg = msg
         self.state = state
         self.worktree = worktree
         self.seq = 0
         self.touched: set[str] = set()
+        self.debounce_s = debounce_s
+        self._last_files_at: float | None = None
 
     async def line(self, kind: StreamKind, text: str) -> None:
         self.seq += 1
@@ -436,9 +484,17 @@ class _RunStream:
             await self.line("tool_call", json.dumps(call, ensure_ascii=False))
             await self.files()
 
-    async def files(self) -> None:
+    async def files(self, *, force: bool = False) -> None:
         if self.worktree is None:
             return
+        now = asyncio.get_running_loop().time()
+        if (
+            not force
+            and self._last_files_at is not None
+            and (now - self._last_files_at) < self.debounce_s
+        ):
+            return
+        self._last_files_at = now
         for path in await touched_files(self.worktree):
             if path not in self.touched:
                 self.touched.add(path)
@@ -480,17 +536,20 @@ async def run_skill(msg: Run, state: "StateStore", cfg: DaemonConfig) -> None:
                     profile_version=profile_version(cfg, msg.profile),
                 )
             )
-            if msg.workdir_policy == "worktree":
+            if not cancel.is_set() and msg.workdir_policy == "worktree":
                 location = code_location_of(msg.packet)
                 if location is not None:
                     worktree = await asyncio.to_thread(
                         worktree_mod.prepare, cfg, str(msg.run_id), location
                     )
-            stream = _RunStream(msg, state, worktree)
-            result = await execute(
-                msg, cfg, cancel=cancel, workdir=worktree, on_record=stream.record
-            )
-            await stream.files()
+            if cancel.is_set():
+                result = _cancelled_result(msg)
+            else:
+                stream = _RunStream(msg, state, worktree)
+                result = await execute(
+                    msg, cfg, cancel=cancel, workdir=worktree, on_record=stream.record
+                )
+                await stream.files(force=True)
         except InvalidProfile as exc:
             result = _failed(msg, str(exc))
         except worktree_mod.WorktreeRefused as exc:
@@ -520,6 +579,11 @@ async def run_skill(msg: Run, state: "StateStore", cfg: DaemonConfig) -> None:
 def _failed(msg: Run, error: str) -> ResultV2:
     result = build_result(msg, [], None, exit_code=None, timed_out=False, duration_ms=0)
     return as_v2(result, error=error[:ERROR_MAX])
+
+
+def _cancelled_result(msg: Run) -> ResultV2:
+    result = build_result(msg, [], None, exit_code=None, timed_out=False, duration_ms=0)
+    return as_v2(result, status="cancelled", output_json=None, error="cancelled")
 
 
 # --- health check ------------------------------------------------------------------------

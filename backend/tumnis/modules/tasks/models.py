@@ -1,4 +1,4 @@
-"""Tasks SQLAlchemy tables owned by this module, through revision tasks_0011.
+"""Tasks SQLAlchemy tables owned by this module, through revision tasks_0012.
 
 `board_rank` and `sort_key` compare bytewise (`COLLATE "C"`), so Postgres orders the
 fractional keys as Python and TypeScript do (core/rank.py)."""

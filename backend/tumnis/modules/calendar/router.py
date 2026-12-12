@@ -25,7 +25,7 @@ from tumnis.core.audit_router import require_session
 from tumnis.core.clock import Clock
 from tumnis.core.errors import ProblemError
 from tumnis.core.idempotency import SessionDep
-from tumnis.core.routing import RoutePolicy, route_policy, v1_router
+from tumnis.core.routing import RoutePolicy, public_base_url, route_policy, v1_router
 from tumnis.core.tenancy import WorkspaceContext
 from tumnis.core.versioning import NotFound, Version
 from tumnis.modules.calendar import api
@@ -54,8 +54,7 @@ def _clock(request: Request) -> Clock:
 
 
 def _base_url(request: Request) -> str:
-    configured: str | None = request.app.state.settings.public_base_url
-    return configured or str(request.base_url)
+    return public_base_url(request)
 
 
 @router.get("/oauth/start")

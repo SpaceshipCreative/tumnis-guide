@@ -24,6 +24,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Final
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import Depends, Request
 from sqlalchemy import (
@@ -140,6 +141,16 @@ def replay(row: Mapping[Any, Any]) -> Response:
     )
 
 
+def _request_target(request: Request) -> str:
+    """Concrete path plus canonicalized query string so reusing an Idempotency-Key across
+    different resource IDs or query parameters raises 422 `idempotency_mismatch` (#224)."""
+    path = request.url.path
+    if not request.url.query:
+        return path
+    pairs = sorted(parse_qsl(request.url.query, keep_blank_values=True))
+    return f"{path}?{urlencode(pairs)}"
+
+
 async def run(request: Request, call_next: Handler) -> Response:
     """Run `call_next` once per (workspace, principal, key); replay otherwise."""
     principal = principal_of(request)
@@ -153,8 +164,9 @@ async def run(request: Request, call_next: Handler) -> Response:
             "Send an Idempotency-Key header (8 to 255 of A-Z a-z 0-9 _ - : .) on every write",
         )
     route = str(getattr(request.state, "route_template", request.url.path))
+    target = _request_target(request)
     body = await request.body()
-    digest = request_hash(request.method, route, body)
+    digest = request_hash(request.method, target, body)
     now = clock_of(request).now()
     fields = {
         "principal": principal.key,

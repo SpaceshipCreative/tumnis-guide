@@ -22,6 +22,7 @@ row after the commit (`long_poll_decision`).
 """
 
 import asyncio
+import logging
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -32,7 +33,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Table, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tumnis.core import audit
+from tumnis.core import audit, deadletter
 from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
 from tumnis.core.limits import WAIT_SLICE_S
@@ -456,32 +457,64 @@ async def check_action(
 # --- The long poll ---------------------------------------------------------------------------
 
 
-async def _read(ctx: WorkspaceContext, kind: WaitKind, out: HumanWaitOut) -> HumanWaitOut:
+_log = logging.getLogger(__name__)
+
+
+async def _read_with_workflow(
+    ctx: WorkspaceContext, kind: WaitKind, out: HumanWaitOut
+) -> tuple[HumanWaitOut, str | None]:
     table = _questions if kind == QUESTION else _approvals
     async with tenant_session(ctx) as s:
         row = (await s.execute(select(table).where(table.c.id == out.id))).first()
     if row is None:  # `read` approved with no row, or a keyless answer
-        return out
+        return out, None
+    workflow_id: str | None = getattr(row, "workflow_id", None)
     if kind == QUESTION:
-        return _question_out(row).model_copy(update={"tainted": out.tainted})
-    return _approval_out(row, out.tainted)
+        return _question_out(row).model_copy(update={"tainted": out.tainted}), workflow_id
+    return _approval_out(row, out.tainted), workflow_id
+
+
+async def _read(ctx: WorkspaceContext, kind: WaitKind, out: HumanWaitOut) -> HumanWaitOut:
+    fresh, _ = await _read_with_workflow(ctx, kind, out)
+    return fresh
+
+
+async def _await_decision(workflow_id: str | None, slice_s: float, events: bool) -> bool:
+    """Wait on the human workflow's `decision` DBOS event instead of polling Postgres
+    every 0.5 s (#232); falls back cleanly to a short sleep while `workflow_id` is not yet
+    stamped or when the DBOS client is unavailable."""
+    if events and workflow_id:
+        try:
+            await deadletter.dbos_client().get_event_async(
+                workflow_id,
+                "decision",
+                timeout_seconds=slice_s,
+            )
+            return True
+        except Exception:  # any client failure falls back to the row poll
+            _log.warning("long_poll_decision: the DBOS client failed; polling the wait row")
+            events = False
+    await asyncio.sleep(min(POLL_STEP_S, slice_s))
+    return events
 
 
 async def long_poll_decision(
     ctx: WorkspaceContext, kind: WaitKind, out: HumanWaitOut
 ) -> HumanWaitOut:
-    """After the commit: re-reads the wait's row (the truth) every half second for up to
-    the long poll (`configure_human_waits`, 10 minutes by default), answering as soon as
-    it is decided, else the row as it stands (`pending`, and its id for the re-send)."""
+    """After the commit: waits on the human flow's DBOS `decision` event (falling back to
+    a short row poll only before `workflow_id` is stamped or when DBOS is absent) for up
+    to the long poll (`configure_human_waits`, 10 minutes by default), answering as soon
+    as it is decided, else the row as it stands (`pending`, and its id for the re-send)."""
     if out.status != "pending":
         return out
     deadline = time.monotonic() + _waits.poll_seconds
+    events = True
     while True:
-        fresh = await _read(ctx, kind, out)
+        fresh, workflow_id = await _read_with_workflow(ctx, kind, out)
         left = deadline - time.monotonic()
         if fresh.status != "pending" or left <= 0:
             return fresh
-        await asyncio.sleep(min(POLL_STEP_S, left))
+        events = await _await_decision(workflow_id, min(_waits.slice_seconds, left), events)
 
 
 def open_waits_query(run_id: UUID, *, except_id: UUID | None = None) -> Iterable[Any]:

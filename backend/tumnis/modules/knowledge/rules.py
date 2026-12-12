@@ -206,6 +206,12 @@ _READ_ACTION_PREFIXES: Final = ("s3:get", "s3:list")  # a pattern starting so on
 _DELETE_ACTIONS: Final = ("s3:DeleteObject", "s3:DeleteObjectVersion", "s3:DeleteBucket")
 
 
+def _admin_action(pattern: str) -> bool:
+    """Whether an IAM action pattern can match any MinIO `admin:` action (including
+    wildcards such as `*`, `admin:*`, or `*:*ServiceAccount`)."""
+    return _reaches_under(pattern, "admin:")
+
+
 def _s3_action(pattern: str) -> bool:
     return pattern == "*" or pattern.lower().startswith("s3:")
 
@@ -291,9 +297,9 @@ def minio_key_capabilities(
     def granted(action: str, resources: Sequence[str]) -> bool:
         return any(_allows(s, action, r) for s in allow for r in resources)
 
-    admin = any(
-        _wildcard(p).match("admin:SetPolicy") for s in allow for p in _strings(s.get("Action"))
-    ) or any("NotAction" in s for s in allow)
+    admin = any(_admin_action(p) for s in allow for p in _strings(s.get("Action"))) or any(
+        "NotAction" in s for s in allow
+    )
     scoped = all(
         "NotResource" not in s
         and all(_scoped_resource(r, bucket) for r in _strings(s.get("Resource")))

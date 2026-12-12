@@ -15,15 +15,17 @@ range twice is harmless). Results, tool calls, touched files, artifacts and ever
 are never dropped.
 """
 
+import contextlib
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 from uuid import uuid4
 
 MAX_BYTES: Final = 50 * 1024 * 1024  # plan default
+REPLAY_BATCH_SIZE: Final = 200  # bounded batch size for streaming outbox replay (#233)
 SEEN_KEEP: Final = timedelta(days=30)  # commands older than this are forgotten
 
 _SCHEMA: Final = """
@@ -40,6 +42,8 @@ CREATE TABLE IF NOT EXISTS outbox (
     size INTEGER NOT NULL,
     body TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS ix_outbox_evict ON outbox (type, kind, id);
+CREATE INDEX IF NOT EXISTS ix_outbox_gap ON outbox (type, run_id, gap_count);
 CREATE TABLE IF NOT EXISTS seen (
     message_id TEXT PRIMARY KEY,
     run_id TEXT,
@@ -84,58 +88,70 @@ class Outbox:
         path.chmod(0o600)
         cutoff = (_now() - SEEN_KEEP).isoformat()
         self._db.execute("DELETE FROM seen WHERE seen_at < ?", (cutoff,))
+        self._total_bytes: int = int(
+            self._db.execute("SELECT COALESCE(SUM(size), 0) FROM outbox").fetchone()[0]
+        )
 
     def close(self) -> None:
         self._db.close()
 
     def __del__(self) -> None:
         # A store dropped without close() (a test, a crash path) closes its connection
-        # rather than leaving it to the interpreter.
+        # rather than leaving it to the interpreter. If GC collects it on a worker thread
+        # (e.g. inside asyncio.to_thread), sqlite3 refuses cross-thread close; suppress it.
         db = getattr(self, "_db", None)
         if db is not None:
-            db.close()
+            with contextlib.suppress(sqlite3.ProgrammingError):
+                db.close()
 
     # --- the outbox ------------------------------------------------------------------
 
-    def put(self, msg: dict[str, Any]) -> None:
+    def put(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Keep the message (durable before the send is attempted); a message already kept
         (same `message_id`) is left as it is. Then make room if the outbox is over its
-        bound."""
+        bound, returning any created or updated eviction gap notices (#228)."""
         body = _encode(msg)
+        size = len(body.encode())
         stream = msg.get("type") == "stream"
-        with self._db:
-            self._db.execute("BEGIN IMMEDIATE")
-            self._db.execute(
-                "INSERT OR IGNORE INTO outbox (message_id, type, kind, run_id, seq, size, body)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    str(msg["message_id"]),
-                    str(msg.get("type")),
-                    msg.get("kind") if stream else None,
-                    None if msg.get("run_id") is None else str(msg["run_id"]),
-                    msg.get("seq") if stream else None,
-                    len(body.encode()),
-                    body,
-                ),
-            )
-            self._make_room()
+        prev_total = self._total_bytes
+        try:
+            with self._db:
+                self._db.execute("BEGIN IMMEDIATE")
+                cur = self._db.execute(
+                    "INSERT OR IGNORE INTO outbox (message_id, type, kind, run_id, seq, size, body)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(msg["message_id"]),
+                        str(msg.get("type")),
+                        msg.get("kind") if stream else None,
+                        None if msg.get("run_id") is None else str(msg["run_id"]),
+                        msg.get("seq") if stream else None,
+                        size,
+                        body,
+                    ),
+                )
+                if cur.rowcount:
+                    self._total_bytes += size
+                return self._make_room()
+        except BaseException:
+            self._total_bytes = prev_total
+            raise
 
     def _total(self) -> int:
-        total: int = self._db.execute("SELECT COALESCE(SUM(size), 0) FROM outbox").fetchone()[0]
-        return total
+        return self._total_bytes
 
-    def _make_room(self) -> None:
-        total = self._total()
-        while total > self.max_bytes:
+    def _make_room(self) -> list[dict[str, Any]]:
+        gaps: dict[str, dict[str, Any]] = {}
+        while self._total_bytes > self.max_bytes:
             oldest = self._db.execute(
                 "SELECT id, run_id, seq, size FROM outbox"
                 " WHERE type = 'stream' AND kind = 'log' ORDER BY id LIMIT 1"
             ).fetchone()
             if oldest is None:
-                return  # nothing droppable is left
+                return list(gaps.values())  # nothing droppable is left
             row_id, run_id, seq, size = oldest
             self._db.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
-            total -= size
+            self._total_bytes -= size
             gap = self._db.execute(
                 "SELECT id, gap_count, gap_first, gap_last, size FROM outbox"
                 " WHERE type = 'status' AND gap_count IS NOT NULL AND run_id = ?",
@@ -147,14 +163,15 @@ class Outbox:
                 gap_id, count, first, last, old_size = gap
                 count, first, last = count + 1, min(first, seq), max(last, seq)
                 self._db.execute("DELETE FROM outbox WHERE id = ?", (gap_id,))
-            body = _encode(_gap_message(run_id, count, first, last))
+            gap_msg = _gap_message(run_id, count, first, last)
+            body = _encode(gap_msg)
             new_size = len(body.encode())
             self._db.execute(
                 "INSERT INTO outbox (id, message_id, type, run_id, gap_count, gap_first,"
                 " gap_last, size, body) VALUES (?, ?, 'status', ?, ?, ?, ?, ?, ?)",
                 (
                     gap_id,
-                    json.loads(body)["message_id"],
+                    gap_msg["message_id"],
                     run_id,
                     count,
                     first,
@@ -163,12 +180,28 @@ class Outbox:
                     body,
                 ),
             )
-            total += new_size - old_size
+            gaps[str(run_id)] = gap_msg
+            self._total_bytes += new_size - old_size
+        return list(gaps.values())
+
+    def iter_unacked(self, *, batch_size: int = REPLAY_BATCH_SIZE) -> Iterator[dict[str, Any]]:
+        """Yield kept messages in insertion order in bounded SQLite batches so replaying a
+        full outbox never deserializes 50 MiB into RAM at once (#233)."""
+        last_id = 0
+        while True:
+            rows = self._db.execute(
+                "SELECT id, body FROM outbox WHERE id > ? ORDER BY id LIMIT ?",
+                (last_id, batch_size),
+            ).fetchall()
+            if not rows:
+                return
+            for row_id, body in rows:
+                last_id = int(row_id)
+                yield json.loads(body)
 
     def unacked(self) -> list[dict[str, Any]]:
         """Every kept message, in insertion order (a gap stands where its first line was)."""
-        rows = self._db.execute("SELECT body FROM outbox ORDER BY id").fetchall()
-        return [json.loads(body) for (body,) in rows]
+        return list(self.iter_unacked())
 
     def ack(self, ids: Iterable[str]) -> list[dict[str, Any]]:
         """Forget the acked messages; returns the ones that were still kept (an ack for an
@@ -177,14 +210,21 @@ class Outbox:
         if not wanted:
             return []
         removed: list[dict[str, Any]] = []
-        with self._db:
-            self._db.execute("BEGIN IMMEDIATE")
-            for message_id in wanted:
-                row = self._db.execute(
-                    "DELETE FROM outbox WHERE message_id = ? RETURNING body", (message_id,)
-                ).fetchone()
-                if row is not None:
-                    removed.append(json.loads(row[0]))
+        prev_total = self._total_bytes
+        try:
+            with self._db:
+                self._db.execute("BEGIN IMMEDIATE")
+                for message_id in wanted:
+                    row = self._db.execute(
+                        "DELETE FROM outbox WHERE message_id = ? RETURNING body, size",
+                        (message_id,),
+                    ).fetchone()
+                    if row is not None:
+                        self._total_bytes = max(0, self._total_bytes - int(row[1]))
+                        removed.append(json.loads(row[0]))
+        except BaseException:
+            self._total_bytes = prev_total
+            raise
         return removed
 
     def depth(self) -> int:

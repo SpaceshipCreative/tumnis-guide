@@ -36,6 +36,8 @@ profile a key belongs to, whether it is the master's) through `register_caller_f
 resolvers that modules register (auth: a task token's run; P2-02: the profile's key).
 """
 
+import functools
+import inspect
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -47,7 +49,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
-from tumnis.core import idempotency, routing
+from tumnis.core import idempotency, modules, routing
 from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.errors import ProblemError
 from tumnis.core.principal import Principal, principal_of
@@ -129,7 +131,7 @@ class Caller:
         return self.principal.subject_id
 
 
-FactsResolver = Callable[[Principal], Awaitable[CallerFacts | None]]
+FactsResolver = Callable[..., Awaitable[CallerFacts | None]]
 _facts: dict[str, FactsResolver] = {}
 
 
@@ -142,14 +144,30 @@ def unregister_caller_facts(name: str) -> None:
     _facts.pop(name, None)
 
 
-async def resolve_caller(principal: Principal) -> Caller:
-    """The caller for a principal: every registered resolver's facts, merged."""
+def _accepts_session(resolver: FactsResolver) -> bool:
+    try:
+        sig = inspect.signature(resolver)
+    except (TypeError, ValueError):
+        return False
+    return "session" in sig.parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
+async def resolve_caller(principal: Principal, *, session: AsyncSession | None = None) -> Caller:
+    """The caller for a principal: every registered resolver's facts, merged. When the
+    caller already holds a workspace `session` (REST twins), pass it through so resolvers
+    never open a nested `tenant_session` (#231)."""
     profile_id: UUID | None = None
     run_id: UUID | None = None
     is_master = run_tainted = False
     if not principal.anonymous:
         for resolver in list(_facts.values()):
-            found = await resolver(principal)
+            found = (
+                await resolver(principal, session=session)
+                if session is not None and _accepts_session(resolver)
+                else await resolver(principal)
+            )
             if found is None:
                 continue
             profile_id = profile_id or found.profile_id
@@ -234,6 +252,25 @@ class SurfaceOp:
     # outside it): `invoke` hands it the answer, replayed or not, and answers its result.
     # Only for an op whose REST twin lets `invoke` open the transaction (no route session).
     after_commit: "AfterCommit | None" = None
+    module: str | None = None
+
+
+def op_module(op: SurfaceOp) -> str | None:
+    """The registered module owning `op` (explicit `op.module` or inferred from its unwrapped
+    handler's `tumnis.modules.<name>.*` module path), or None for test-only ops."""
+    if op.module is not None:
+        return op.module
+    handler: Any = op.handler
+    while isinstance(handler, functools.partial):
+        handler = handler.func
+    handler = inspect.unwrap(handler)
+    mod = getattr(handler, "__module__", "")
+    parts = mod.split(".")
+    if len(parts) >= 3 and parts[0] == "tumnis" and parts[1] == "modules":  # noqa: PLR2004
+        candidate = parts[2]
+        if candidate in modules.MODULES:
+            return candidate
+    return None
 
 
 class InvalidOpError(ValueError):
@@ -254,6 +291,10 @@ def _check(op: SurfaceOp) -> None:
         raise InvalidOpError(f"{op.name}: an update's input names the version it read")
     if op.project_arg is not None and op.project_arg not in op.input_model.model_fields:
         raise InvalidOpError(f"{op.name}: project_arg {op.project_arg!r} is not an input field")
+    if op.module is not None and op.module not in modules.MODULES:
+        raise InvalidOpError(f"{op.name}: unknown module {op.module!r}")
+    if not op.name.startswith("_") and op_module(op) is None:
+        raise InvalidOpError(f"{op.name}: production op must belong to a registered module")
     for other in REGISTRY.values():
         if other.name == op.name:
             raise InvalidOpError(f"op {op.name!r} is registered twice")
@@ -374,12 +415,24 @@ def _taint(op: SurfaceOp, caller: Caller) -> TaintSource | None:
 
 
 async def authorize_call(op: SurfaceOp, caller: Caller, raw: Mapping[str, Any]) -> None:
-    """401, then 403 `insufficient_scope`, 404 `not_found` (R-28), 403 `master_only`."""
+    """401, then module kill-switch 404, 403 `insufficient_scope`, 404 `not_found` (R-28),
+    403 `master_only`."""
     principal = caller.principal
     if principal.anonymous:
         raise ProblemError(401, "unauthenticated", "Send an API key or a task token")
+    mod = op_module(op)
+    if mod is not None:
+        workspace_id = principal.workspace_id
+        allowed = (
+            await modules.enabled(mod, workspace_id)
+            if workspace_id is not None
+            else not modules.is_deployment_disabled(mod)
+        )
+        if not allowed:
+            raise _not_found()
     policy = RoutePolicy(auth="session_or_key", scopes=frozenset({op.scope}))
     authorize(principal, policy, None)
+    routing.check_nul_document(raw)
     project_id = await _project(op, caller, raw)
     if project_id is not None:
         authorize(principal, policy, project_id)
@@ -473,7 +526,7 @@ async def rest_twin(
     clock: Clock = getattr(request.app.state, "clock", None) or SystemClock()
     return await invoke_rest(
         op,
-        await resolve_caller(principal_of(request)),
+        await resolve_caller(principal_of(request), session=session),
         raw,
         session=session,
         now=clock.now(),

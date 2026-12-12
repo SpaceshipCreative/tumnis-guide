@@ -788,6 +788,46 @@ class _ExistingFolderGuard:
         await self._inner.delete(path)
 
 
+@dataclasses.dataclass(frozen=True)
+class _PreparedBackend:
+    """Storage location metadata and unsealed config loaded inside a short DB session so
+    slow storage I/O (`stat`, `read` streaming) never holds a Postgres connection (#231)."""
+
+    row: dict[str, Any]
+    config: S3Config | SftpConfig | None
+    existing: tuple[str, ...]
+
+
+async def _prepare_backend(s: AsyncSession, location_id: UUID) -> _PreparedBackend:
+    row = dict(await _location_row(s, location_id))
+    config = await _open_config(s, row) if row["config_enc"] is not None else None
+    existing: tuple[str, ...] = tuple(
+        await s.scalars(
+            select(_folders.c.root_path).where(
+                _folders.c.location_id == row["id"],
+                _folders.c.mode == "existing",
+                _folders.c.deleted_at.is_(None),
+            )
+        )
+    )
+    return _PreparedBackend(row=row, config=config, existing=existing)
+
+
+@asynccontextmanager
+async def _open_prepared(
+    prepared: _PreparedBackend, *, net: NetPolicy, resolver: Resolver = system_resolver
+) -> AsyncIterator[StorageBackend]:
+    built = _backend(prepared.row, prepared.config, net=net, resolver=resolver)
+    guarded: StorageBackend = (
+        _ExistingFolderGuard(built, prepared.existing) if prepared.existing else built
+    )
+    hook = _backend_hook[0]
+    try:
+        yield hook(prepared.row, guarded) if hook is not None else guarded
+    finally:
+        await _close(built)
+
+
 @asynccontextmanager
 async def _opened(
     s: AsyncSession, row: RowMapping, *, net: NetPolicy, resolver: Resolver
@@ -840,8 +880,8 @@ def open_backend(
 
     @asynccontextmanager
     async def opened() -> AsyncIterator[StorageBackend]:
-        row = await _location_row(s, location_id)
-        async with _opened(s, row, net=net, resolver=resolver) as backend:
+        prepared = await _prepare_backend(s, location_id)
+        async with _open_prepared(prepared, net=net, resolver=resolver) as backend:
             yield backend
 
     return opened()
@@ -1778,7 +1818,7 @@ async def record_file(  # one keyword per column
     await s.execute(
         stmt.on_conflict_do_update(
             index_elements=[_files.c.workspace_id, _files.c.location_id, _files.c.path],
-            set_=values,
+            set_={**values, "deleted_at": None},
         )
     )
 
@@ -2560,11 +2600,12 @@ async def download_info(
             if current_ver is not None:
                 source_name, mime = current_ver.source_name, current_ver.mime
         full = await storage_path(s, doc["project_id"], doc["path"])
-        async with open_backend(s, doc["storage_location_id"], net=net) as backend:
-            try:
-                stat = await backend.stat(full)
-            except (StorageError, AdapterError) as exc:
-                raise _storage_problem(exc) from exc
+        prepared = await _prepare_backend(s, doc["storage_location_id"])
+    async with _open_prepared(prepared, net=net) as backend:
+        try:
+            stat = await backend.stat(full)
+        except (StorageError, AdapterError) as exc:
+            raise _storage_problem(exc) from exc
     if stat is None:
         raise ProblemError(404, "not_found", "No file at that path.")
     return DownloadInfo(
@@ -2580,12 +2621,11 @@ async def download_info(
 async def stream_file(
     ctx: WorkspaceContext, info: DownloadInfo, *, net: NetPolicy
 ) -> AsyncIterator[bytes]:
-    """The file's bytes from its location, the storage connection open for as long as the
-    response streams."""
-    async with (
-        tenant_session(ctx) as s,
-        open_backend(s, info.location_id, net=net) as backend,
-    ):
+    """The file's bytes from its location; releases the DB session before streaming bytes
+    so slow downloads never pin a Postgres connection (#231)."""
+    async with tenant_session(ctx) as s:
+        prepared = await _prepare_backend(s, info.location_id)
+    async with _open_prepared(prepared, net=net) as backend:
         async for chunk in backend.read(info.path):
             yield chunk
 
@@ -2646,10 +2686,14 @@ class KnowledgeHit(BaseModel):
 
 
 def _dto(row: Row) -> DocumentDTO:
-    """The row as served: a file's text stays hidden until it is released (`ready`);
-    an app text entry's body is always its own (#99)."""
+    """The row as served: a file's text stays hidden until it is released (`ready` with a
+    released `current_version_id`); an app text entry's body is always its own (#99, #209)."""
     data = dict(row)
-    if data.get("status") != "ready" and not is_note(data):
+    unreleased_file = (
+        data.get("source") in {FOLDER_SOURCE, UPLOAD_SOURCE, "s3_source"}
+        and data.get("current_version_id") is None
+    )
+    if not is_note(data) and (data.get("status") != "ready" or unreleased_file):
         data["body_md"] = None
     return DocumentDTO.model_validate(data)
 
@@ -2850,12 +2894,20 @@ async def update_text_entry(
 
 
 async def add_link(
-    s: AsyncSession, project_id: UUID | None, url: str, title: str | None
+    s: AsyncSession,
+    project_id: UUID | None,
+    url: str,
+    title: str | None,
+    *,
+    origin: Literal["user_text", "agent"] = "user_text",
+    tainted: bool = False,
 ) -> DocumentDTO:
-    """A link kept as a knowledge item: trusted, never fetched (FR-15.5); the URL is its
-    `provider_url` and it has no body, version or chunks."""
+    """A link kept as a knowledge item: never fetched (FR-15.5); the URL is its
+    `provider_url` and it has no body, version or chunks. A person's link is trusted;
+    an agent's or tainted caller's link inherits agent trust and caller taint (#214)."""
     await _check_project(s, project_id)
-    trust, tainted = default_trust("link")
+    trust, by_origin = default_trust("agent" if origin == "agent" else "link")
+    is_tainted = tainted or by_origin
     row = (
         (
             await s.execute(
@@ -2865,7 +2917,7 @@ async def add_link(
                     title=title or url,
                     kind="link",
                     trust=trust,
-                    tainted=tainted,
+                    tainted=is_tainted,
                     provider_url=url,
                     content_hash=hashlib.sha256(url.encode()).digest(),
                     source=LINK_SOURCE,
@@ -3043,6 +3095,10 @@ async def edit_document(  # the patchable fields, each optional
         if not is_note(row) and row["source"] != AGENT_SOURCE:
             raise ProblemError(409, "not_text", "Only text entries can be edited here")
     if values:
+        if tainted:
+            values["tainted"] = True
+        if origin == "agent":
+            values["trust"] = "untrusted"
         dto = await _set_fields(s, document_id, values, version)
         version = dto.version
     if body_md is not None:
@@ -3107,6 +3163,7 @@ async def purge_trash(s: AsyncSession, cutoff: datetime, *, limit: int) -> int:
     if not ids:
         return 0
     versions = select(_versions.c.id).where(_versions.c.document_id.in_(ids))
+    await s.execute(delete(_confirmations).where(_confirmations.c.document_id.in_(ids)))
     await s.execute(delete(_pending).where(_pending.c.document_version_id.in_(versions)))
     await s.execute(delete(_chunks).where(_chunks.c.document_id.in_(ids)))
     await s.execute(delete(_artifacts).where(_artifacts.c.version_id.in_(versions)))
