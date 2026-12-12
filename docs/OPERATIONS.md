@@ -71,6 +71,17 @@ What a backup holds: `docker compose exec backup pgbackrest --stanza=tumnis info
 
 Project folders are backed up separately (REL-1): `scripts/backup/folders.sh REMOTE:PATH` copies every Tumnis-made folder, and every existing folder whose project opted in, to an rclone remote (`tumnis knowledge backup-sources` lists them). It only copies, so a file removed at the source stays in the backup. Run it nightly from the host's cron, with `tumnis` on the PATH through the worker container, for example a wrapper script that calls `docker compose exec -T worker tumnis "$@"`.
 
+The latest files live under `REMOTE:PATH/<workspace>/<project>/`. Before replacing a changed file, [rclone's backup directory](https://rclone.org/docs/#backup-dir-string) preserves its previous contents under the sibling `<project>.history/<UTC timestamp>-<unique suffix>/` with the same relative name. Each directory contains only the files replaced during that run. If a transfer fails, check the history too. A previous file may already have moved there.
+
+The default, `TUMNIS_FOLDER_HISTORY=directory`, requires a remote that permits server-side moves. Some S3 remotes implement moves with a copy followed by deletion. **Keep the no-delete key.** For those targets first enable native versioning and prove that a separate recovery account can retrieve an overwritten test file. Then set `TUMNIS_FOLDER_HISTORY=native` for the nightly job. This mode relies entirely on the bucket's own version history and recovery tools. Keep [B2 hard delete](https://rclone.org/b2/#versions) off. The script does not expire history. Monitor space and account for these files separately in the folder retention policy.
+
+To recover a file in directory mode, list its versions and copy the chosen one to an empty scratch directory. Verify the contents before replacing any live data. Substitute the manifest's destination IDs and the listed run directory.
+
+```sh
+rclone lsf --recursive 'REMOTE:PATH/WORKSPACE/PROJECT.history/'
+rclone copy 'REMOTE:PATH/WORKSPACE/PROJECT.history/RUN/notes/brief.md' ./restore-check/
+```
+
 Knowledge sources need nothing extra. An Obsidian vault and a linked S3 bucket are the record; Tumnis only reads them. What Tumnis made from them (documents, links, each object's last seen version) and their sealed keys are in the database backup. After a restore, the next sync (every 15 minutes) compares each source with the restored records: new or changed files come in again, and files gone from the source go to the trash. A Git vault's clone is fetched again from its remote, so the `obsidian` volume needs no backup; its deploy key is sealed in the database. While a git command runs, the worker holds the key and the pinned `known_hosts` in memory, in a small tmpfs at `/var/lib/tumnis/obsidian/.keys`, so no key file reaches the disk or the `obsidian` volume. A linked object waiting for its scan is a transient copy in the `spool` volume; a missing copy is read again from the bucket. A MinIO bucket notification keeps working only while the token configured in MinIO matches the restored source; otherwise the 15-minute check still finds every change. The sealed keys need the same master key file as before the restore.
 
 ## Retention and purge

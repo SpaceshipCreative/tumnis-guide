@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import subprocess
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -106,3 +107,47 @@ async def test_rclone_copy_keeps_files_removed_at_source(minio: S3Endpoint) -> N
     output, _ = await asyncio.wait_for(process.communicate(), timeout=180)
     assert process.returncode == 0, output.decode()
     assert "t/a.txt" in await _keys(minio, bucket, "t/")
+
+
+@pytest.mark.req("REL-1")
+@pytest.mark.wp("P0-28")
+def test_audit_01_folder_backup_preserves_overwritten_and_truncated_files() -> None:
+    """T-P0-28-11
+    Three consecutive copies to an unversioned destination keep both earlier versions
+    recoverable, even with a same-size edit followed by an empty file.
+    """
+    docker = shutil.which("docker")
+    assert docker, "the rclone check runs rclone in a container"
+    scenario = """
+        cd /tmp
+        mkdir -p "src/notes" backups
+        for content in alpha bravo ''; do
+            printf '%s' "$content" >"src/notes/my file"
+            sh /backup.sh src backups/project
+        done
+        test -f "backups/project/notes/my file"
+        test ! -s "backups/project/notes/my file"
+        for file in backups/project.history/*/notes/"my file"; do
+            if test -f "$file"; then cat "$file"; echo; fi
+        done
+    """
+    result = subprocess.run(  # noqa: S603
+        [
+            docker,
+            "run",
+            "--rm",
+            "--network=none",
+            "-v",
+            f"{REPO}/deploy/rclone/folders-backup.sh:/backup.sh:ro",
+            "--entrypoint",
+            "/bin/sh",
+            RCLONE_IMAGE,
+            "-ec",
+            scenario,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert sorted(result.stdout.splitlines()) == ["alpha", "bravo"]

@@ -68,3 +68,37 @@ def test_uses_rclone_copy_never_sync(tmp_path: Path) -> None:
         assert "--checksum" in argv
         assert argv[-2:] == [src["source"], f"b2:tumnis-folders/{src['dest']}"]
         assert not DESTRUCTIVE & set(argv)
+
+
+@pytest.mark.req("REL-1")
+@pytest.mark.wp("P1-15")
+def test_audit_01_native_folder_history_never_moves_a_current_object(tmp_path: Path) -> None:
+    """T-P1-15-14
+    A verified versioned bucket can use a key that cannot move objects. A misspelled
+    history setting must fail before writing anything.
+    """
+    _stub(tmp_path, "tumnis", f"cat <<'EOF'\n{json.dumps(SOURCES[:1])}\nEOF\n")
+    _stub(tmp_path, "rclone", 'printf "%s\\n" "$@"\n')
+
+    def run(mode: str) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+        return subprocess.run(  # noqa: S603
+            ["/bin/sh", str(JOB), "b2:tumnis-folders"],
+            env={**env, "TUMNIS_FOLDER_HISTORY": mode},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    native = run("native")
+    assert native.returncode == 0, native.stderr
+    assert native.stdout.splitlines() == [
+        "copy",
+        "--checksum",
+        "--create-empty-src-dirs",
+        SOURCES[0]["source"],
+        "b2:tumnis-folders/ws-1/p-1",
+    ]
+    invalid = run("nativ")
+    assert invalid.returncode != 0
+    assert invalid.stdout == ""
