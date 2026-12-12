@@ -668,14 +668,18 @@ async def open_tasks(s: AsyncSession) -> list[TaskOut]:
     return [_out(row._mapping) for row in rows]
 
 
-async def tasks_by_ids(s: AsyncSession, ids: Collection[UUID]) -> list[TaskOut]:
+async def tasks_by_ids(
+    s: AsyncSession, ids: Collection[UUID], *, lock: bool = False
+) -> list[TaskOut]:
     """The live tasks among `ids` (any status), in creation order: one statement (the
-    daily plan's read, P1-11)."""
-    rows = await s.execute(
+    daily plan's read, P1-11). A bulk action can lock them in the same stable order
+    across days, so a concurrent trash cannot invalidate the selected versions."""
+    stmt = (
         select(_tasks)
         .where(_live(_tasks), _tasks.c.id.in_(list(ids)))
         .order_by(_tasks.c.created_at, _tasks.c.id)
     )
+    rows = await s.execute(stmt.with_for_update() if lock else stmt)
     return [_out(row._mapping) for row in rows]
 
 

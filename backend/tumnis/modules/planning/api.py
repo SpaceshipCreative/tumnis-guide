@@ -603,6 +603,13 @@ async def _day_items(s: AsyncSession, day: date) -> tuple[UUID | None, list[Any]
     return plan_id, list(rows.all())
 
 
+async def _occupied_blocks(s: AsyncSession, others: Sequence[Any]) -> list[Interval]:
+    """A plan item survives its task. Only a live task still occupies time."""
+    blocks = [row for row in others if row.block_start is not None and row.removed_at is None]
+    live_ids = await tasks.live_task_ids(s, {row.task_id for row in blocks})
+    return [Interval(row.block_start, row.block_end) for row in blocks if row.task_id in live_ids]
+
+
 async def schedule_block(
     ctx: WorkspaceContext,
     day: date,
@@ -640,16 +647,7 @@ async def schedule_block(
             raise StaleVersion(
                 current={} if current is None else _item_out(current, day).model_dump(mode="json")
             )
-        others = [
-            row
-            for row in items
-            if row.task_id != task_id and row.block_start is not None and row.removed_at is None
-        ]
-        # A trashed or purged task's item stays (no foreign key): its time is free again.
-        live_ids = await tasks.live_task_ids(s, {row.task_id for row in others})
-        planned = [
-            Interval(row.block_start, row.block_end) for row in others if row.task_id in live_ids
-        ]
+        planned = await _occupied_blocks(s, [row for row in items if row.task_id != task_id])
         violations = validate_manual_block(_plan_task(task), block, free, planned, now)
         if violations:
             raise ProblemError(
@@ -1268,10 +1266,11 @@ async def _decided(  # R-07's fields, spelled out
     )
 
 
-async def _accept(s: AsyncSession, ctx: WorkspaceContext, row: Any, now: datetime) -> None:
+async def _accept(
+    s: AsyncSession, ctx: WorkspaceContext, row: Any, task: tasks.TaskOut, now: datetime
+) -> None:
     """The task moves to Today (from Backlog; a task already further along stays), the
     item is stamped, and `human.decided` says so."""
-    task = await tasks.get_task(s, row.task_id)
     if task.status == "backlog":
         await tasks.change_status(s, ctx.actor, task.id, tasks.Status.TODAY, task.version, now=now)
     if row.accepted_at is None:
@@ -1284,7 +1283,9 @@ async def accept_item(
 ) -> PlanOut:
     """Accept one item (J1): its task to Today through the state machine (R-10)."""
     plan = await _lock_day(session, ctx, day)
-    await _accept(session, ctx, await _live_item(session, plan.id, task_id), now)
+    row = await _live_item(session, plan.id, task_id)
+    task = await tasks.get_task(session, task_id, lock=True)
+    await _accept(session, ctx, row, task, now)
     live.mark_changed(session, "plan", plan.id)
     return await get_plan(ctx, day, session=session)
 
@@ -1307,8 +1308,13 @@ async def accept_all(
             .with_for_update()
         )
     ).all()
+    found = {
+        task.id: task
+        for task in await tasks.tasks_by_ids(session, {row.task_id for row in rows}, lock=True)
+    }
     for row in rows:
-        await _accept(session, ctx, row, now)
+        if (task := found.get(row.task_id)) is not None:
+            await _accept(session, ctx, row, task, now)
     live.mark_changed(session, "plan", plan.id)
     return await get_plan(ctx, day, session=session)
 
@@ -1377,7 +1383,7 @@ async def swap_item(  # path, body, clock and the request's transaction
         or body.with_task_id in {o.task_id for o in others}
     ):
         raise ProblemError(409, "ineligible_task", "That task cannot be planned today.")
-    taken = [Interval(o.block_start, o.block_end) for o in others if o.block_start is not None]
+    taken = await _occupied_blocks(session, others)
     context = PlanContext(
         day=day,
         tz=await _timezone(ctx, session),
