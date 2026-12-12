@@ -23,6 +23,26 @@ type Db = IDBPDatabase<TumnisDB>;
 let opening: Promise<Db | null> | null = null;
 let blocked = false;
 const memory = new Map<string, QueueItem>();
+const listeners = new Set<() => void>();
+
+export function subscribeToStorage(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function notifyStorage(): void {
+  for (const listener of listeners) listener();
+}
+
+export function hasMemoryCaptures(): boolean {
+  return memory.size > 0;
+}
+
+function forgetMemory(key: string): void {
+  if (memory.delete(key) && !hasMemoryCaptures()) notifyStorage();
+}
 
 function open(): Promise<Db | null> {
   opening ??= openDB<TumnisDB>(IDB_NAME, 1, {
@@ -34,6 +54,7 @@ function open(): Promise<Db | null> {
     },
   }).catch(() => {
     blocked = true;
+    notifyStorage();
     return null;
   });
   return opening;
@@ -58,29 +79,32 @@ export const idbQueue = {
     if (db) {
       try {
         await db.put(STORE, item);
-        memory.delete(item.idempotencyKey);
+        forgetMemory(item.idempotencyKey);
         return;
       } catch {
         // Refused: keep it in memory below.
       }
     }
     memory.set(item.idempotencyKey, item);
+    if (memory.size === 1) notifyStorage();
   },
   delete: async (key: string): Promise<void> => {
-    memory.delete(key);
+    forgetMemory(key);
     const db = await open();
     if (db) await db.delete(STORE, key);
   },
   has: async (key: string): Promise<boolean> => {
     if (memory.has(key)) return true;
     const db = await open();
-    return db ? (await db.count(STORE, key)) > 0 : false;
+    const stored = db !== null && (await db.count(STORE, key)) > 0;
+    // The preceding write may have fallen back to memory while this read waited.
+    return stored || memory.has(key);
   },
 };
 
-/** False once IndexedDB has refused to open: the queue only lives in this page. */
+/** False when storage is unavailable or any capture lives only in this tab. */
 export function persistent(): boolean {
-  return !blocked;
+  return !blocked && !hasMemoryCaptures();
 }
 
 /** Closes the open connection, so the database can be deleted (tests). */
@@ -90,4 +114,5 @@ export async function closeIdb(): Promise<void> {
   opening = null;
   blocked = false;
   memory.clear();
+  notifyStorage();
 }

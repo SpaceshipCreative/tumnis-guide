@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 
 import type { QueueItem } from "../machines/offlineQueue";
-import { idbQueue } from "./idb";
+import { idbQueue, persistent } from "./idb";
 
 function queueItem(title: string, createdAt: number): QueueItem {
   return {
@@ -15,6 +15,37 @@ function queueItem(title: string, createdAt: number): QueueItem {
     attempts: 0,
   };
 }
+
+test("[P0-25][FR-3.10] T-P0-25-19 audit 04 persistence recovers only after every refused capture is safe", async () => {
+  const first = queueItem("Try again", 1);
+  const second = queueItem("Discard", 2);
+  const refused = (item: QueueItem) => ({
+    ...item,
+    body: { ...item.body, uncloneable: () => undefined },
+  });
+  await idbQueue.all();
+  expect(persistent()).toBe(true);
+  await idbQueue.put(refused(first));
+  await idbQueue.put(refused(second));
+  expect(persistent()).toBe(false);
+  await idbQueue.put(first);
+  expect(persistent()).toBe(false);
+  await idbQueue.delete(second.idempotencyKey);
+  expect(persistent()).toBe(true);
+  expect(await idbQueue.all()).toEqual([first]);
+});
+
+test("[P0-25][FR-3.10] T-P0-25-20 audit 04 a sender racing a refused write still finds the capture", async () => {
+  const item = queueItem("Send online", 1);
+  await idbQueue.all();
+  const write = idbQueue.put({
+    ...item,
+    body: { ...item.body, uncloneable: () => undefined },
+  } as QueueItem);
+  const present = idbQueue.has(item.idempotencyKey);
+  await write;
+  expect(await present).toBe(true);
+});
 
 test("an item IndexedDB refuses to store stays queued in memory", async () => {
   const stored = queueItem("Stored", 1);

@@ -39,6 +39,7 @@ export function AppShell() {
             {!bare && <NavRail />}
             <div className="flex min-w-0 flex-1 flex-col">
               {!bare && <AppHeader />}
+              <NoticeToast />
               {/* Before main, so the keyboard meets the navigation first, as on a laptop. */}
               {!bare && <BottomBar />}
               {/* The focus bar (P2-15): under the header on every signed-in page. */}
@@ -54,7 +55,6 @@ export function AppShell() {
           </div>
           <ConflictToast />
           {!bare && <UndoToast />}
-          <NoticeToast />
         </QuickAddHost>
       </div>
       {!bare && <NavDrawer />}

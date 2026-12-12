@@ -3,10 +3,16 @@
 // (online it is sent at once), a notice says where it went, and the dialog closes.
 // Label: none yet, so the task starts pending (R-08); Jev labels it from P1-07.
 import { useSelector } from "@xstate/react";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { dialogKeyDown } from "../../lib/focusTrap";
-import { persistent } from "../../lib/idb";
+import { persistent, subscribeToStorage } from "../../lib/idb";
 import { uiStore } from "../../stores/uiStore";
 import { type ProjectChoice, ProjectTypeahead } from "./ProjectTypeahead";
 import { useEnqueueTask, useQueueActor } from "./queue";
@@ -29,6 +35,7 @@ export function QuickAddDialog({
   const projectRef = useRef<HTMLInputElement>(null);
   const enqueue = useEnqueueTask();
   const online = useSelector(useQueueActor(), (s) => s.context.online);
+  const safeToClose = useSyncExternalStore(subscribeToStorage, persistent);
 
   useEffect(() => {
     const opener =
@@ -58,7 +65,7 @@ export function QuickAddDialog({
     uiStore.trigger.showNotice({
       text: online
         ? `Added to ${project.name}`
-        : `Added to ${project.name}. It syncs when you are back online.`,
+        : `Queued for ${project.name}. It syncs when you are back online.`,
     });
     onClose();
   };
@@ -121,9 +128,10 @@ export function QuickAddDialog({
               {error}
             </p>
           )}
-          {!persistent() && (
+          {!safeToClose && (
             <p className="text-xs text-muted">
-              Offline capture is off in this browser mode.
+              Offline storage is unavailable. Keep this tab open until your
+              tasks sync.
             </p>
           )}
           <div className="flex justify-end gap-2">
