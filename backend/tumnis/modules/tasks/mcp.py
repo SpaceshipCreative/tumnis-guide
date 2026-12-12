@@ -104,14 +104,20 @@ async def _list(call: surface.SurfaceCall, data: ListTasksIn) -> api.TaskPage:
 
 
 async def _create(call: surface.SurfaceCall, data: CreateTaskIn) -> api.TaskWithLayoutOut:
-    created = await api.create_task(
-        call.session,
-        call.actor,
-        api.TaskCreate(**_fields(data)),
-        now=call.now,
-        tainted=call.tainted,
-        run_id=call.caller.run_id,  # a run's task token counts against its limit (P2-09)
-    )
+    task = api.TaskCreate(**_fields(data))
+    if call.caller.principal.kind == "session" and data.idempotency_key.startswith("capture:"):
+        created = await api.capture_task(
+            call.session, call.actor, task, key=data.idempotency_key, now=call.now
+        )
+    else:
+        created = await api.create_task(
+            call.session,
+            call.actor,
+            task,
+            now=call.now,
+            tainted=call.tainted,
+            run_id=call.caller.run_id,  # a run's task token counts against its limit (P2-09)
+        )
     return await api.with_layout(call.session, created)
 
 

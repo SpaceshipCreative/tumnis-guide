@@ -40,6 +40,11 @@ export type QueueEvent =
 export const BACKOFF_CAP_MS = 30_000; // (plan default)
 export const SYNCED_SHOW_MS = 1_500; // (plan default) "Synced" shows briefly
 
+/** A session task create with this key keeps a receipt after HTTP replay expires. */
+export function newCaptureKey(): string {
+  return `capture:${crypto.randomUUID()}`;
+}
+
 /** 0 for a fresh item, then 2 s, 4 s, 8 s … up to the cap. */
 export function backoffMs(attempts: number): number {
   return attempts === 0 ? 0 : Math.min(BACKOFF_CAP_MS, 1_000 * 2 ** attempts);
@@ -144,7 +149,7 @@ export const offlineQueueMachine = setup({
       const next: QueueItem = {
         ...old,
         body: event.body,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: newCaptureKey(),
         attempts: 0,
         problem: undefined,
       };

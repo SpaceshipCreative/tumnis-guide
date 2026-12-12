@@ -1,6 +1,4 @@
-"""tasks SQLAlchemy tables owned by this module (mirrors of revisions tasks_0001,
-tasks_0003, tasks_0004, tasks_0005, tasks_0006, tasks_0007, tasks_0008 and tasks_0009, P2-04's
-results).
+"""Tasks SQLAlchemy tables owned by this module, through revision tasks_0011.
 
 `board_rank` and `sort_key` compare bytewise (`COLLATE "C"`), so Postgres orders the
 fractional keys as Python and TypeScript do (core/rank.py)."""
@@ -78,6 +76,14 @@ class Task(TenantBase, Base):
     # P4-04: queued for the unattended window (when and by whom); NULL when not queued.
     unattended_queued_at: Mapped[datetime | None]
     unattended_queued_by: Mapped[str | None]
+
+
+class TaskCapture(TenantBase, Base):
+    __tablename__ = "task_captures"
+
+    key_hash: Mapped[bytes]
+    request_hash: Mapped[bytes]
+    task_id: Mapped[UUID]
 
 
 class TaskComment(TenantBase, Base):

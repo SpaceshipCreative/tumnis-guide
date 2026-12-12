@@ -8,6 +8,7 @@ import { type ActorRefFrom, createActor } from "xstate";
 
 import type { TaskCreate } from "../../api/types.gen";
 import {
+  newCaptureKey,
   offlineQueueMachine,
   type QueueItem,
 } from "../../machines/offlineQueue";
@@ -45,7 +46,7 @@ export function newQueueItem(body: TaskCreate): QueueItem {
   // Strictly increasing, so two captures in one millisecond keep their order.
   lastCreatedAt = Math.max(Date.now(), lastCreatedAt + 1);
   return {
-    idempotencyKey: crypto.randomUUID(),
+    idempotencyKey: newCaptureKey(),
     kind: "create_task",
     body,
     createdAt: lastCreatedAt,

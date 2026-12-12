@@ -95,6 +95,24 @@ async function storedKeys(): Promise<string[]> {
   return keysIn(await idbQueue.all());
 }
 
+test("[P0-25][FR-3.10] T-P0-25-17 audit 04 an edited conflict gets a durable capture key", async () => {
+  const old = queueItem("Old title");
+  const send = scriptedSend([
+    { outcome: "conflict", problem: makeProblem({ status: 422 }) as Problem },
+  ]);
+  const { actor, state, items } = start(provided([old], send), true);
+  await vi.waitFor(() => {
+    expect(state()).toBe("conflict");
+  });
+  actor.send({ type: "OFFLINE" });
+  actor.send({ type: "EDIT", body: { ...old.body, title: "New title" } });
+  const key = items()[0]?.idempotencyKey;
+  expect(key).toMatch(/^capture:[0-9a-f-]{36}$/);
+  await vi.waitFor(async () => {
+    expect(await storedKeys()).toEqual([key]);
+  });
+});
+
 test("[P0-25][FR-3.10] T-P0-25-05 online path: idle, queued, syncing, done, idle", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const send = scriptedSend([{ outcome: "ok", taskId: "t1" }]);

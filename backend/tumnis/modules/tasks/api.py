@@ -27,6 +27,7 @@ Also here: the ReviewItem interface (R-03, `review.py`), the `ProjectStatsSource
 health reads (registered at import) and the task seed writer.
 """
 
+import hashlib
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -66,6 +67,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tumnis.core import rank, tenancy
 from tumnis.core.clock import SystemClock, local_to_utc
 from tumnis.core.errors import ProblemError
+from tumnis.core.idempotency import request_hash
 from tumnis.core.ids import uuid7
 from tumnis.core.limits import MAX_ESTIMATE_MINUTES
 from tumnis.core.live import mark_changed
@@ -87,6 +89,7 @@ from tumnis.modules.tasks.models import (
     RecurrenceRule,
     Result,
     Task,
+    TaskCapture,
     TaskChange,
     TaskComment,
     TaskContextItem,
@@ -183,6 +186,7 @@ __all__ = [
 ]
 
 _tasks: Table = Task.__table__  # type: ignore[assignment]
+_captures: Table = TaskCapture.__table__  # type: ignore[assignment]
 _columns: Table = BoardColumn.__table__  # type: ignore[assignment]
 _comments: Table = TaskComment.__table__  # type: ignore[assignment]
 _links: Table = TaskContextItem.__table__  # type: ignore[assignment]
@@ -1033,6 +1037,41 @@ async def _stuck_scope(s: AsyncSession, run_id: UUID, data: TaskCreate) -> Stuck
             raise ProblemError(refusal.status, refusal.code, refusal.detail)
         return scope
     return None
+
+
+async def capture_task(
+    s: AsyncSession, actor: ActorRef, data: TaskCreate, *, key: str, now: datetime
+) -> TaskOut:
+    """Resolve a queued session capture beyond the 24-hour HTTP response cache.
+
+    The route's idempotency transaction already serializes this actor and key.
+    Commit the receipt with the task and its event. On a late retry read the
+    live task, so a deleted task stays deleted and no old undo action is offered.
+    """
+    key_hash = hashlib.sha256(key.encode()).digest()
+    digest = request_hash("POST", "/v1/tasks", data.model_dump_json(exclude_defaults=True).encode())
+    receipt = (
+        await s.execute(
+            select(_captures.c.request_hash, _captures.c.task_id).where(
+                _captures.c.created_by == actor, _captures.c.key_hash == key_hash
+            )
+        )
+    ).one_or_none()
+    if receipt is not None:
+        if receipt.request_hash != digest:
+            raise ProblemError(
+                422, "idempotency_mismatch", "This key was used with a different request"
+            )
+        await _require_project(s, data.project_id)
+        return _out(await _row(s, receipt.task_id))
+
+    task = await create_task(s, actor, data, now=now)
+    await s.execute(
+        _captures.insert().values(
+            created_by=actor, key_hash=key_hash, request_hash=digest, task_id=task.id
+        )
+    )
+    return task
 
 
 async def create_task(  # the task, plus where it came from

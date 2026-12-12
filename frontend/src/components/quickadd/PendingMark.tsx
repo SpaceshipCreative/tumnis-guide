@@ -1,6 +1,5 @@
 // The pending mark (P0-25, FR-3.10): a capture still waiting to reach the server. After
-// 23 hours (plan default) it also warns: the server keeps an idempotency key for 24, so
-// a replay after that could add the task twice if the first attempt did land.
+// 23 hours warn about the long delay. Only older clients' keys lack a durable receipt.
 import { usePendingTasks } from "./queue";
 
 export const STALE_AFTER_MS = 23 * 60 * 60 * 1000; // (plan default)
@@ -26,7 +25,9 @@ export function PendingMark({
       {stale && (
         <span className="text-danger">
           {" "}
-          for over a day; check it was not added twice
+          {idempotencyKey.startsWith("capture:")
+            ? "for nearly a day or longer. Check your connection."
+            : "for nearly a day or longer. Check for a duplicate before retrying."}
         </span>
       )}
     </span>
