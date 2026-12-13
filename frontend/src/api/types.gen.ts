@@ -1678,6 +1678,7 @@ export type FollowUpIn = {
    * Due On
    */
   due_on: string;
+  meeting?: MeetingActionRef | null;
   /**
    * Message Id
    */
@@ -2286,6 +2287,38 @@ export type McpServerInfo = {
 };
 
 /**
+ * MeetingAction
+ */
+export type MeetingAction = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
+ * MeetingActionRef
+ */
+export type MeetingActionRef = {
+  /**
+   * Action Id
+   */
+  action_id: string;
+  /**
+   * Note Id
+   */
+  note_id: string;
+};
+
+/**
  * MeetingDetails
  */
 export type MeetingDetails = {
@@ -2301,10 +2334,29 @@ export type MeetingDetails = {
    * Body Text
    */
   body_text: string | null;
+  follow_up?: MeetingFollowUp | null;
   /**
    * Provider Url
    */
   provider_url: string | null;
+};
+
+/**
+ * MeetingFollowUp
+ */
+export type MeetingFollowUp = {
+  /**
+   * Actions
+   */
+  actions: Array<MeetingAction>;
+  /**
+   * Contacts
+   */
+  contacts: Array<string>;
+  /**
+   * Project Id
+   */
+  project_id: string;
 };
 
 /**

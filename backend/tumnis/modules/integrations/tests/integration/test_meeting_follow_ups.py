@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-17")
 @pytest.mark.req("FR-2.6", "FR-14.2", "FR-14.3", "J5", "SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-17")
 async def test_confirmed_meeting_follow_up_is_linked_once_and_rechecks_the_source(  # noqa: PLR0915
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

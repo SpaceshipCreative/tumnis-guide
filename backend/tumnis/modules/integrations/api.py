@@ -479,11 +479,33 @@ class MeetingPreview(BaseModel):
     attendees: list[str] = Field(exclude=True)
 
 
+class MeetingAction(BaseModel):
+    id: UUID
+    title: str
+    task_id: UUID | None = None
+
+
+class MeetingFollowUp(BaseModel):
+    project_id: UUID
+    contacts: list[str]
+    actions: list[MeetingAction]
+
+
 class MeetingDetails(BaseModel):
     attendees: list[str]
     action_items: list[str]
     body_text: str | None
     provider_url: str | None
+    follow_up: MeetingFollowUp | None = None
+
+
+MeetingTasks = Callable[[AsyncSession, UUID, Sequence[UUID]], Awaitable[dict[UUID, UUID]]]
+_meeting_tasks: list[MeetingTasks] = []
+
+
+def register_meeting_tasks(lookup: MeetingTasks) -> None:
+    """Let tasks resolve the live links for an entire meeting in one query."""
+    _meeting_tasks[:] = [lookup]
 
 
 def _live_notes() -> Select[Any]:
@@ -531,13 +553,30 @@ async def list_meeting_notes(
     return page
 
 
-async def get_meeting_note(s: AsyncSession, note_id: UUID) -> MeetingDetails:
+async def get_meeting_note(s: AsyncSession, note_id: UUID, *, lock: bool = False) -> MeetingDetails:
     n = _TABLES["note"].c
     query = _live_notes().add_columns(n.attendees, n.body_text, n.action_items, n.provider_url)
+    if lock:
+        # Serialize competing confirmations before looking up the existing task links.
+        query = query.with_for_update(of=_TABLES["note"])
     row = (await s.execute(query.where(n.id == note_id))).mappings().one_or_none()
     if row is None:
         raise NotFound("notes", note_id)
-    return MeetingDetails.model_validate(row)
+    details = MeetingDetails.model_validate(row)
+    actions = rules.meeting_actions(note_id, details.action_items)
+    if actions and _meeting_tasks:
+        project_id, contacts = rules.meeting_clients(details.attendees, *await _client_owners(s))
+        if project_id is not None:
+            links = await _meeting_tasks[0](s, project_id, list(actions))
+            details.follow_up = MeetingFollowUp(
+                project_id=project_id,
+                contacts=contacts,
+                actions=[
+                    MeetingAction(id=key, title=title, task_id=links.get(key))
+                    for key, title in actions.items()
+                ],
+            )
+    return details
 
 
 async def message_task_owners(

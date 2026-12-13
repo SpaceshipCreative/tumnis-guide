@@ -1096,11 +1096,17 @@ async def create_task(  # the task, plus where it came from
 ClientMessage = integrations.ClientMessage
 
 
+class MeetingActionRef(BaseModel):
+    note_id: UUID
+    action_id: UUID
+
+
 class FollowUpIn(BaseModel):
     contact: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
     title: Title
     due_on: date
     message_id: UUID | None = None
+    meeting: MeetingActionRef | None = None
 
 
 async def list_client_messages(
@@ -1135,13 +1141,32 @@ async def list_client_messages(
     return page
 
 
+async def _check_meeting_action(
+    s: AsyncSession, project_id: UUID, contact: str, source: MeetingActionRef
+) -> None:
+    note = await integrations.get_meeting_note(s, source.note_id, lock=True)
+    match = note.follow_up
+    if not match or match.project_id != project_id or contact not in match.contacts:
+        raise NotFound("notes", source.note_id)
+    action = next((a for a in match.actions if a.id == source.action_id), None)
+    if action is None:
+        raise NotFound("notes", source.note_id)
+    if action.task_id is not None:
+        raise ProblemError(409, "meeting_action_tracked", "This action already has a task.")
+
+
 async def create_follow_up(
     s: AsyncSession, actor: ActorRef, project_id: UUID, body: FollowUpIn, *, now: datetime
 ) -> TaskOut:
-    """A manually recorded request or a task with its original, untrusted message."""
+    """A manually recorded request or a task with its original, untrusted message or note."""
     await _require_project(s, project_id)
     contact = body.contact.lower()
-    if body.message_id is None:
+    meeting = body.meeting
+    if meeting is not None:
+        if body.message_id is not None:
+            raise ProblemError(422, "validation_error", "Choose one source for the follow-up.")
+        await _check_meeting_action(s, project_id, contact, meeting)
+    elif body.message_id is None:
         links = await projects.project_links(s, project_id)
         if not any(
             link.kind in ("person", "domain") and link.value.lower() == contact for link in links
@@ -1153,25 +1178,34 @@ async def create_follow_up(
         )
         if not messages.items or messages.items[0].contact != contact:
             raise NotFound("messages", body.message_id)
+    source_id = meeting.note_id if meeting else body.message_id
     task = await create_task(
         s,
         actor,
         TaskCreate(project_id=project_id, title=body.title, due_on=body.due_on, label="human"),
         now=now,
         client_contact=contact,
-        tainted=body.message_id is not None,
+        tainted=source_id is not None,
     )
-    if body.message_id is not None:
+    if source_id is not None:
         item = await integrations.link_context(
             _context(),
             owner_type="task",
             owner_id=task.id,
-            target_type="message",
-            target_id=body.message_id,
+            target_type="note" if meeting else "message",
+            target_id=source_id,
             added_by=actor,
             session=s,
         )
-        await link_context_item(s, actor, task.id, item.id, now=now)
+        await _link(
+            s,
+            actor,
+            task.id,
+            project_id,
+            item,
+            now=now,
+            meeting_action_id=meeting.action_id if meeting else None,
+        )
     return task
 
 
@@ -2116,6 +2150,25 @@ async def _task_owner_project(s: AsyncSession, task_id: UUID) -> UUID | None:
     return project_id
 
 
+async def _meeting_tasks(
+    s: AsyncSession, project_id: UUID, action_ids: Sequence[UUID]
+) -> dict[UUID, UUID]:
+    """Only expose live tasks in the meeting's currently matched project."""
+    rows = await s.execute(
+        select(_links.c.meeting_action_id, _tasks.c.id)
+        .join(_tasks, _tasks.c.id == _links.c.task_id)
+        .where(
+            _live(_links),
+            _live(_tasks),
+            _tasks.c.project_id == project_id,
+            _links.c.meeting_action_id.in_(action_ids),
+        )
+        .order_by(_links.c.id)
+    )
+    return {row.meeting_action_id: row.id for row in rows}
+
+
+integrations.register_meeting_tasks(_meeting_tasks)
 integrations.register_owner_taint("task", _raise_owner_taint)
 integrations.register_owner_project("task", _task_owner_project)
 
@@ -2186,6 +2239,7 @@ async def _link(
     item: integrations.ContextItemOut,
     *,
     now: datetime | None = None,
+    meeting_action_id: UUID | None = None,
 ) -> UUID:
     """The live link row (made, or restored from a deleted one); its id. A new (or
     restored) link emits `context_item.linked`, so the digest carries the item (P2-03)."""
@@ -2199,7 +2253,12 @@ async def _link(
     )
     await s.execute(
         pg_insert(_links)
-        .values(task_id=task_id, context_item_id=context_item_id, created_by=actor)
+        .values(
+            task_id=task_id,
+            context_item_id=context_item_id,
+            created_by=actor,
+            meeting_action_id=meeting_action_id,
+        )
         .on_conflict_do_update(
             index_elements=[_links.c.workspace_id, _links.c.task_id, _links.c.context_item_id],
             set_={"deleted_at": None},

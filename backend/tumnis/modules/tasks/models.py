@@ -93,6 +93,7 @@ class TaskContextItem(TenantBase, Base):
 
     task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"))
     context_item_id: Mapped[UUID] = mapped_column(ForeignKey("context_items.id"))
+    meeting_action_id: Mapped[UUID | None]
 
 
 class TaskChange(TenantBase, Base):

@@ -597,16 +597,6 @@ export const zFolderRule = z.object({
 });
 
 /**
- * FollowUpIn
- */
-export const zFollowUpIn = z.object({
-  contact: z.string().min(1).max(320),
-  due_on: z.iso.date(),
-  message_id: z.uuid().nullish(),
-  title: z.string().min(1).max(500),
-});
-
-/**
  * ForeignReach
  *
  * A token reaching another project's repo (`github`) or app (`coolify`).
@@ -868,12 +858,50 @@ export const zMcpServerInfo = z.object({
 });
 
 /**
+ * MeetingAction
+ */
+export const zMeetingAction = z.object({
+  id: z.uuid(),
+  task_id: z.uuid().nullish(),
+  title: z.string(),
+});
+
+/**
+ * MeetingActionRef
+ */
+export const zMeetingActionRef = z.object({
+  action_id: z.uuid(),
+  note_id: z.uuid(),
+});
+
+/**
+ * FollowUpIn
+ */
+export const zFollowUpIn = z.object({
+  contact: z.string().min(1).max(320),
+  due_on: z.iso.date(),
+  meeting: zMeetingActionRef.nullish(),
+  message_id: z.uuid().nullish(),
+  title: z.string().min(1).max(500),
+});
+
+/**
+ * MeetingFollowUp
+ */
+export const zMeetingFollowUp = z.object({
+  actions: z.array(zMeetingAction),
+  contacts: z.array(z.string()),
+  project_id: z.uuid(),
+});
+
+/**
  * MeetingDetails
  */
 export const zMeetingDetails = z.object({
   action_items: z.array(z.string()),
   attendees: z.array(z.string()),
   body_text: z.string().nullable(),
+  follow_up: zMeetingFollowUp.nullish(),
   provider_url: z.string().nullable(),
 });
 

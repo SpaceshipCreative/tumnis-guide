@@ -3048,6 +3048,16 @@
             "title": "Due On",
             "type": "string"
           },
+          "meeting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingActionRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message_id": {
             "anyOf": [
               {
@@ -4228,6 +4238,57 @@
         "title": "McpServerInfo",
         "type": "object"
       },
+      "MeetingAction": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "MeetingAction",
+        "type": "object"
+      },
+      "MeetingActionRef": {
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "note_id": {
+            "format": "uuid",
+            "title": "Note Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_id",
+          "action_id"
+        ],
+        "title": "MeetingActionRef",
+        "type": "object"
+      },
       "MeetingDetails": {
         "properties": {
           "action_items": {
@@ -4255,6 +4316,16 @@
             ],
             "title": "Body Text"
           },
+          "follow_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingFollowUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provider_url": {
             "anyOf": [
               {
@@ -4274,6 +4345,36 @@
           "provider_url"
         ],
         "title": "MeetingDetails",
+        "type": "object"
+      },
+      "MeetingFollowUp": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "contacts",
+          "actions"
+        ],
+        "title": "MeetingFollowUp",
         "type": "object"
       },
       "MeetingPreview": {
