@@ -526,6 +526,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Schema, files and names (P3-02) | Revisions `integrations_0003` (expand, after `integrations_0002`: `connections.account_label`, `settings jsonb`, `status_detail`, `last_success_at`, `next_sync_at`, `consent_ack_at`, `failures`; `sync_state.scope`, `page_no` and a unique index per (connection, scope); `oauth_pending.connection_id`, `workflow_id`, `iss`; SECURITY DEFINER `app.connector_sync_ages()` for /metrics) and `integrations_0004` (contract: drops `uq_sync_state_ws_connection`); `integrations/rules.py` (`ConnectionStatus`, `SyncOutcome`, `ConnectionSettings`, `ProviderLimit`, `PROVIDER_LIMITS`, `DEFAULT_SYNC_MIN`, `STATUS_TABLE`, `provider_limit`, `sync_every`, `backfill_start`, `next_sync_at`, `status_after`); `integrations/oauth_port.py` (`OAuthPort`, `OAuthServer`, `OAuthRefused`; adapter `integrations.oauth`: `adapters/oauth.py` `McpOAuthClient`, `adapters/fake_oauth.py` `FakeOAuthServer`); `adapters/mcp_client.py` (`McpSource`, `TOOL_ALLOWLISTS`, `ToolNotAllowed`); `adapters/fake_source.py` (`FakeSource`, `demo_pages`; provider `fake`, fakes only); `integrations.api` connections (`register_provider`, `ProviderSpec`, `create_connection`, `update_connection`, `disconnect`, `ConnectionTokenStorage`, `access_token`, `fetch_page`, `persist_page`, `begin_sync`, `finish_sync`, `due_connections`, `prepare_oauth`, `complete_oauth`, `sync_dedup_id`); workflows `integrations_connector_sync`, `integrations_connect_oauth` and `integrations_connector_sync_tick` (schedule `connector-sync-tick`, every minute on queue `sync`; a test tick of the same name); the `/v1/connections` routes; events `items.ingested` and `connection.auth_required`; review kind `connection_auth` and subscriber `tasks.connection_auth_review`; audit actions `connector.connected`, `connector.disconnected` and `connector.oauth_state_mismatch`; metrics `tumnis_connector_sync_age_seconds` and `tumnis_connector_items_total`; `core.ratelimit.SlidingWindows`; `docs/plan/p3-02-provider-assumptions.md` | P3-02 |
 | Shared frontend names (UI audit) | Under `frontend/src/components/`, `auth/AuthFrame.tsx` exports `AuthFrame` and `useAuthSubmission`, `common/PrimaryLink.tsx` exports `PrimaryLink`, `common/nav.ts` exports `pageName`, and `Card` takes an optional `icon`. The dashboard and project list share `ProjectMark` from `dashboard/ProjectCard.tsx`. Task lists share `STATUS_TONE` from `project/TaskRow.tsx`. The review queue uses the generated infinite query for `reviewQueueQuery`. See the [UI audit](UI-UX-AUDIT-2026-12-12.md). | DS-01, P0-13, P0-22 to P0-26, P1-13 |
 | Project clients (P3-15) | Expand revisions `projects_0003` (`project_links.name`) and `tasks_0012` (`tasks.client_contact`). Optional `ProjectLinkIn.name`, `TaskOut.client_contact`, `ClientMessage` and `FollowUpIn`. Signed-in project routes `GET /v1/projects/{project_id}/client-messages` and `POST /v1/projects/{project_id}/follow-ups`. |
+| Workspace Messages (P3-16) | `integrations_0008` adds `message_reads`. Signed-in endpoints under `/v1/messages` provide the list, `/unread-count`, `/{message_id}` text and `POST /{message_id}/read`. Live entity `message` invalidates the count and feeds. The `/messages` route and project Inbox share the message reader. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -588,7 +589,7 @@ This is the build manual for Tumnis v1. The summary plan (`docs/IMPLEMENTATION-P
 | C · Phase 0 · Foundation | Acceptance suite detail, M0.1 to M0.6, P0-01 to P0-30 | Weeks 1 to 4 |
 | D · Phase 1 · AI core loop | Acceptance suite detail, M1.1 to M1.7, P1-01 to P1-18 | Weeks 5 to 7 |
 | E · Phase 2 · Agent layer | Acceptance suite detail, M2.1 to M2.5, P2-01 to P2-18 | Weeks 8 to 11 |
-| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-15 | Weeks 12 to 14 |
+| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-16 | Weeks 12 to 14 |
 | G · Phase 4 · Hardening | Acceptance suite detail, M4.1, P4-01 to P4-06 | Weeks 15 to 16 |
 | H · Schedule and capacity | Week-by-week order, effort per phase, parallel streams, critical path | Planning each week |
 | I · Risk register | Risks per WP with early signals and fallbacks | Weekly review |
@@ -16062,6 +16063,17 @@ cd .. && uv run --project backend python -m profiles.harness run --cases 'propos
 | T-P3-15-01 | `integrations/tests/integration/test_client_inbox.py` | Round-trip named links without changing unrelated links. Page incoming messages, exclude wrong, ambiguous, sent and deleted mail, reject mismatched sources, create one tainted task per retried write and support manual capture. |
 | T-P3-15-02 | `frontend/e2e/project-clients.spec.ts` | Add, deduplicate and remove clients. Record a request, reload, see overdue work and open the task on both widths. |
 | T-P3-15-03 | `frontend/src/components/project/ClientMessages.test.tsx` | Render incoming text safely and confirm a follow-up before writing. |
+
+#### P3-16 · Workspace Messages and personal unread counts
+
+**Scope.** The sidebar and phone navigation show the same count. Opening a list keeps items unread. Reading an individual message or explicitly changing its status updates Tumnis for the signed-in user. Each incoming canonical message counts once even if its sender matches several projects. Exact addresses take priority. A shared match stays unassigned. The count excludes disconnected sources, deleted messages, unrelated senders and outgoing or junk mail. A meeting note, task or pending reply is separate work.
+
+**Spec and implementation order**
+
+| ID | File | Behavior |
+| --- | --- | --- |
+| T-P3-16-01 | `integrations/tests/integration/test_message_reads.py` | A single count and paged feed share project visibility and read markers. Replays, sync, ambiguous domains and deletion preserve the right count. |
+| T-P3-16-02 | `frontend/src/components/common/Messages.test.tsx` | Navigate from the sidebar to a matching project and read the message as plain text. The badge clears at zero and returns on Mark unread. |
 
 #### P3-08 · Calibration page and evaluation script
 
