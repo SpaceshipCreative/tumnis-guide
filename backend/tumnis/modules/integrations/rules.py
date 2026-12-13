@@ -8,15 +8,34 @@ backfill window (Data flow rule 3), the sync cadence with failure backoff, and e
 provider's request limit.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
 RecordOwner = Literal["integrations", "calendar", "knowledge"]
+
+
+def client_senders(
+    project_id: UUID, links: Iterable[tuple[UUID, str]]
+) -> tuple[set[str], set[str]]:
+    """Return the unique matches here and every address that takes precedence over a domain.
+
+    Two projects can share a client. Never guess which one should see a message, even
+    when one of them also lists the sender's entire domain.
+    """
+    here: set[str] = set()
+    elsewhere: set[str] = set()
+    for owner, value in links:
+        (here if owner == project_id else elsewhere).add(value.strip().lower())
+    return here - elsewhere, here | elsewhere
+
+
+NON_INCOMING: Final = ("sent", "draft", "drafts", "outbox", "spam", "trash")
 
 RECORD_OWNERS: Final[dict[str, RecordOwner]] = {
     "person": "integrations",

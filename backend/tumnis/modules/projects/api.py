@@ -89,6 +89,7 @@ FocusCadence = Annotated[int, Field(ge=5, le=240)]  # minutes between check-ins 
 
 class ProjectLinkIn(BaseModel):
     kind: LinkKind
+    name: Name | None = Field(default=None, exclude_if=lambda value: value is None)
     value: Annotated[str, StringConstraints(min_length=1, max_length=320, strip_whitespace=True)]
 
 
@@ -262,12 +263,12 @@ async def _links_of(s: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, list[Pro
     if not ids:
         return found
     rows = await s.execute(
-        select(_links.c.project_id, _links.c.kind, _links.c.value)
+        select(_links.c.project_id, _links.c.kind, _links.c.value, _links.c.name)
         .where(_links.c.project_id.in_(ids), _links.c.deleted_at.is_(None))
         .order_by(_links.c.id)
     )
     for row in rows:
-        found[row.project_id].append(ProjectLinkIn(kind=row.kind, value=row.value))
+        found[row.project_id].append(ProjectLinkIn(kind=row.kind, value=row.value, name=row.name))
     return found
 
 
@@ -690,7 +691,15 @@ async def _write_links(s: AsyncSession, project_id: UUID, links: Sequence[Projec
     if links:
         await s.execute(
             insert(_links),
-            [{"project_id": project_id, "kind": link.kind, "value": link.value} for link in links],
+            [
+                {
+                    "project_id": project_id,
+                    "kind": link.kind,
+                    "value": link.value,
+                    "name": link.name,
+                }
+                for link in links
+            ],
         )
 
 

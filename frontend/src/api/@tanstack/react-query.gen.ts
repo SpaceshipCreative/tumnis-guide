@@ -169,6 +169,7 @@ import {
   speechGetClip,
   tasksAddComment,
   tasksChangeStatus,
+  tasksCreateFollowUp,
   tasksCreateTask,
   tasksDecideReview,
   tasksDeleteRecurrence,
@@ -180,6 +181,7 @@ import {
   tasksGetUnattended,
   tasksLinkContextItem,
   tasksLinkPullRequest,
+  tasksListClientMessages,
   tasksListComments,
   tasksListInbox,
   tasksListJustAdded,
@@ -668,6 +670,9 @@ import type {
   TasksChangeStatusData,
   TasksChangeStatusError,
   TasksChangeStatusResponse,
+  TasksCreateFollowUpData,
+  TasksCreateFollowUpError,
+  TasksCreateFollowUpResponse,
   TasksCreateTaskData,
   TasksCreateTaskError,
   TasksCreateTaskResponse,
@@ -701,6 +706,9 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestError,
   TasksLinkPullRequestResponse,
+  TasksListClientMessagesData,
+  TasksListClientMessagesError,
+  TasksListClientMessagesResponse,
   TasksListCommentsData,
   TasksListCommentsError,
   TasksListCommentsResponse,
@@ -4687,6 +4695,87 @@ export const knowledgeGetBriefOptions = (
     queryKey: knowledgeGetBriefQueryKey(options),
   });
 
+export const tasksListClientMessagesQueryKey = (
+  options: Options<TasksListClientMessagesData>,
+) => createQueryKey("tasksListClientMessages", options);
+
+/**
+ * List Client Messages
+ */
+export const tasksListClientMessagesOptions = (
+  options: Options<TasksListClientMessagesData>,
+) =>
+  queryOptions<
+    TasksListClientMessagesResponse,
+    TasksListClientMessagesError,
+    TasksListClientMessagesResponse,
+    ReturnType<typeof tasksListClientMessagesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListClientMessages({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListClientMessagesQueryKey(options),
+  });
+
+export const tasksListClientMessagesInfiniteQueryKey = (
+  options: Options<TasksListClientMessagesData>,
+): QueryKey<Options<TasksListClientMessagesData>> =>
+  createQueryKey("tasksListClientMessages", options, true);
+
+/**
+ * List Client Messages
+ */
+export const tasksListClientMessagesInfiniteOptions = (
+  options: Options<TasksListClientMessagesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListClientMessagesResponse,
+    TasksListClientMessagesError,
+    InfiniteData<TasksListClientMessagesResponse>,
+    QueryKey<Options<TasksListClientMessagesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListClientMessagesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListClientMessagesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListClientMessages({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListClientMessagesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
 export const tasksGetColumnsQueryKey = (
   options: Options<TasksGetColumnsData>,
 ) => createQueryKey("tasksGetColumns", options);
@@ -4773,6 +4862,33 @@ export const projectsGetProjectContextOptions = (
     },
     queryKey: projectsGetProjectContextQueryKey(options),
   });
+
+/**
+ * Create Follow Up
+ */
+export const tasksCreateFollowUpMutation = (
+  options?: Partial<Options<TasksCreateFollowUpData>>,
+): UseMutationOptions<
+  TasksCreateFollowUpResponse,
+  TasksCreateFollowUpError,
+  Options<TasksCreateFollowUpData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksCreateFollowUpResponse,
+    TasksCreateFollowUpError,
+    Options<TasksCreateFollowUpData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksCreateFollowUp({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
 
 export const tasksListInboxQueryKey = (options: Options<TasksListInboxData>) =>
   createQueryKey("tasksListInbox", options);

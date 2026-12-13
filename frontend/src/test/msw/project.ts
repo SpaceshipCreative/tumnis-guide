@@ -322,6 +322,7 @@ export class ProjectFake {
           tainted: false,
           source: "user",
           unattended_queued_at: null,
+          client_contact: null,
           version: 1,
           created_at: now,
           updated_at: now,

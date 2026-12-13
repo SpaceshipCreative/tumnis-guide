@@ -34,6 +34,7 @@ from sqlalchemy import (
     ColumnElement,
     Table,
     and_,
+    case,
     delete,
     func,
     or_,
@@ -60,6 +61,7 @@ from tumnis.core.clock import Clock
 from tumnis.core.ids import uuid7
 from tumnis.core.metrics import CONNECTOR_ITEMS, CONNECTOR_SYNC_AGE
 from tumnis.core.outbox import emit
+from tumnis.core.pagination import Page, SortKey, paginate
 from tumnis.core.ratelimit import SlidingWindows
 from tumnis.core.schemas import versioned
 from tumnis.core.settings_store import (
@@ -295,6 +297,93 @@ _TABLES: dict[str, Table] = {
     "note": Note.__table__,  # type: ignore[dict-item]
     "artifact": Artifact.__table__,  # type: ignore[dict-item]
 }
+
+
+class ClientMessage(BaseModel):
+    """An inbound preview for the signed-in owner. No HTML or attachment data."""
+
+    id: UUID
+    contact: str
+    from_addr: str
+    subject: str | None
+    preview: str | None
+    received_at: datetime
+    provider_url: str | None
+    task_id: UUID | None = None
+
+
+async def client_messages(
+    s: AsyncSession,
+    project_id: UUID,
+    *,
+    cursor: str | None,
+    limit: int,
+    message_id: UUID | None = None,
+) -> Page[ClientMessage]:
+    """Match live sender addresses for display only. Use the same scope to check a write."""
+    people = await projects.links_of_kind(s, "person")
+    domains = await projects.links_of_kind(s, "domain")
+    addresses, known = rules.client_senders(project_id, ((p.project_id, p.value) for p in people))
+    companies, _ = rules.client_senders(project_id, ((d.project_id, d.value) for d in domains))
+    m = _TABLES["message"].c
+    sender = func.lower(func.btrim(m.from_addr))
+    domain = func.split_part(sender, "@", 2)
+    exact = sender.in_(sorted(addresses))
+    by_domain = and_(sender.not_in(sorted(known)), domain.in_(sorted(companies)))
+    received = func.coalesce(m.sent_at, m.fetched_at)
+    label = func.unnest(m.labels).column_valued("label")
+    excluded = select(1).where(func.lower(label).in_(rules.NON_INCOMING)).exists()
+    query = (
+        select(
+            m.id,
+            m.from_addr,
+            m.subject,
+            m.provider_url,
+            case((exact, sender), else_=domain).label("contact"),
+            received.label("received_at"),
+            func.left(m.body_text, 280).label("preview"),
+        )
+        .join(_connections, m.connection_id == _connections.c.id)
+        .where(
+            m.deleted_at.is_(None),
+            _connections.c.deleted_at.is_(None),
+            _connections.c.kind.in_(("email", "chat")),
+            sender.op("~")(r"^[^@[:space:]]+@[^@[:space:]]+$"),
+            or_(exact, by_domain),
+            ~excluded,
+        )
+    )
+    if message_id is not None:
+        query = query.where(m.id == message_id)
+    return await paginate(
+        s,
+        query,
+        keys=[SortKey(received)],
+        id_col=m.id,
+        cursor=cursor,
+        limit=limit,
+        model=ClientMessage,
+        descending=True,
+    )
+
+
+async def message_task_owners(
+    s: AsyncSession, message_ids: Sequence[UUID]
+) -> list[tuple[UUID, UUID]]:
+    """Fetch the task owners of one page of messages together, newest first."""
+    c = _context.c
+    rows = await s.execute(
+        select(c.target_id, c.owner_id)
+        .where(
+            c.target_type == "message",
+            c.owner_type == "task",
+            c.target_id.in_(message_ids),
+            c.deleted_at.is_(None),
+            c.target_purged_at.is_(None),
+        )
+        .order_by(c.id.desc())
+    )
+    return [(row.target_id, row.owner_id) for row in rows]
 
 
 async def connection_source(session: AsyncSession, connection_id: UUID) -> str:

@@ -78,6 +78,7 @@ class Task(TenantBase, Base):
     # P4-04: queued for the unattended window (when and by whom); NULL when not queued.
     unattended_queued_at: Mapped[datetime | None]
     unattended_queued_by: Mapped[str | None]
+    client_contact: Mapped[str | None]
 
 
 class TaskComment(TenantBase, Base):

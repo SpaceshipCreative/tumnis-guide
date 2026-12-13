@@ -481,6 +481,9 @@ import type {
   TasksChangeStatusData,
   TasksChangeStatusErrors,
   TasksChangeStatusResponses,
+  TasksCreateFollowUpData,
+  TasksCreateFollowUpErrors,
+  TasksCreateFollowUpResponses,
   TasksCreateTaskData,
   TasksCreateTaskErrors,
   TasksCreateTaskResponses,
@@ -514,6 +517,9 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestErrors,
   TasksLinkPullRequestResponses,
+  TasksListClientMessagesData,
+  TasksListClientMessagesErrors,
+  TasksListClientMessagesResponses,
   TasksListCommentsData,
   TasksListCommentsErrors,
   TasksListCommentsResponses,
@@ -724,6 +730,7 @@ import {
   zSpeechGetClipResponse,
   zTasksAddCommentResponse,
   zTasksChangeStatusResponse,
+  zTasksCreateFollowUpResponse,
   zTasksCreateTaskResponse,
   zTasksDecideReviewResponse,
   zTasksDeleteRecurrenceResponse,
@@ -735,6 +742,7 @@ import {
   zTasksGetUnattendedResponse,
   zTasksLinkContextItemResponse,
   zTasksLinkPullRequestResponse,
+  zTasksListClientMessagesResponse,
   zTasksListCommentsResponse,
   zTasksListInboxResponse,
   zTasksListJustAddedResponse,
@@ -3508,6 +3516,27 @@ export const knowledgeGetBrief = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List Client Messages
+ */
+export const tasksListClientMessages = <ThrowOnError extends boolean = false>(
+  options: Options<TasksListClientMessagesData, ThrowOnError>,
+): RequestResult<
+  TasksListClientMessagesResponses,
+  TasksListClientMessagesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksListClientMessagesResponses,
+    TasksListClientMessagesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListClientMessagesResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-messages",
+    ...options,
+  });
+
+/**
  * Get Columns
  */
 export const tasksGetColumns = <ThrowOnError extends boolean = false>(
@@ -3578,6 +3607,31 @@ export const projectsGetProjectContext = <ThrowOnError extends boolean = false>(
       await zProjectsGetProjectContextResponse.parseAsync(data),
     url: "/v1/projects/{project_id}/context",
     ...options,
+  });
+
+/**
+ * Create Follow Up
+ */
+export const tasksCreateFollowUp = <ThrowOnError extends boolean = false>(
+  options: Options<TasksCreateFollowUpData, ThrowOnError>,
+): RequestResult<
+  TasksCreateFollowUpResponses,
+  TasksCreateFollowUpErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksCreateFollowUpResponses,
+    TasksCreateFollowUpErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksCreateFollowUpResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/follow-ups",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

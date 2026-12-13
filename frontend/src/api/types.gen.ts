@@ -560,6 +560,46 @@ export type CardOut = {
 };
 
 /**
+ * ClientMessage
+ *
+ * An inbound preview for the signed-in owner. No HTML or attachment data.
+ */
+export type ClientMessage = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * From Addr
+   */
+  from_addr: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Preview
+   */
+  preview: string | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+  /**
+   * Received At
+   */
+  received_at: string;
+  /**
+   * Subject
+   */
+  subject: string | null;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+};
+
+/**
  * ColumnIn
  */
 export type ColumnIn = {
@@ -1615,6 +1655,28 @@ export type FolderRule = {
 };
 
 /**
+ * FollowUpIn
+ */
+export type FollowUpIn = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Due On
+   */
+  due_on: string;
+  /**
+   * Message Id
+   */
+  message_id?: string | null;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * ForeignReach
  *
  * A token reaching another project's repo (`github`) or app (`coolify`).
@@ -2512,6 +2574,20 @@ export type PageAuditEntry = {
    * Items
    */
   items: Array<AuditEntry>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
+ * Page[ClientMessage]
+ */
+export type PageClientMessage = {
+  /**
+   * Items
+   */
+  items: Array<ClientMessage>;
   /**
    * Next Cursor
    */
@@ -3574,6 +3650,10 @@ export type ProjectLinkIn = {
    * Kind
    */
   kind: "person" | "domain" | "repo" | "coolify_app";
+  /**
+   * Name
+   */
+  name?: string | null;
   /**
    * Value
    */
@@ -5492,6 +5572,10 @@ export type TaskOut = {
    */
   change_id: string | null;
   /**
+   * Client Contact
+   */
+  client_contact: string | null;
+  /**
    * Column Id
    */
   column_id: string | null;
@@ -5838,6 +5922,10 @@ export type TaskWithLayoutOut = {
    * Change Id
    */
   change_id: string | null;
+  /**
+   * Client Contact
+   */
+  client_contact: string | null;
   /**
    * Column Id
    */
@@ -13696,6 +13784,75 @@ export type KnowledgeGetBriefResponses = {
 export type KnowledgeGetBriefResponse =
   KnowledgeGetBriefResponses[keyof KnowledgeGetBriefResponses];
 
+export type TasksListClientMessagesData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/projects/{project_id}/client-messages";
+};
+
+export type TasksListClientMessagesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListClientMessagesError =
+  TasksListClientMessagesErrors[keyof TasksListClientMessagesErrors];
+
+export type TasksListClientMessagesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientMessage;
+};
+
+export type TasksListClientMessagesResponse =
+  TasksListClientMessagesResponses[keyof TasksListClientMessagesResponses];
+
 export type TasksGetColumnsData = {
   body?: never;
   path: {
@@ -13880,6 +14037,66 @@ export type ProjectsGetProjectContextResponses = {
 
 export type ProjectsGetProjectContextResponse =
   ProjectsGetProjectContextResponses[keyof ProjectsGetProjectContextResponses];
+
+export type TasksCreateFollowUpData = {
+  body: FollowUpIn;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/follow-ups";
+};
+
+export type TasksCreateFollowUpErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksCreateFollowUpError =
+  TasksCreateFollowUpErrors[keyof TasksCreateFollowUpErrors];
+
+export type TasksCreateFollowUpResponses = {
+  /**
+   * Successful Response
+   */
+  201: TaskOut;
+};
+
+export type TasksCreateFollowUpResponse =
+  TasksCreateFollowUpResponses[keyof TasksCreateFollowUpResponses];
 
 export type TasksListInboxData = {
   body?: never;

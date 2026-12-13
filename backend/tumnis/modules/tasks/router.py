@@ -494,6 +494,24 @@ async def list_review(
     )
 
 
+@router.get("/projects/{project_id}/client-messages")
+@route_policy(SESSION_LIST)
+async def list_client_messages(
+    project_id: UUID, session: SessionDep, page: Annotated[PageParams, Depends(page_params)]
+) -> Page[api.ClientMessage]:
+    return await api.list_client_messages(session, project_id, cursor=page.cursor, limit=page.limit)
+
+
+@router.post("/projects/{project_id}/follow-ups", status_code=201)
+@route_policy(SESSION_WRITE)
+async def create_follow_up(
+    project_id: UUID, body: api.FollowUpIn, request: Request, session: SessionDep
+) -> api.TaskOut:
+    return await api.create_follow_up(
+        session, principal_of(request).actor, project_id, body, now=_clock(request).now()
+    )
+
+
 @router.get("/projects/{project_id}/inbox")
 @route_policy(SESSION_LIST)
 async def list_inbox(

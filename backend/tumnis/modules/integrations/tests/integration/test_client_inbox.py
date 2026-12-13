@@ -31,13 +31,20 @@ async def _mailbox(db: DbUrls, workspace: WorkspaceHandle) -> UUID:
     connection = new_connection(db, workspace.id)
     source = ScriptedConnector()
     mail = page(
-        item("m1", "message", T0, subject="Quote", sent_at=T0, **{"from": "team@example.com"}),
+        item(
+            "m1",
+            "message",
+            T0,
+            subject="Quote",
+            sent_at=T0.isoformat(),
+            **{"from": "team@example.com"},
+        ),
         item(
             "m2",
             "message",
             T0,
             subject="Timing",
-            sent_at=LATER,
+            sent_at=LATER.isoformat(),
             text="When?",
             **{"from": "JO@EXAMPLE.ORG"},
         ),
@@ -53,7 +60,6 @@ async def _mailbox(db: DbUrls, workspace: WorkspaceHandle) -> UUID:
 
 @pytest.mark.req("FR-2.1", "FR-2.6", "FR-14.2", "SAF-1")
 @pytest.mark.wp("P3-15")
-@pytest.mark.xfail(strict=True, reason="spec:P3-15")
 async def test_client_inbox_only_promotes_a_matching_message_to_a_tainted_follow_up(
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

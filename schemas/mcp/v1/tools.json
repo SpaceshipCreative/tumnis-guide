@@ -644,6 +644,18 @@
           "default": null,
           "title": "Change Id"
         },
+        "client_contact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Contact"
+        },
         "column_id": {
           "anyOf": [
             {
@@ -916,6 +928,7 @@
         "tainted",
         "source",
         "unattended_queued_at",
+        "client_contact",
         "version",
         "created_at",
         "updated_at",
@@ -2352,6 +2365,18 @@
               "default": null,
               "title": "Change Id"
             },
+            "client_contact": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Contact"
+            },
             "column_id": {
               "anyOf": [
                 {
@@ -2607,6 +2632,7 @@
             "tainted",
             "source",
             "unattended_queued_at",
+            "client_contact",
             "version",
             "created_at",
             "updated_at",
@@ -3959,6 +3985,18 @@
           "default": null,
           "title": "Change Id"
         },
+        "client_contact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Contact"
+        },
         "column_id": {
           "anyOf": [
             {
@@ -4231,6 +4269,7 @@
         "tainted",
         "source",
         "unattended_queued_at",
+        "client_contact",
         "version",
         "created_at",
         "updated_at",
@@ -4389,6 +4428,18 @@
           "default": null,
           "title": "Change Id"
         },
+        "client_contact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Contact"
+        },
         "column_id": {
           "anyOf": [
             {
@@ -4661,6 +4712,7 @@
         "tainted",
         "source",
         "unattended_queued_at",
+        "client_contact",
         "version",
         "created_at",
         "updated_at",

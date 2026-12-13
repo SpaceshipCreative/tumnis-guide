@@ -40,6 +40,7 @@ export const LIVE_MAP: Record<
       "tasksListTasks",
       "tasksListJustAdded", // the dashboard's Just added list (A1.1, decision 83)
       "tasksGetBoard",
+      "tasksListClientMessages", // a link edit or a task changes the Inbox (P3-15)
       "tasksListRecurrence",
       "searchSearch",
       "searchTypeaheadTasks",
@@ -66,6 +67,7 @@ export const LIVE_MAP: Record<
     ],
     lists: [
       "projectsListProjects",
+      "tasksListClientMessages", // shared addresses can change matches in other projects
       "searchSearch",
       "searchTypeaheadProjects",
       "coolifyListDeployStatus",

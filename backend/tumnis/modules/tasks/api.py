@@ -281,6 +281,7 @@ class TaskOut(BaseModel):
     source: str
     # P4-04: when the task was queued for the unattended window; null when it is not.
     unattended_queued_at: datetime | None = None
+    client_contact: str | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -1045,6 +1046,7 @@ async def create_task(  # the task, plus where it came from
     label_source: LabelSource | None = None,
     tainted: bool = False,
     context_item_ids: Sequence[UUID] = (),
+    client_contact: str | None = None,
     run_id: UUID | None = None,
 ) -> TaskOut:
     """A task in Backlog or Today, last in its column; emits `task.created`. 404 for a
@@ -1081,6 +1083,7 @@ async def create_task(  # the task, plus where it came from
     values["estimate_minutes"] = _estimate(data.label, data.estimate_minutes, kind)
     values["label_source"] = None if data.label is None else (label_source or _LABEL_SOURCE[kind])
     values["tainted"] = rules.derive_taint(sources)
+    values["client_contact"] = client_contact
     created = await _insert(s, actor, values, now=now, source=source or _SOURCE[kind])
     for item in items:
         await _link(s, actor, created.id, data.project_id, item, now=now)
@@ -1088,6 +1091,84 @@ async def create_task(  # the task, plus where it came from
         for _, made in _stuck_hooks:
             await made(s, run_id, created, _now(now))
     return created
+
+
+ClientMessage = integrations.ClientMessage
+
+
+class FollowUpIn(BaseModel):
+    contact: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+    title: Title
+    due_on: date
+    message_id: UUID | None = None
+
+
+async def list_client_messages(
+    s: AsyncSession, project_id: UUID, *, cursor: str | None, limit: int
+) -> Page[ClientMessage]:
+    """Only expose links to live tasks in this project, even if a sender changed projects."""
+    await _require_project(s, project_id)
+    page = await integrations.client_messages(s, project_id, cursor=cursor, limit=limit)
+    if not page.items:
+        return page
+    owners = await integrations.message_task_owners(s, [m.id for m in page.items])
+    if owners:
+        live: set[UUID] = set(
+            await s.scalars(
+                select(_tasks.c.id).where(
+                    _live(_tasks),
+                    _tasks.c.project_id == project_id,
+                    _tasks.c.id.in_([t for _, t in owners]),
+                )
+            )
+        )
+        linked: dict[UUID, UUID] = {}
+        for message_id, task_id in owners:
+            if task_id in live:
+                linked.setdefault(message_id, task_id)
+        for message in page.items:
+            message.task_id = linked.get(message.id)
+    return page
+
+
+async def create_follow_up(
+    s: AsyncSession, actor: ActorRef, project_id: UUID, body: FollowUpIn, *, now: datetime
+) -> TaskOut:
+    """A manually recorded request or a task with its original, untrusted message."""
+    await _require_project(s, project_id)
+    contact = body.contact.lower()
+    if body.message_id is None:
+        links = await projects.project_links(s, project_id)
+        if not any(
+            link.kind in ("person", "domain") and link.value.lower() == contact for link in links
+        ):
+            raise NotFound("projects", project_id)
+    else:
+        messages = await integrations.client_messages(
+            s, project_id, message_id=body.message_id, cursor=None, limit=1
+        )
+        if not messages.items or messages.items[0].contact != contact:
+            raise NotFound("messages", body.message_id)
+    task = await create_task(
+        s,
+        actor,
+        TaskCreate(project_id=project_id, title=body.title, due_on=body.due_on, label="human"),
+        now=now,
+        client_contact=contact,
+        tainted=body.message_id is not None,
+    )
+    if body.message_id is not None:
+        item = await integrations.link_context(
+            _context(),
+            owner_type="task",
+            owner_id=task.id,
+            target_type="message",
+            target_id=body.message_id,
+            added_by=actor,
+            session=s,
+        )
+        await link_context_item(s, actor, task.id, item.id, now=now)
+    return task
 
 
 async def _changed(

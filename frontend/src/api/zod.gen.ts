@@ -146,6 +146,22 @@ export const zCallback = z.object({
 });
 
 /**
+ * ClientMessage
+ *
+ * An inbound preview for the signed-in owner. No HTML or attachment data.
+ */
+export const zClientMessage = z.object({
+  contact: z.string(),
+  from_addr: z.string(),
+  id: z.uuid(),
+  preview: z.string().nullable(),
+  provider_url: z.string().nullable(),
+  received_at: z.iso.datetime(),
+  subject: z.string().nullable(),
+  task_id: z.uuid().nullish(),
+});
+
+/**
  * CommentIn
  */
 export const zCommentIn = z.object({
@@ -578,6 +594,16 @@ export const zFolderRule = z.object({
 });
 
 /**
+ * FollowUpIn
+ */
+export const zFollowUpIn = z.object({
+  contact: z.string().min(1).max(320),
+  due_on: z.iso.date(),
+  message_id: z.uuid().nullish(),
+  title: z.string().min(1).max(500),
+});
+
+/**
  * ForeignReach
  *
  * A token reaching another project's repo (`github`) or app (`coolify`).
@@ -963,6 +989,14 @@ export const zPageAuditEntry = z.object({
 });
 
 /**
+ * Page[ClientMessage]
+ */
+export const zPageClientMessage = z.object({
+  items: z.array(zClientMessage),
+  next_cursor: z.string().nullable(),
+});
+
+/**
  * Page[CommentOut]
  */
 export const zPageCommentOut = z.object({
@@ -1300,6 +1334,7 @@ export const zProjectFolderOut = z.object({
  */
 export const zProjectLinkIn = z.object({
   kind: z.enum(["person", "domain", "repo", "coolify_app"]),
+  name: z.string().min(1).max(120).nullish(),
   value: z.string().min(1).max(320),
 });
 
@@ -2423,6 +2458,7 @@ export const zTaskOut = z.object({
   assigned_agent_id: z.uuid().nullable(),
   board_rank: z.string(),
   change_id: z.uuid().nullable(),
+  client_contact: z.string().nullable(),
   column_id: z.uuid().nullable(),
   completed_at: z.iso.datetime().nullable(),
   created_at: z.iso.datetime(),
@@ -2625,6 +2661,7 @@ export const zTaskWithLayoutOut = z.object({
   assigned_agent_id: z.uuid().nullable(),
   board_rank: z.string(),
   change_id: z.uuid().nullable(),
+  client_contact: z.string().nullable(),
   column_id: z.uuid().nullable(),
   completed_at: z.iso.datetime().nullable(),
   created_at: z.iso.datetime(),
@@ -4294,6 +4331,20 @@ export const zKnowledgeGetBriefPath = z.object({
  */
 export const zKnowledgeGetBriefResponse = zDocumentDto;
 
+export const zTasksListClientMessagesPath = z.object({
+  project_id: z.uuid(),
+});
+
+export const zTasksListClientMessagesQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListClientMessagesResponse = zPageClientMessage;
+
 export const zTasksGetColumnsPath = z.object({
   project_id: z.uuid(),
 });
@@ -4326,6 +4377,17 @@ export const zProjectsGetProjectContextQuery = z.object({
  * Successful Response
  */
 export const zProjectsGetProjectContextResponse = zProjectContextOut;
+
+export const zTasksCreateFollowUpBody = zFollowUpIn;
+
+export const zTasksCreateFollowUpPath = z.object({
+  project_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksCreateFollowUpResponse = zTaskOut;
 
 export const zTasksListInboxPath = z.object({
   project_id: z.uuid(),
