@@ -72,7 +72,16 @@ export function FocusLevel() {
       role="group"
       aria-label="Focus level"
     >
-      <span className="text-sm text-muted">
+      {data.override_level === null && (
+        <span aria-hidden="true" className="text-sm font-medium text-muted">
+          Focus
+        </span>
+      )}
+      <span
+        className={
+          data.override_level === null ? "sr-only" : "text-sm text-muted"
+        }
+      >
         {data.override_level === null
           ? `Focus: ${TEXT[data.level]}`
           : `Focus today: ${TEXT[data.level]} (usually ${TEXT[data.workspace_level]})`}
@@ -89,7 +98,7 @@ export function FocusLevel() {
           less.reset();
           setLevel.mutate({ level: e.target.value as Level });
         }}
-        className="min-h-11 rounded-lg border border-border bg-surface px-2 text-base md:min-h-8 md:text-sm"
+        className="min-h-11 rounded-lg border border-border bg-surface px-2 text-base shadow-card md:min-h-10 md:text-sm"
       >
         {FOCUS_LEVELS.map((l) => (
           <option key={l.level} value={l.level}>

@@ -10,6 +10,9 @@ import type { SearchHit } from "../../api/types.gen";
 import { useDebounced } from "../../lib/debounce";
 import { dialogKeyDown } from "../../lib/focusTrap";
 
+import { Icon } from "./icons";
+import { BUTTON_QUIET, FIELD } from "./ui";
+
 const LIMIT = 10;
 
 function Result({ hit, onPick }: { hit: SearchHit; onPick: () => void }) {
@@ -71,7 +74,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const hits = q === "" ? [] : (results.data?.items ?? []);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 sm:pt-[12dvh]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -80,30 +83,44 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Search"
-        className="w-full max-w-lg rounded-lg border border-border bg-surface p-3 shadow-xl"
+        className="max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl"
         onKeyDown={(event) => {
           dialogKeyDown(event, onClose);
         }}
       >
-        <input
-          ref={boxRef}
-          type="search"
-          aria-label="Search"
-          placeholder="Search tasks and projects"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-          }}
-          className="min-h-11 w-full rounded-md border border-border bg-bg px-3 text-base md:min-h-9 md:text-sm"
-        />
-        {q !== "" && (
+        <div className="flex items-stretch gap-2">
+          <input
+            ref={boxRef}
+            type="search"
+            aria-label="Search"
+            placeholder="Search tasks and projects"
+            maxLength={200}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+            }}
+            className={FIELD}
+          />
+          {/* Keep Tab in the empty field. Escape dismisses the palette from
+              anywhere, and Cancel stays visible for pointer and touch input. */}
+          <button
+            type="button"
+            aria-keyshortcuts="Escape"
+            tabIndex={text.trim() === "" ? -1 : 0}
+            onClick={onClose}
+            className={BUTTON_QUIET}
+          >
+            Cancel
+          </button>
+        </div>
+        {q !== "" && q === text.trim() && (
           <div className="mt-2 max-h-[50vh] overflow-auto">
             {results.isError ? (
-              <p className="px-3 py-2 text-sm text-danger">
+              <p role="alert" className="px-3 py-2 text-sm text-danger">
                 Search is not available right now.
               </p>
             ) : hits.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-muted">
+              <p role="status" className="px-3 py-2 text-sm text-muted">
                 {results.isFetching ? "Searching…" : "Nothing found"}
               </p>
             ) : (
@@ -115,6 +132,14 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             )}
+            <Link
+              to="/search"
+              search={{ q, scope: "all" }}
+              onClick={onClose}
+              className="mt-2 flex min-h-11 items-center justify-between rounded-lg bg-accent-soft px-3 text-sm font-semibold text-accent hover:underline"
+            >
+              View all results <Icon name="arrow" />
+            </Link>
           </div>
         )}
       </div>

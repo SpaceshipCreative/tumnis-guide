@@ -1,9 +1,11 @@
 // First-run setup (P0-13): the owner's email and password, then the authenticator
 // secret shown once and its first code. Restyled and routed at /setup by P0-22.
-import { useState, type SyntheticEvent } from "react";
+import { useId, useState } from "react";
 
 import { apiFetch, problemDetail } from "../../lib/fetch";
-import { BUTTON, ERROR, FORM, INPUT, LABEL, PAGE, TITLE } from "./styles";
+import { AuthenticationCodeField } from "./AuthenticationCodeField";
+import { AuthFrame, useAuthSubmission } from "./AuthFrame";
+import { BUTTON, ERROR, FORM, INPUT, LABEL } from "./styles";
 
 interface Started {
   otpauth_uri: string;
@@ -15,23 +17,19 @@ function secretOf(uri: string): string {
 }
 
 export function SetupPage({ onDone }: { onDone: () => void }) {
+  const passwordHint = useId();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [started, setStarted] = useState<Started | null>(null);
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, submit } = useAuthSubmission();
 
-  async function start(event: SyntheticEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
+  async function start() {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const response = await apiFetch("/v1/setup", {
       method: "POST",
       body: JSON.stringify({ email, password, timezone }),
     });
-    setBusy(false);
     if (!response.ok) {
       setError(await problemDetail(response));
       return;
@@ -40,19 +38,15 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
     setStarted((await response.json()) as Started);
   }
 
-  async function confirm(event: SyntheticEvent) {
-    event.preventDefault();
+  async function confirm() {
     if (started === null) return;
-    setBusy(true);
-    setError(null);
     const response = await apiFetch("/v1/setup/totp", {
       method: "POST",
       body: JSON.stringify({
         setup_token: started.setup_token,
-        code: code.trim(),
+        code,
       }),
     });
-    setBusy(false);
     if (!response.ok) {
       setError(await problemDetail(response));
       return;
@@ -61,13 +55,15 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className={PAGE}>
-      <h1 className={TITLE}>Set up Tumnis</h1>
+    <AuthFrame title="Set up Tumnis">
       {started === null ? (
         <form
           aria-label="Set up"
           className={FORM}
-          onSubmit={(e) => void start(e)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(start);
+          }}
         >
           <label className={LABEL}>
             Email
@@ -89,6 +85,7 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
               type="password"
               autoComplete="new-password"
               minLength={12}
+              aria-describedby={passwordHint}
               required
               value={password}
               onChange={(e) => {
@@ -96,6 +93,9 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
               }}
             />
           </label>
+          <p id={passwordHint} className="-mt-3 text-sm text-muted">
+            Use at least 12 characters.
+          </p>
           <button type="submit" className={BUTTON} disabled={busy}>
             Continue
           </button>
@@ -104,31 +104,31 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
         <form
           aria-label="Two-step verification"
           className={FORM}
-          onSubmit={(e) => void confirm(e)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(confirm);
+          }}
         >
           <p>
             Add this account to your authenticator app. It is shown only once.
           </p>
           <p>
-            <a href={started.otpauth_uri}>Open in authenticator</a>
+            <a
+              className="font-medium text-accent underline"
+              href={started.otpauth_uri}
+            >
+              Open in authenticator
+            </a>
           </p>
           <p>
-            Secret: <code>{secretOf(started.otpauth_uri)}</code>
+            Secret:{" "}
+            <code className="break-all">{secretOf(started.otpauth_uri)}</code>
           </p>
-          <label className={LABEL}>
-            Authentication code
-            <input
-              className={INPUT}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              required
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-              }}
-            />
-          </label>
+          <AuthenticationCodeField
+            code={code}
+            setCode={setCode}
+            setError={setError}
+          />
           <button type="submit" className={BUTTON} disabled={busy}>
             Verify
           </button>
@@ -139,6 +139,6 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
           {error}
         </p>
       )}
-    </div>
+    </AuthFrame>
   );
 }

@@ -1,6 +1,6 @@
 // The dashboard (P0-23, FR-1.1, FR-1.2, FR-1.4, FR-1.5, UX 1): "what now?" on one screen.
 // Header with today's date in the workspace timezone and the review badge; today's
-// calendar strip (P1-10), the Today panel and the activity feed beside the project cards on a laptop (5/12 and 7/12, no page
+// calendar strip (P1-10), the Today panel and the activity feed beside the project cards on a laptop (no page
 // scroll at 1280 x 800), one column on a phone with quick add in thumb reach. Each part is
 // a card (DS-01, ADR-0012). The route loader has filled the cache, so the first render
 // has data. From 16:00 local a Close the day button opens the day-close panel (P1-18, J7)
@@ -149,36 +149,35 @@ export function DashboardPage() {
   }, [ready]);
 
   return (
-    <div className="flex flex-col gap-4 md:h-[calc(100dvh-3rem-var(--tg-header-h))]">
+    <div className="flex flex-col gap-5 lg:h-[calc(100dvh-3rem-var(--tg-header-h))] lg:min-h-[37rem]">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted">
+          <h1 className="text-2xl font-bold lg:text-[1.75rem]">Dashboard</h1>
+          <p className="mt-0.5 text-sm text-muted">
             {formatToday(new Date(), timeZone)}
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <KillSwitch />
+        <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
+          <ReviewBadge count={reviewCount.data?.count ?? 0} />
           <FocusLevel />
+          <KillSwitch />
           <CloseDayButton
             timeZone={timeZone}
             onOpen={() => {
               setPanel("close");
             }}
           />
-          <ReviewBadge count={reviewCount.data?.count ?? 0} />
         </div>
       </header>
       {guardrail ? (
         <GuardrailDashboard planDay={planDay} />
       ) : (
-        <div className="flex flex-col gap-6 md:grid md:min-h-0 md:flex-1 md:grid-cols-12">
-          <div className="flex min-h-0 flex-col gap-4 md:col-span-5">
+        <div className="flex flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col gap-4">
             {/* On a laptop the column is one screen tall: Just added gives way down to
                 its header and a row's worth, scrolling inside itself, and Today keeps
                 room for its first plan item with Accept, Swap and Remove (APP-F02). */}
-            <JustAdded onOpen={openTask} className="md:min-h-28" />
-            {planDay !== undefined && <CalendarStrip day={planDay} />}
+            <JustAdded onOpen={openTask} className="lg:min-h-28" />
             <TodayPanel
               items={today.data?.items ?? []}
               total={today.data?.total ?? 0}
@@ -186,7 +185,7 @@ export function DashboardPage() {
               unavailable={today.isError}
               pending={today.isPending}
               {...(planDay === undefined ? {} : { planDay })}
-              className="md:min-h-64 md:flex-1"
+              className="lg:min-h-64 lg:flex-1"
             />
             {plan.data && (
               <FitOfferList
@@ -195,16 +194,18 @@ export function DashboardPage() {
                 className="shrink-0"
               />
             )}
+            {planDay !== undefined && <CalendarStrip day={planDay} />}
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-col gap-4">
+            <ProjectCardGrid
+              projects={activeInBoardOrder(allProjects)}
+              timeZone={timeZone}
+              deploy={deploy}
+              unavailable={projects.isError}
+              pending={projects.isPending}
+            />
             <ActivityFeed />
           </div>
-          <ProjectCardGrid
-            projects={activeInBoardOrder(allProjects)}
-            timeZone={timeZone}
-            deploy={deploy}
-            unavailable={projects.isError}
-            pending={projects.isPending}
-            className="md:col-span-7"
-          />
         </div>
       )}
       {taskId !== undefined && (

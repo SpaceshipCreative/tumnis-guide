@@ -1,11 +1,11 @@
-// Quick add on the phone (P0-23, UX 11): a round button in the bottom third, right side
-// for the right thumb, above the bottom bar and the safe area. It opens the quick-add
-// dialog through the ui store; on a laptop `/` does. The shell's quick-add host shows it
-// on every route (P0-25). While a modal sheet is open (the phone task drawer, the Context
-// sheet) it is not shown: it would cover the sheet and sit in its Tab order (APP-15).
+// A single capture action in the desktop toolbar or the phone's bottom bar.
+// It stays out of the tab order while a modal task or context sheet is open.
 import { useSelector } from "@xstate/store-react";
 
+import { appHotkeys } from "../../lib/hotkeys";
 import { uiStore } from "../../stores/uiStore";
+import { Icon } from "../common/icons";
+import { BUTTON_PRIMARY } from "../common/ui";
 
 export function QuickAddFab() {
   const sheetOpen = useSelector(
@@ -18,22 +18,18 @@ export function QuickAddFab() {
       type="button"
       aria-label="Quick add"
       aria-keyshortcuts="/"
-      onClick={() => {
-        uiStore.trigger.openQuickAdd();
-      }}
-      className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex size-14 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-lg md:hidden"
+      aria-haspopup="dialog"
+      onClick={appHotkeys.onQuickAdd}
+      className={`${BUTTON_PRIMARY} size-11 shrink-0 self-center justify-self-center rounded-2xl px-0 md:h-10 md:min-h-10 md:w-auto md:rounded-lg md:px-3`}
     >
-      <svg
+      <Icon name="plus" className="size-6 md:size-5" />
+      <span className="hidden md:inline">Quick add</span>
+      <kbd
         aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="size-7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
+        className="hidden rounded border border-current/40 px-1.5 font-sans text-xs lg:inline"
       >
-        <path d="M12 5v14M5 12h14" />
-      </svg>
+        /
+      </kbd>
     </button>
   );
 }

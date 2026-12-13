@@ -27,5 +27,7 @@ export const Route = createFileRoute("/review")({
 
 function ReviewPage() {
   const { kind, item } = Route.useSearch();
-  return <ReviewQueue key={kind ?? ""} kind={kind} item={item} />;
+  return (
+    <ReviewQueue key={`${kind ?? ""}/${item ?? ""}`} kind={kind} item={item} />
+  );
 }

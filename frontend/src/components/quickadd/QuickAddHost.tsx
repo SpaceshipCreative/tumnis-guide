@@ -2,7 +2,7 @@
 // offline-queue actor, told ONLINE and OFFLINE by the window's events, by the page
 // becoming visible again (an iPhone waking the PWA) and by signing back in (a 401 leaves
 // its item waiting); the `/` and Mod+K shortcuts; the quick-add dialog, the search
-// palette and the phone's Quick add button; and the one place a capture the server
+// palette; and the one place a capture the server
 // refused (a conflict) is retried, edited or discarded. `<body data-offline-queue-state>`
 // mirrors the machine's state for the end-to-end tests.
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,7 +20,6 @@ import { remember } from "../../lib/undo";
 import { offlineQueueMachine } from "../../machines/offlineQueue";
 import { uiStore } from "../../stores/uiStore";
 import { SearchPalette } from "../common/SearchPalette";
-import { QuickAddFab } from "./QuickAddFab";
 import { projectQuery } from "../project/queries";
 import { QuickAddDialog } from "./QuickAddDialog";
 import type { ProjectChoice } from "./ProjectTypeahead";
@@ -224,10 +223,13 @@ export function QuickAddHost({ children }: { children: ReactNode }) {
     ? { id: current.id, name: current.name }
     : null;
 
+  const modalOpen = !bare && (quickAddOpen || searchOpen);
   return (
     <QueueContext.Provider value={actor}>
-      {children}
-      {!bare && <QuickAddFab />}
+      <div inert={modalOpen} aria-hidden={modalOpen || undefined}>
+        {children}
+        <ConflictPanel actor={actor} />
+      </div>
       {!bare && quickAddOpen && (
         <QuickAddDialog
           defaultProject={defaultProject}
@@ -243,7 +245,6 @@ export function QuickAddHost({ children }: { children: ReactNode }) {
           }}
         />
       )}
-      <ConflictPanel actor={actor} />
       <p aria-live="polite" className="sr-only">
         {status}
       </p>

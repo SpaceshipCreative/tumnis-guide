@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { dialogKeyDown } from "../../lib/focusTrap";
 import { persistent } from "../../lib/idb";
 import { uiStore } from "../../stores/uiStore";
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD } from "../common/ui";
 import { type ProjectChoice, ProjectTypeahead } from "./ProjectTypeahead";
 import { useEnqueueTask, useQueueActor } from "./queue";
 
@@ -65,7 +66,7 @@ export function QuickAddDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 sm:pt-[12dvh]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -74,12 +75,15 @@ export function QuickAddDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="w-full max-w-lg rounded-lg border border-border bg-surface p-4 shadow-xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl sm:max-h-[83dvh] sm:p-6"
         onKeyDown={(event) => {
           dialogKeyDown(event, onClose);
         }}
       >
-        <h2 id={headingId} className="mb-3 text-base font-semibold">
+        <h2
+          id={headingId}
+          className="mb-4 text-xl font-semibold tracking-tight"
+        >
           Quick add
         </h2>
         <form
@@ -103,7 +107,8 @@ export function QuickAddDialog({
                 setTitle(event.target.value);
                 if (error === "Add a title") setError(null);
               }}
-              className="min-h-11 w-full rounded-md border border-border bg-bg px-3 text-base font-normal md:min-h-9 md:text-sm"
+              placeholder="What needs doing?"
+              className={`${FIELD} font-normal`}
             />
           </label>
           <ProjectTypeahead
@@ -130,14 +135,11 @@ export function QuickAddDialog({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-11 rounded-md px-3 text-sm font-medium hover:bg-surface-muted md:min-h-9"
+              className={BUTTON_SECONDARY}
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              className="min-h-11 rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast md:min-h-9"
-            >
+            <button type="submit" className={BUTTON_PRIMARY}>
               Add
             </button>
           </div>

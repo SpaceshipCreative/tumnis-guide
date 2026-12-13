@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import { agentsGetAgentFeedOptions } from "../../api/@tanstack/react-query.gen";
 import type { AgentFeedOut, FeedRun } from "../../api/types.gen";
+import { Icon } from "../common/icons";
 
 const GROUPS: readonly [keyof AgentFeedOut, string][] = [
   ["waiting", "Waiting on you"],
@@ -50,15 +51,20 @@ export function ActivityFeed() {
   ).filter(([, runs]) => runs.length > 0);
   return (
     <details
-      className="shrink-0 rounded-xl border border-border bg-surface shadow-card"
+      className="group shrink-0 rounded-xl border border-border bg-surface shadow-card"
       onToggle={(event) => {
         setOpen(event.currentTarget.open);
       }}
     >
-      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold md:min-h-9">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold">
+        <Icon name="activity" className="size-5 text-accent" />
         Agent activity
+        <Icon
+          name="down"
+          className="ml-auto size-4 text-muted group-open:rotate-180"
+        />
       </summary>
-      <div className="border-t border-border px-4 py-3">
+      <div className="max-h-[30dvh] overflow-auto border-t border-border px-4 py-3">
         {feed.isError ? (
           <p role="alert" className="text-sm text-danger">
             The agent activity could not be loaded.

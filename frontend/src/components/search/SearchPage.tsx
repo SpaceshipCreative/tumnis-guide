@@ -65,7 +65,7 @@ function Hit({ hit }: { hit: SearchHit }) {
     </>
   );
   const className =
-    "block rounded-md px-2 py-2 hover:bg-surface-muted focus-visible:bg-surface-muted";
+    "block min-h-12 rounded-md px-2 py-3 hover:bg-surface-muted focus-visible:bg-surface-muted";
   if (hit.entity_type === "task" && hit.project_id === null) {
     return (
       <Link to="/tasks" className={className}>
@@ -215,11 +215,11 @@ export function SearchPage({
   }, [settled, q, scope, search]);
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex max-w-3xl flex-col gap-5">
       <h1 className="text-2xl font-semibold">Search</h1>
       <form
         role="search"
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-card"
         onSubmit={(event) => {
           event.preventDefault();
           if (text.trim() !== q) search(text.trim(), scope);
@@ -244,9 +244,10 @@ export function SearchPage({
           {SCOPES.map((option) => (
             <label
               key={option.value}
-              className="flex min-h-11 items-center gap-2 text-sm md:min-h-8"
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium md:min-h-8"
             >
               <input
+                className="size-4"
                 type="radio"
                 name="scope"
                 value={option.value}

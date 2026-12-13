@@ -26,6 +26,7 @@ export function CalendarStrip({ day }: CalendarStripProps) {
   return (
     <Card
       title="Calendar and free blocks"
+      icon="calendar"
       className="shrink-0"
       bodyClassName="flex min-w-0 flex-col gap-2 px-4 py-3"
     >

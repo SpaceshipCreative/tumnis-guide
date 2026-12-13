@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import type { PlanItemViewOut, PlanOut } from "../../api/types.gen";
 import { Card } from "../common/Card";
+import { Icon } from "../common/icons";
 import { BUTTON_QUIET } from "../common/ui";
 import { PlanItem } from "./PlanItem";
 import { accepted, removed, usePlanAction, useReplan } from "./planWrites";
@@ -114,12 +115,13 @@ function ReplanButton({ day }: { day: string }) {
   return (
     <button
       type="button"
-      className={`${BUTTON_QUIET} shrink-0`}
+      className={`${BUTTON_QUIET} shrink-0 gap-1.5`}
       disabled={replan.isPending}
       onClick={() => {
         replan.mutate({});
       }}
     >
+      <Icon name="refresh" className="size-4" />
       {replan.isPending ? "Re-planning…" : "Re-plan"}
     </button>
   );
@@ -176,8 +178,9 @@ export function TodayPanel({
   return (
     <Card
       title="Today"
+      icon="sun"
       className={`min-h-0 ${className}`}
-      bodyClassName="flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-4 py-2 md:overflow-y-auto"
+      bodyClassName="flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-4 py-3 lg:overflow-y-auto lg:px-5"
       action={
         <div className="flex shrink-0 items-center gap-2">
           {more > 0 && (

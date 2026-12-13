@@ -9,12 +9,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 
 import { searchTypeaheadProjectsOptions } from "../../api/@tanstack/react-query.gen";
 import { useDebounced } from "../../lib/debounce";
 import { loadKnownProjects } from "../../lib/knownProjects";
 import { queryId } from "../../lib/task-cache";
+import { FIELD, FIELD_LABEL } from "../common/ui";
 import { projectsQuery } from "../dashboard/queries";
 
 export interface ProjectChoice {
@@ -98,7 +105,11 @@ export function ProjectTypeahead({
   // The project list (the dashboard's query, so usually already cached) is what the local
   // matches come from; loading it here keeps a project findable on a route that has not
   // read it yet, and warms the cache for capture while offline.
-  useQuery({ ...projectsQuery(), retry: false });
+  const projects = useQuery({ ...projectsQuery(), retry: false });
+  // On focus offer the current project list. Once typing starts wait for a
+  // matching query, never a stale option from before the last keystroke.
+  const browsing = open && text.trim() === "";
+  const matching = typing && text.trim() === q;
   const options: ProjectChoice[] = [];
   const seen = new Set<string>();
   const server = typing
@@ -113,9 +124,21 @@ export function ProjectTypeahead({
       options.push(choice);
     }
   }
-  const shown = options.slice(0, LIMIT);
-  const expanded = typing && shown.length > 0;
+  const shown = (browsing ? (projects.data?.items ?? []) : options).slice(
+    0,
+    LIMIT,
+  );
+  const expanded = (browsing || matching) && shown.length > 0;
   const optionId = (i: number) => `${listId}-option-${String(i)}`;
+
+  const selected = active < shown.length ? active : 0;
+  const activeId = expanded ? optionId(selected) : undefined;
+  useEffect(() => {
+    const option = activeId ? document.getElementById(activeId) : null;
+    if (typeof option?.scrollIntoView === "function") {
+      option.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeId]);
 
   const pick = (choice: ProjectChoice) => {
     onChange(choice);
@@ -128,9 +151,9 @@ export function ProjectTypeahead({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (i + step + shown.length) % shown.length);
+      setActive((selected + step + shown.length) % shown.length);
     } else if (event.key === "Enter") {
-      const choice = shown[active];
+      const choice = shown[selected];
       if (choice) {
         event.preventDefault();
         pick(choice);
@@ -144,20 +167,29 @@ export function ProjectTypeahead({
   };
 
   return (
-    <div className="relative">
+    <div className={FIELD_LABEL}>
+      <label htmlFor={listId + "-field"}>Project</label>
       <input
         ref={inputRef}
+        id={listId + "-field"}
+        onFocus={() => {
+          setOpen(true);
+          setActive(0);
+        }}
+        onClick={() => {
+          setOpen(true);
+        }}
         type="text"
         role="combobox"
         aria-label="Project"
         aria-autocomplete="list"
         aria-expanded={expanded}
         aria-controls={listId}
-        aria-activedescendant={expanded ? optionId(active) : undefined}
+        aria-activedescendant={activeId}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         autoComplete="off"
-        placeholder="Project"
+        placeholder="Find a project"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -169,21 +201,21 @@ export function ProjectTypeahead({
         onBlur={() => {
           setOpen(false);
         }}
-        className="min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base md:min-h-9 md:text-sm"
+        className={`${FIELD} font-normal`}
       />
       <ul
         id={listId}
         role="listbox"
         aria-label="Projects"
         hidden={!expanded}
-        className="absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-auto rounded-md border border-border bg-surface py-1 shadow-lg"
+        className="max-h-[min(12rem,32dvh)] overflow-auto rounded-lg border border-border bg-surface p-1"
       >
         {shown.map((choice, i) => (
           <li
             key={choice.id}
             id={optionId(i)}
             role="option"
-            aria-selected={i === active}
+            aria-selected={i === selected}
             // Keep focus in the input so the list does not close before the click.
             onMouseDown={(event) => {
               event.preventDefault();
@@ -191,12 +223,19 @@ export function ProjectTypeahead({
             onClick={() => {
               pick(choice);
             }}
-            className="cursor-pointer px-3 py-2 text-sm aria-selected:bg-surface-muted"
+            className="flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm wrap-anywhere hover:bg-surface-muted aria-selected:bg-accent-soft aria-selected:text-accent"
           >
             {choice.name}
           </li>
         ))}
       </ul>
+      {matching && !expanded && !hits.isFetching && (
+        <p role="status" className="text-sm font-normal text-muted">
+          {hits.isError || hits.isPaused
+            ? "Couldn't search projects. Try again when online."
+            : "No matching projects."}
+        </p>
+      )}
     </div>
   );
 }

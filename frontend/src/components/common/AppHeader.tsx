@@ -8,9 +8,11 @@ import { useSelector } from "@xstate/store-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiError, apiWrite } from "../../lib/fetch";
+import { useIsLaptop } from "../../lib/media";
 import type { ThemeChoice } from "../../lib/theme";
 import { uiStore } from "../../stores/uiStore";
 import { reviewCountQuery } from "../dashboard/queries";
+import { QuickAddFab } from "../quickadd/QuickAddFab";
 import { accountQuery } from "../settings/queries";
 import { Icon } from "./icons";
 import { MenuButton } from "./Menu";
@@ -39,15 +41,15 @@ function SearchButton() {
         uiStore.trigger.closeQuickAdd();
         uiStore.trigger.toggleSearch({ open: true });
       }}
-      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full text-muted hover:bg-surface-muted hover:text-text md:min-h-9 md:rounded-lg md:border md:border-border md:bg-surface md:px-3 md:text-sm"
+      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full text-muted hover:bg-surface-muted hover:text-text md:min-h-10 md:w-full md:max-w-sm md:justify-start md:rounded-lg md:border md:border-border md:bg-surface-muted md:px-3 md:text-sm md:hover:border-border-strong"
     >
       <Icon name="search" />
-      <span aria-hidden="true" className="hidden md:inline">
-        Search
+      <span aria-hidden="true" className="hidden truncate md:inline">
+        Search<span className="hidden lg:inline"> tasks and projects</span>
       </span>
       <kbd
         aria-hidden="true"
-        className="hidden rounded border border-border px-1.5 font-sans text-xs text-muted md:inline"
+        className="ml-auto hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-sans text-xs text-muted md:inline"
       >
         {modK()}
       </kbd>
@@ -258,9 +260,10 @@ function AccountMenu() {
 }
 
 export function AppHeader() {
+  const laptop = useIsLaptop();
   const navOpen = useSelector(uiStore, (s) => s.context.navOpen);
   return (
-    <header className="sticky top-0 z-30 flex h-(--tg-header-h) shrink-0 items-center gap-1 border-b border-border bg-surface/90 px-2 backdrop-blur md:gap-2 md:px-8">
+    <header className="sticky top-0 z-30 flex h-(--tg-header-h) shrink-0 items-center gap-1 border-b border-border bg-surface/90 px-2 backdrop-blur md:gap-2 md:px-5 lg:px-8">
       <button
         id={MENU_BUTTON_ID}
         type="button"
@@ -274,8 +277,12 @@ export function AppHeader() {
       >
         <Icon name="menu" />
       </button>
-      <div className="flex-1" />
+      <span className="mr-auto text-lg font-bold tracking-tight md:hidden">
+        Tumnis
+      </span>
       <SearchButton />
+      <div className="hidden flex-1 md:block" />
+      {laptop && <QuickAddFab />}
       <ReviewLink />
       <HelpButton />
       <div aria-hidden="true" className="mx-1 h-6 w-px bg-border" />

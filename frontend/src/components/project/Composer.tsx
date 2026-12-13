@@ -14,7 +14,7 @@ import { zAskOut } from "../../api/zod.gen";
 import { ApiError, apiWrite, useWrite } from "../../lib/fetch";
 import { invalidateTaskViews } from "../../lib/task-cache";
 import { uiStore } from "../../stores/uiStore";
-import { BUTTON_SECONDARY } from "../common/ui";
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD } from "../common/ui";
 import { useEnqueueTask } from "../quickadd/queue";
 import { useKnowledgeUpload } from "./rail/useKnowledgeUpload";
 
@@ -77,7 +77,7 @@ export function Composer({
   return (
     <form
       aria-label="Composer"
-      className={`flex gap-2 rounded-md ${
+      className={`flex flex-wrap items-center gap-2 rounded-md ${
         dropping ? "outline-2 outline-offset-2 outline-accent" : ""
       }`}
       onDragEnter={(event) => {
@@ -117,20 +117,18 @@ export function Composer({
       <input
         type="text"
         aria-label={label}
-        placeholder={
-          asking
-            ? "Ask a question and press Enter"
-            : "Add a task and press Enter"
-        }
+        placeholder={asking ? "Ask a question" : "Add a task"}
+        disabled={ask.isPending}
         value={title}
         maxLength={asking ? 4000 : 500}
         onChange={(event) => {
           setTitle(event.target.value);
         }}
-        className="min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base md:min-h-9 md:text-sm"
+        className={`${FIELD} basis-full font-normal xl:flex-1 xl:basis-40`}
       />
       <button
         type="button"
+        disabled={ask.isPending}
         aria-pressed={asking}
         onClick={() => {
           setAsking((a) => !a);
@@ -140,6 +138,13 @@ export function Composer({
         }`}
       >
         Ask the agent
+      </button>
+      <button
+        type="submit"
+        className={`${BUTTON_PRIMARY} ml-auto`}
+        disabled={!title.trim() || ask.isPending}
+      >
+        {ask.isPending ? "Sending…" : asking ? "Send question" : "Add task"}
       </button>
     </form>
   );

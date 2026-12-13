@@ -13,17 +13,19 @@ export function NavRail() {
     <nav
       aria-label="Primary"
       data-collapsed={collapsed ? "" : undefined}
-      className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-surface py-4 transition-[width] duration-200 md:flex ${collapsed ? "w-20 px-3" : "w-64 px-4"}`}
+      className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-surface py-4 transition-[width] duration-200 md:flex ${collapsed ? "w-20 px-3" : "w-52 px-3 lg:w-60 lg:px-4"}`}
     >
       <div
-        className={`mb-6 flex h-8 items-center gap-3 ${collapsed ? "justify-center" : "px-2"}`}
+        className={`mb-9 flex h-8 items-center gap-3 ${collapsed ? "justify-center" : "px-2"}`}
       >
         <BrandMark />
-        <span className={collapsed ? "sr-only" : "text-base font-semibold"}>
+        <span
+          className={collapsed ? "sr-only" : "text-lg font-bold tracking-tight"}
+        >
           Tumnis Guide
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-1">
         <NavGroups collapsed={collapsed} />
       </div>
       <div
@@ -36,9 +38,10 @@ export function NavRail() {
           onClick={() => {
             uiStore.trigger.setSidebarCollapsed({ collapsed: !collapsed });
           }}
-          className="inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-surface-muted hover:text-text"
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium text-muted hover:bg-surface-muted hover:text-text"
         >
           <Icon name={collapsed ? "expand" : "collapse"} />
+          {!collapsed && "Collapse sidebar"}
         </button>
       </div>
     </nav>

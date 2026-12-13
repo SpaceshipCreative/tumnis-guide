@@ -10,7 +10,7 @@ const CONTROL =
 /** The main action of a form or a dialog: the accent colour. */
 export const BUTTON_PRIMARY = `${CONTROL} border-transparent bg-accent text-accent-contrast hover:bg-accent-hover`;
 /** Any other action: a white (in dark, gray-800) button with a border. */
-export const BUTTON_SECONDARY = `${CONTROL} border-border bg-surface text-text hover:border-border-strong`;
+export const BUTTON_SECONDARY = `${CONTROL} border-border bg-surface text-text hover:border-border-strong hover:bg-surface-muted`;
 /** An action that deletes or signs out: danger text, danger border on hover. */
 export const BUTTON_DANGER = `${CONTROL} border-border bg-surface text-danger hover:border-danger`;
 /** A text-only action inside a row or a toast. */
@@ -19,7 +19,7 @@ export const BUTTON_QUIET =
 
 /** Text inputs, selects and text areas. 16 px text on the phone so iOS does not zoom. */
 export const FIELD =
-  "min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-base text-text shadow-card placeholder:text-muted hover:border-border-strong focus:border-accent md:text-sm";
+  "min-h-11 w-full min-w-0 rounded-lg border border-border-strong bg-surface px-3 py-2 text-base text-text shadow-card placeholder:text-muted hover:border-muted focus:border-accent aria-invalid:border-danger md:text-sm";
 /** A label above its field. */
 export const FIELD_LABEL = "flex flex-col gap-1 text-sm font-medium";
 export const HINT = "text-sm text-muted";
@@ -31,7 +31,8 @@ export const CARD =
 /** A card's header row: its title, and an optional action on the right. */
 export const CARD_HEADER =
   "flex min-h-12 items-center justify-between gap-2 border-b border-border px-4 py-2";
-export const CARD_TITLE = "min-w-0 text-base font-semibold";
+export const CARD_TITLE =
+  "min-w-0 text-base font-semibold wrap-anywhere tracking-tight";
 export const CARD_BODY = "flex min-w-0 flex-col gap-2 p-4";
 
 export type BadgeTone =
