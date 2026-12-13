@@ -6,20 +6,9 @@ import { tasksListClientMessagesInfiniteOptions } from "../../api/@tanstack/reac
 import type { ClientMessage } from "../../api/types.gen";
 import { Card } from "../common/Card";
 import { Icon } from "../common/icons";
-import { BUTTON_QUIET, BUTTON_SECONDARY, ERROR_TEXT, HINT } from "../common/ui";
-import { formatInstant } from "../dashboard/format";
+import { BUTTON_QUIET, ERROR_TEXT, HINT } from "../common/ui";
+import { MessageRow } from "../messages/MessageRow";
 import type { ClientLink } from "./ClientForms";
-
-function sourceLink(raw: string | null) {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (url.protocol === "https:" && !url.username && !url.password) return url;
-  } catch {
-    // A missing or malformed source URL leaves the rest of the message usable.
-  }
-  return null;
-}
 
 export function ClientMessages({
   projectId,
@@ -76,60 +65,16 @@ export function ClientMessages({
       ) : (
         <>
           <ul className="divide-y divide-border">
-            {items.map((message) => {
-              const url = sourceLink(message.provider_url);
-              const name = names.get(message.contact);
-              const taskId = message.task_id;
-              return (
-                <li
-                  key={message.id}
-                  className="flex min-w-0 flex-col gap-1 py-2 text-sm wrap-anywhere"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                    <span className="font-semibold">
-                      {name ?? message.from_addr}
-                    </span>
-                    <time
-                      className="text-xs text-muted"
-                      dateTime={message.received_at}
-                    >
-                      {formatInstant(message.received_at, timezone)}
-                    </time>
-                  </div>
-                  {name && (
-                    <p className="text-xs text-muted">{message.from_addr}</p>
-                  )}
-                  <p className="font-medium">
-                    {message.subject?.trim() ? message.subject : "No subject"}
-                  </p>
-                  {message.preview && (
-                    <p className="text-muted">{message.preview}</p>
-                  )}
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      className={BUTTON_SECONDARY}
-                      onClick={() => {
-                        if (taskId) onTask(taskId);
-                        else onFollow(message);
-                      }}
-                    >
-                      {taskId ? "Open task" : "Follow up"}
-                    </button>
-                    {url && (
-                      <a
-                        className={BUTTON_QUIET}
-                        href={url.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View original on {url.hostname}
-                      </a>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+            {items.map((message) => (
+              <MessageRow
+                key={message.id}
+                message={message}
+                name={names.get(message.contact)}
+                timezone={timezone}
+                onTask={onTask}
+                onFollow={onFollow}
+              />
+            ))}
           </ul>
           {messages.isFetchNextPageError && (
             <p role="alert" className={ERROR_TEXT}>

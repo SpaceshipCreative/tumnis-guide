@@ -17,6 +17,7 @@ export type IconName =
   | "dashboard"
   | "projects"
   | "tasks"
+  | "messages"
   | "review"
   | "search"
   | "settings"
@@ -75,6 +76,12 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="3" y="3" width="14" height="14" rx="3" />
       <path d="m7 10 2 2 4-4" />
+    </>
+  ),
+  messages: (
+    <>
+      <rect x="2" y="4" width="16" height="12" rx="2" />
+      <path d="m2.5 5.5 7.5 5 7.5-5" />
     </>
   ),
   review: (

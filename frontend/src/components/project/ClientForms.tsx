@@ -277,12 +277,14 @@ export function FollowUpForm({
   clients,
   today,
   onClose,
+  onCreated,
 }: {
   projectId: string;
   message: ClientMessage | undefined;
   clients: ClientLink[];
   today: string;
   onClose: () => void;
+  onCreated?: (taskId: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const clientId = useId();
@@ -322,7 +324,12 @@ export function FollowUpForm({
     const { contact, title, due_on, message_id } = parsed.data;
     create.mutate(
       { contact, title, due_on, ...(message_id && { message_id }) },
-      { onSuccess: onClose },
+      {
+        onSuccess: (task) => {
+          onCreated?.(task.id);
+          onClose();
+        },
+      },
     );
   });
   return (

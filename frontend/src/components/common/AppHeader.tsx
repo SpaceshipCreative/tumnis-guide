@@ -1,6 +1,6 @@
 // The shell's header (DS-01, UX 6, UX 7, UX 11): on the phone the menu button for the
 // navigation drawer; then search (the Mod+K palette, P0-25), the review queue with its
-// count (the one badge, quiet at zero), help with the keyboard shortcuts, and the account
+// count, Messages on the phone, help with the keyboard shortcuts, and the account
 // menu (settings, the colour theme, close the day, sign out). Every control is 44 px on the phone.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -15,6 +15,7 @@ import { reviewCountQuery } from "../dashboard/queries";
 import { QuickAddFab } from "../quickadd/QuickAddFab";
 import { accountQuery } from "../settings/queries";
 import { Icon } from "./icons";
+import { UnreadBadge } from "./UnreadBadge";
 import { MenuButton } from "./Menu";
 
 export const MENU_BUTTON_ID = "shell-menu-button";
@@ -263,7 +264,7 @@ export function AppHeader() {
   const laptop = useIsLaptop();
   const navOpen = useSelector(uiStore, (s) => s.context.navOpen);
   return (
-    <header className="sticky top-0 z-30 flex h-(--tg-header-h) shrink-0 items-center gap-1 border-b border-border bg-surface/90 px-2 backdrop-blur md:gap-2 md:px-5 lg:px-8">
+    <header className="sticky top-0 z-30 flex h-(--tg-header-h) shrink-0 items-center gap-1 border-b border-border bg-surface/90 px-2 backdrop-blur max-[22rem]:justify-between max-[23rem]:gap-0 md:gap-2 md:px-5 lg:px-8">
       <button
         id={MENU_BUTTON_ID}
         type="button"
@@ -277,12 +278,19 @@ export function AppHeader() {
       >
         <Icon name="menu" />
       </button>
-      <span className="mr-auto text-lg font-bold tracking-tight md:hidden">
+      <span className="mr-auto text-lg font-bold tracking-tight max-[22rem]:sr-only md:hidden">
         Tumnis
       </span>
       <SearchButton />
       <div className="hidden flex-1 md:block" />
       {laptop && <QuickAddFab />}
+      {!laptop && (
+        <Link to="/messages" className={`relative ${ROUND}`}>
+          <Icon name="messages" />
+          <span className="sr-only">Messages</span>
+          <UnreadBadge compact />
+        </Link>
+      )}
       <ReviewLink />
       <HelpButton />
       <div aria-hidden="true" className="mx-1 h-6 w-px bg-border" />
