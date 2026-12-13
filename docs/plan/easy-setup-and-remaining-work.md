@@ -171,6 +171,8 @@ These work packages already exist in `docs/plan/work-packages.yaml` with their s
 | 4 | **P3-07** Proposal runs and bulk review | none | Acceptance A3.1 to A3.3; closes Phase 3 |
 | any time after 1 | **P3-11** Google Docs | A Google account to record against | none |
 
+The [communication implementation plan](communication.md) covers complementary work on saved data. P3-17 through P3-20 can proceed before live connector sessions. P3-21 builds on the verified proposal workflow.
+
 How Track B ties into easy setup:
 
 - Every connector connects from Settings > Connections by signing in, with no environment variables. P3-01 checks that each provider accepts Tumnis as an OAuth client (assumptions 1 to 4). If one does not, the fallback (a Hermes profile pushing items through `ingest_items`) needs Scott's sign-off, as P3-01 already says, and the plan for that connector changes.

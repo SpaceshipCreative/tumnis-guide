@@ -527,6 +527,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Shared frontend names (UI audit) | Under `frontend/src/components/`, `auth/AuthFrame.tsx` exports `AuthFrame` and `useAuthSubmission`, `common/PrimaryLink.tsx` exports `PrimaryLink`, `common/nav.ts` exports `pageName`, and `Card` takes an optional `icon`. The dashboard and project list share `ProjectMark` from `dashboard/ProjectCard.tsx`. Task lists share `STATUS_TONE` from `project/TaskRow.tsx`. The review queue uses the generated infinite query for `reviewQueueQuery`. See the [UI audit](UI-UX-AUDIT-2026-12-12.md). | DS-01, P0-13, P0-22 to P0-26, P1-13 |
 | Project clients (P3-15) | Expand revisions `projects_0003` (`project_links.name`) and `tasks_0012` (`tasks.client_contact`). Optional `ProjectLinkIn.name`, `TaskOut.client_contact`, `ClientMessage` and `FollowUpIn`. Signed-in project routes `GET /v1/projects/{project_id}/client-messages` and `POST /v1/projects/{project_id}/follow-ups`. |
 | Workspace Messages (P3-16) | `integrations_0008` adds `message_reads`. Signed-in endpoints under `/v1/messages` provide the list, `/unread-count`, `/{message_id}` text and `POST /{message_id}/read`. Live entity `message` invalidates the count and feeds. The `/messages` route and project Inbox share the message reader. `message.read_changed` signals a change without content. `GET /v1/meeting-notes` and `GET /v1/meeting-notes/{note_id}` show existing notes, refreshed by live entity `meeting_note`. |
+| Meeting follow-ups (P3-17) | `tasks_0013` adds `task_context_items.meeting_action_id`. Optional `MeetingDetails.follow_up` carries `MeetingFollowUp` with eligible contacts and `MeetingAction` records. `FollowUpIn.meeting` takes `MeetingActionRef`. `integrations.api.register_meeting_tasks` registers a batched task lookup. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -589,7 +590,7 @@ This is the build manual for Tumnis v1. The summary plan (`docs/IMPLEMENTATION-P
 | C · Phase 0 · Foundation | Acceptance suite detail, M0.1 to M0.6, P0-01 to P0-30 | Weeks 1 to 4 |
 | D · Phase 1 · AI core loop | Acceptance suite detail, M1.1 to M1.7, P1-01 to P1-18 | Weeks 5 to 7 |
 | E · Phase 2 · Agent layer | Acceptance suite detail, M2.1 to M2.5, P2-01 to P2-18 | Weeks 8 to 11 |
-| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-16 | Weeks 12 to 14 |
+| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-21 | Weeks 12 to 14 |
 | G · Phase 4 · Hardening | Acceptance suite detail, M4.1, P4-01 to P4-06 | Weeks 15 to 16 |
 | H · Schedule and capacity | Week-by-week order, effort per phase, parallel streams, critical path | Planning each week |
 | I · Risk register | Risks per WP with early signals and fallbacks | Weekly review |
@@ -16076,6 +16077,33 @@ cd .. && uv run --project backend python -m profiles.harness run --cases 'propos
 | T-P3-16-02 | `frontend/src/components/common/Messages.test.tsx` | Navigate from the sidebar to a matching project and read the message as plain text. The badge clears at zero and returns on Mark unread. |
 | T-P3-16-03 | `integrations/tests/integration/test_meeting_notes.py` | List existing meeting notes, fetch full text and actions on demand and avoid guessing on shared attendees. |
 | T-P3-16-04 | `frontend/src/components/common/MeetingNotes.test.tsx` | Read a meeting and its actions on the phone with a link to its likely project. |
+
+#### P3-17 · Meeting actions to client follow-ups
+
+**Goal.** Track an action from a stored note in its matched project before live sync. This is the first increment of the [communication plan](plan/communication.md). P3-06 and P3-07 still own automatic extraction and proposal review.
+
+**Interface.** Extend the session-only `GET /v1/meeting-notes/{note_id}` response with optional `follow_up` containing the current project ID, eligible client contacts and action records (ID, title, linked task ID if present). A missing or ambiguous match leaves the note readable. Extend `POST /v1/projects/{project_id}/follow-ups` with optional `meeting: {note_id, action_id}`, exclusive with `message_id`. Confirming requires the title, client and date. No provider calls. An invalid or stale match returns 404, conflicting source types return 422, and a new write for a tracked action returns 409 `meeting_action_tracked`. Normal idempotent replays return the stored response.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-17-01 | `integrations/tests/unit/test_meeting_actions.py` | In `integrations/rules.py`, reuse the address-first routing rule, collect eligible contacts and derive stable action IDs scoped to one note. Blank and duplicate lines do not create extra choices. |
+| T-P3-17-02 | `integrations/tests/integration/test_meeting_follow_ups.py` | In `integrations/api.py` and `tasks/api.py`, lock the note on confirm, recheck the match and link a tainted human task in one transaction. Preserve the ID on its context link with `tasks_0013`. Reordering, replay, ambiguity, forged input and removal are covered. Regenerate contracts. |
+| T-P3-17-03 | `frontend/src/components/messages/MeetingFollowUp.test.tsx` | Extend `MeetingNotes` and the existing `FollowUpForm`. Let the user review the project, choose the client, edit the title, set a date or cancel. Invalidate open note queries on task and project changes. Show Open task after creation. Check phone and laptop. |
+
+**Verification.** The note lock serializes concurrent confirmations for the same source through the request's existing transaction. Use [PostgreSQL row locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) and [SQLAlchemy Select.with_for_update](https://docs.sqlalchemy.org/en/21/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update). The owner module resolves task links in one page-wide query. Live refresh and [mutation invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations) keep the project Inbox and meeting view consistent.
+
+#### P3-18 to P3-21 · Communication backlog
+
+The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
+
+| WP | Deliverable | First acceptance scenario |
+| --- | --- | --- |
+| P3-18 | Client expectations and check-in dates in the project Inbox | Receiving artwork closes its reminder while the proof task stays open. |
+| P3-19 | An in-app, workspace-local communication digest | Due work rolls over at local midnight even without a mailbox. Offline reply data is labelled. |
+| P3-20 | Sourced brief from a calendar event | An attendee shared by two projects cannot silently pull either project's private context. |
+| P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
 
 #### P3-08 · Calibration page and evaluation script
 

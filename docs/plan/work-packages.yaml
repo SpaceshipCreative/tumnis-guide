@@ -991,6 +991,53 @@ phases:
       - "Read saved meeting notes and action items on a phone, independently of the unread count."
       green: "Shared incoming-message query, personal read markers, Messages page, navigation, project Inbox and saved meetings."
       done: "A signed-in user can catch up from the sidebar or phone and return to the right project."
+    - id: P3-17
+      title: Meeting actions to client follow-ups
+      size: S
+      needs: [P3-16]
+      traces: [J5, FR-2.6, FR-14.2, FR-14.3, SAF-1, UX-11]
+      red:
+      - "Matched contacts and action IDs survive reordered, repeated and whitespace-only changes."
+      - "Confirm a dated, linked task only for a live action and an eligible client. Reject wrong or ambiguous matches."
+      - "Review or cancel on a phone. Reopening a tracked action leads to the task."
+      green: "Stable action identity on task context links, signed-in follow-up writes and a review form in Meeting notes."
+      done: "A saved action can be tracked once, even without provider sign-in."
+    - id: P3-18
+      title: Waiting for client
+      size: M
+      needs: [P3-17]
+      traces: [FR-2.6, FR-14.2]
+      red:
+      - "Postpone or resolve a reminder without completing the task or changing another client's expectation."
+      green: "Project expectations with dated check-ins, source links and explicit receipt."
+      done: "Open expectations are visible across visits and remain independent of read state."
+    - id: P3-19
+      title: Daily communication digest
+      size: S
+      needs: [P3-18]
+      traces: [FR-1.1, FR-2.6, FR-14.1]
+      red:
+      - "Group due promises and check-ins by local workday. An unavailable reply feed never implies zero requests."
+      green: "Dashboard and Messages read the same dated, actionable summary."
+      done: "Each count opens its matching work, including on a phone."
+    - id: P3-20
+      title: Pre-meeting briefs
+      size: M
+      needs: [P1-10, P3-18]
+      traces: [FR-1.3, FR-2.3, FR-2.6, FR-14.2]
+      red:
+      - "Ambiguous events reveal no client details. A verified event shows only relevant, live sources."
+      green: "An on-demand calendar brief with decisions, questions, promises and client expectations."
+      done: "First and recurring meetings both have a usable brief."
+    - id: P3-21
+      title: Reconcile commitments across sources
+      size: M
+      needs: [P3-07, P3-17, P3-18]
+      traces: [J4, J5, FR-6.2, FR-14.2, FR-14.8, SAF-1]
+      red:
+      - "One task keeps both sources when a request is repeated in email. Conflicting dates require a decision."
+      green: "Review can link an existing task or confirm new work without losing either original."
+      done: "Re-import preserves the decision. Accepting one commitment never resolves an unrelated reminder."
     - id: P3-08
       title: Calibration page and evaluation script
       size: M
