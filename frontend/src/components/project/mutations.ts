@@ -9,6 +9,7 @@ import { zDocumentDto, zProjectOut, zTaskOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import {
   invalidateTaskViews,
+  invalidateMeetingViews,
   invalidateMessageViews,
   queryId,
 } from "../../lib/task-cache";
@@ -315,6 +316,7 @@ export function useUpdateProject() {
       if ("links" in v.patch) {
         // A shared address can stop matching on a different project too.
         void invalidateMessageViews(ctx.client);
+        void invalidateMeetingViews(ctx.client);
       }
     },
     onError: (error, v, _s, ctx) => {

@@ -8,11 +8,19 @@ import {
 } from "react";
 import { useForm } from "react-hook-form";
 
-import type { ClientMessage, FollowUpIn } from "../../api/types.gen";
+import type {
+  ClientMessage,
+  FollowUpIn,
+  MeetingActionRef,
+} from "../../api/types.gen";
 import { zFollowUpIn, zProjectLinkIn, zTaskOut } from "../../api/zod.gen";
-import { apiWrite, useWrite } from "../../lib/fetch";
+import { ApiError, apiWrite, useWrite } from "../../lib/fetch";
 import { dialogKeyDown } from "../../lib/focusTrap";
-import { invalidateTaskViews } from "../../lib/task-cache";
+import {
+  invalidateMeetingViews,
+  invalidateTaskViews,
+} from "../../lib/task-cache";
+import { Icon } from "../common/icons";
 import {
   BUTTON_DANGER,
   BUTTON_PRIMARY,
@@ -54,7 +62,9 @@ function InboxForm({
   useEffect(() => {
     const trigger = document.activeElement;
     form.current
-      ?.querySelector<HTMLElement>("input:not([type=radio]), textarea, button")
+      ?.querySelector<HTMLElement>(
+        "select:not(:disabled), input:not([type=radio]), textarea, button",
+      )
       ?.focus();
     return () => {
       if (trigger instanceof HTMLElement && trigger.isConnected)
@@ -271,28 +281,39 @@ export function ClientForm({
   );
 }
 
+type FollowUpSource =
+  | { message: ClientMessage | undefined; today: string; meeting?: never }
+  | {
+      meeting: MeetingActionRef & { title: string; projectName: string };
+      message?: never;
+      today?: never;
+    };
+
 export function FollowUpForm({
   projectId,
   message,
+  meeting,
   clients,
   today,
   onClose,
   onCreated,
-}: {
+}: FollowUpSource & {
   projectId: string;
-  message: ClientMessage | undefined;
   clients: ClientLink[];
-  today: string;
   onClose: () => void;
   onCreated?: (taskId: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const clientId = useId();
+  const chooseClient = meeting && clients.length > 1;
+  const TitleField = meeting ? "textarea" : "input";
   const { register, handleSubmit } = useForm<FollowUpIn>({
     defaultValues: {
-      contact: message?.contact ?? clients[0]?.value.toLowerCase() ?? "",
-      title: message?.subject?.slice(0, 500) ?? "",
-      due_on: today,
+      contact: chooseClient
+        ? ""
+        : (message?.contact ?? clients[0]?.value.toLowerCase() ?? ""),
+      title: (meeting?.title ?? message?.subject)?.slice(0, 500) ?? "",
+      due_on: today ?? "",
     },
   });
   const create = useWrite<FollowUpIn & { idempotencyKey?: string }, Task>({
@@ -306,7 +327,20 @@ export function FollowUpForm({
         schema: zTaskOut,
       }),
     onSuccess: (_task, _vars, _snap, ctx) => invalidateTaskViews(ctx.client),
-    onError: () => {
+    onError: (err, _vars, _snap, ctx) => {
+      if (
+        meeting &&
+        err instanceof ApiError &&
+        (err.status === 404 || err.problem.code === "meeting_action_tracked")
+      ) {
+        setError(
+          err.status === 404
+            ? "The meeting or its client match changed. Review the note again."
+            : "This action already has a task. Open it from the note.",
+        );
+        void invalidateMeetingViews(ctx.client);
+        return;
+      }
       setError("Could not save the follow-up. Check the client and try again.");
     },
   });
@@ -314,16 +348,27 @@ export function FollowUpForm({
     const parsed = zFollowUpIn.safeParse({
       ...values,
       ...(message && { contact: message.contact, message_id: message.id }),
-      title: values.title.trim(),
+      ...(meeting && {
+        meeting: { note_id: meeting.note_id, action_id: meeting.action_id },
+      }),
+      title: meeting
+        ? values.title.trim().replace(/\s+/g, " ")
+        : values.title.trim(),
     });
     if (!parsed.success) {
       setError("Enter a next step and follow-up date.");
       return;
     }
     setError(null);
-    const { contact, title, due_on, message_id } = parsed.data;
+    const { contact, title, due_on, message_id, meeting: source } = parsed.data;
     create.mutate(
-      { contact, title, due_on, ...(message_id && { message_id }) },
+      {
+        contact,
+        title,
+        due_on,
+        ...(message_id && { message_id }),
+        ...(source && { meeting: source }),
+      },
       {
         onSuccess: (task) => {
           onCreated?.(task.id);
@@ -343,6 +388,13 @@ export function FollowUpForm({
         void submit(event);
       }}
     >
+      {meeting && (
+        <p className="flex items-center gap-2 text-sm font-medium wrap-anywhere">
+          <Icon name="projects" className="size-4 shrink-0 text-accent" />
+          <span className="sr-only">Project</span>
+          {meeting.projectName}
+        </p>
+      )}
       <div className={FIELD_LABEL}>
         <label htmlFor={clientId}>Client</label>
         <select
@@ -352,6 +404,7 @@ export function FollowUpForm({
           className={FIELD}
           required
         >
+          {chooseClient && <option value="">Choose a client</option>}
           {clients.map((client, index) => (
             <option key={index} value={client.value.toLowerCase()}>
               {client.name ? `${client.name} · ${client.value}` : client.value}
@@ -361,7 +414,7 @@ export function FollowUpForm({
       </div>
       <label className={FIELD_LABEL}>
         Request or next step
-        <input
+        <TitleField
           {...register("title")}
           className={FIELD}
           maxLength={500}
@@ -374,8 +427,10 @@ export function FollowUpForm({
         <input {...register("due_on")} type="date" className={FIELD} required />
       </label>
       <p className={HINT}>
-        This creates a task for you in this project. Nothing is sent to the
-        client.
+        {meeting
+          ? "The original meeting note will be linked to your task."
+          : "This creates a task for you in this project."}{" "}
+        Nothing is sent to the client.
       </p>
     </InboxForm>
   );

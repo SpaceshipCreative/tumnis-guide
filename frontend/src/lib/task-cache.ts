@@ -10,6 +10,7 @@ const TASK_VIEWS = new Set([
   "tasksListTasks",
   "tasksListClientMessages",
   "tasksListMessages",
+  "meetingsGetMeetingNote",
   "tasksListJustAdded", // the dashboard's Just added list (A1.1)
   "tasksListTaskHistory", // the drawer's History (A1.1)
   "tasksGetBoard",
@@ -43,5 +44,15 @@ export function invalidateMessageViews(
   return queryClient.invalidateQueries({
     predicate: (query) =>
       LIVE_MAP.message.lists.includes(queryId(query.queryKey) ?? ""),
+  });
+}
+
+/** The suggested project and available actions depend on current client links. */
+export function invalidateMeetingViews(
+  queryClient: QueryClient,
+): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: (query) =>
+      LIVE_MAP.meeting_note.lists.includes(queryId(query.queryKey) ?? ""),
   });
 }

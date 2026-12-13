@@ -44,6 +44,7 @@ export const LIVE_MAP: Record<
       "tasksGetBoard",
       "tasksListMessages",
       "tasksListClientMessages", // a link edit or a task changes the Inbox (P3-15)
+      "meetingsGetMeetingNote",
       "tasksListRecurrence",
       "searchSearch",
       "searchTypeaheadTasks",
@@ -71,6 +72,7 @@ export const LIVE_MAP: Record<
     lists: [
       "projectsListProjects",
       "meetingsListMeetingNotes",
+      "meetingsGetMeetingNote",
       "messagesGetUnreadCount",
       "tasksListMessages",
       "tasksListClientMessages", // shared addresses can change matches in other projects

@@ -1,20 +1,113 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 
 import {
   meetingsGetMeetingNoteOptions,
   meetingsListMeetingNotesInfiniteOptions,
 } from "../../api/@tanstack/react-query.gen";
-import type { MeetingPreview } from "../../api/types.gen";
+import type { MeetingFollowUp, MeetingPreview } from "../../api/types.gen";
 import { Icon } from "../common/icons";
-import { badge, BUTTON_QUIET, ERROR_TEXT, HINT } from "../common/ui";
+import {
+  badge,
+  BUTTON_QUIET,
+  BUTTON_SECONDARY,
+  ERROR_TEXT,
+  HINT,
+} from "../common/ui";
 import { formatInstant } from "../dashboard/format";
+import { FollowUpForm } from "../project/ClientForms";
 import { FeedFooter } from "./FeedFooter";
 import { ProjectLink, SourceLink } from "./MessageRow";
 
-function NoteDetails({ id }: { id: string }) {
+function MeetingActions({
+  id,
+  projectName,
+  match,
+}: {
+  id: string;
+  projectName: string;
+  match: MeetingFollowUp;
+}) {
+  const [selected, setSelected] = useState<string>();
+  const created = useRef<string | null>(null);
+  const review = match.actions.find(
+    (action) => action.id === selected && !action.task_id,
+  );
+  return (
+    <>
+      <ul className="divide-y divide-border">
+        {match.actions.map((action) => (
+          <li
+            key={action.id}
+            className="flex items-center justify-between gap-3 py-2"
+          >
+            <span className="min-w-0">{action.title}</span>
+            {action.task_id ? (
+              <Link
+                ref={(link) => {
+                  // The dialog's original trigger is replaced when the task arrives.
+                  if (
+                    link &&
+                    (selected === action.id ||
+                      created.current === action.task_id)
+                  ) {
+                    created.current = null;
+                    link.focus();
+                    setSelected(undefined);
+                  }
+                }}
+                to="/projects/$projectId"
+                params={{ projectId: match.project_id }}
+                search={{ view: "inbox", task: action.task_id }}
+                className={`${BUTTON_QUIET} shrink-0`}
+                aria-label={`Open task for ${action.title}`}
+              >
+                Open task
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className={`${BUTTON_SECONDARY} shrink-0`}
+                aria-label={`Follow up on ${action.title}`}
+                onClick={() => {
+                  setSelected(action.id);
+                }}
+              >
+                Follow up
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {review && (
+        <FollowUpForm
+          projectId={match.project_id}
+          clients={match.contacts.map((value) => ({
+            kind: value.includes("@") ? "person" : "domain",
+            value,
+          }))}
+          meeting={{
+            note_id: id,
+            action_id: review.id,
+            title: review.title,
+            projectName,
+          }}
+          onCreated={(taskId) => {
+            created.current = taskId;
+          }}
+          onClose={() => {
+            setSelected(undefined);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function NoteDetails({ preview }: { preview: MeetingPreview }) {
   const note = useQuery({
-    ...meetingsGetMeetingNoteOptions({ path: { note_id: id } }),
+    ...meetingsGetMeetingNoteOptions({ path: { note_id: preview.id } }),
     gcTime: 0,
     retry: false,
   });
@@ -39,7 +132,8 @@ function NoteDetails({ id }: { id: string }) {
         </button>
       </div>
     );
-  const { attendees, body_text, action_items, provider_url } = note.data;
+  const { attendees, body_text, action_items, provider_url, follow_up } =
+    note.data;
   return (
     <div className="flex flex-col items-start gap-3 rounded-lg bg-surface-muted p-4 text-sm leading-relaxed">
       {attendees.length > 0 && (
@@ -55,13 +149,24 @@ function NoteDetails({ id }: { id: string }) {
         </p>
       </div>
       {action_items.length > 0 && (
-        <div className="max-w-full">
+        <div className="w-full">
           <h3 className="font-semibold">Action items</h3>
-          <ul className="list-disc space-y-1 pl-5 marker:text-accent">
-            {action_items.map((action, index) => (
-              <li key={index}>{action}</li>
-            ))}
-          </ul>
+          {follow_up &&
+          follow_up.project_id === preview.project_id &&
+          preview.project_name ? (
+            <MeetingActions
+              key={follow_up.project_id}
+              id={preview.id}
+              projectName={preview.project_name}
+              match={follow_up}
+            />
+          ) : (
+            <ul className="list-disc space-y-1 pl-5 marker:text-accent">
+              {action_items.map((action, index) => (
+                <li key={index}>{action}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       <SourceLink raw={provider_url} />
@@ -111,7 +216,7 @@ function Meeting({
           />
         </button>
       </h2>
-      {open && <NoteDetails id={note.id} />}
+      {open && <NoteDetails preview={note} />}
       {note.project_id && note.project_name ? (
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
           Suggested project
