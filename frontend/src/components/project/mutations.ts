@@ -306,8 +306,15 @@ export function useUpdateProject() {
       });
       return project as ProjectOut;
     },
-    onSuccess: (project, _v, _s, ctx) => {
+    onSuccess: (project, v, _s, ctx) => {
       ctx.client.setQueryData(projectQuery(project.id).queryKey, project);
+      if ("links" in v.patch) {
+        // A shared address can stop matching on a different project too.
+        void ctx.client.invalidateQueries({
+          predicate: (query) =>
+            queryId(query.queryKey) === "tasksListClientMessages",
+        });
+      }
     },
     onError: (error, v, _s, ctx) => {
       const current =

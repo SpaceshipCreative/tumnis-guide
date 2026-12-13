@@ -300,6 +300,12 @@ function TaskDetails({
         </dd>
         <dt className="text-muted">Due</dt>
         <dd>{task.due_on ? formatDay(task.due_on) : "No due date"}</dd>
+        {task.client_contact && (
+          <>
+            <dt className="text-muted">Client</dt>
+            <dd className="wrap-anywhere">{task.client_contact}</dd>
+          </>
+        )}
       </dl>
       <FirstActionLine task={task} />
       <Criteria text={task.acceptance_criteria} />

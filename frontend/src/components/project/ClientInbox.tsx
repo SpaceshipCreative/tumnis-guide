@@ -2,6 +2,8 @@
 // completion and rescheduling. There is no separate copy of either in the Inbox.
 import { useState } from "react";
 
+import type { ClientMessage } from "../../api/types.gen";
+import { ClientMessages } from "./ClientMessages";
 import { Card } from "../common/Card";
 import {
   badge,
@@ -16,7 +18,7 @@ import { ClientForm, type ClientLink, FollowUpForm } from "./ClientForms";
 import type { Project, Task } from "./types";
 
 type Editor =
-  | { kind: "follow" }
+  | { kind: "follow"; message?: ClientMessage }
   | { kind: "add" | "edit" | "remove"; project: Project; link?: ClientLink };
 
 function DueDate({ day, today }: { day: string | null; today: string }) {
@@ -149,12 +151,14 @@ function FollowUps({
 
 export default function ClientInbox({
   project,
+  timezone,
   tasks,
   failed,
   today,
   onTask,
 }: {
   project: Project;
+  timezone: string;
   tasks: Task[] | undefined;
   failed: boolean;
   today: string;
@@ -267,11 +271,23 @@ export default function ClientInbox({
           </button>
         )}
       </Card>
+      {clients.length > 0 && (
+        <ClientMessages
+          projectId={project.id}
+          clients={clients}
+          timezone={timezone}
+          onFollow={(message) => {
+            setEditor({ kind: "follow", message });
+          }}
+          onTask={onTask}
+        />
+      )}
       {editor &&
         (editor.kind === "follow" ? (
           <FollowUpForm
             projectId={project.id}
             clients={clients}
+            message={editor.message}
             today={today}
             onClose={close}
           />

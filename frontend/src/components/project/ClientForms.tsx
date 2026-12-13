@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useForm } from "react-hook-form";
 
-import type { FollowUpIn } from "../../api/types.gen";
+import type { ClientMessage, FollowUpIn } from "../../api/types.gen";
 import { zFollowUpIn, zProjectLinkIn, zTaskOut } from "../../api/zod.gen";
 import { apiWrite, useWrite } from "../../lib/fetch";
 import { dialogKeyDown } from "../../lib/focusTrap";
@@ -273,11 +273,13 @@ export function ClientForm({
 
 export function FollowUpForm({
   projectId,
+  message,
   clients,
   today,
   onClose,
 }: {
   projectId: string;
+  message: ClientMessage | undefined;
   clients: ClientLink[];
   today: string;
   onClose: () => void;
@@ -286,8 +288,8 @@ export function FollowUpForm({
   const clientId = useId();
   const { register, handleSubmit } = useForm<FollowUpIn>({
     defaultValues: {
-      contact: clients[0]?.value.toLowerCase() ?? "",
-      title: "",
+      contact: message?.contact ?? clients[0]?.value.toLowerCase() ?? "",
+      title: message?.subject?.slice(0, 500) ?? "",
       due_on: today,
     },
   });
@@ -309,6 +311,7 @@ export function FollowUpForm({
   const submit = handleSubmit((values) => {
     const parsed = zFollowUpIn.safeParse({
       ...values,
+      ...(message && { contact: message.contact, message_id: message.id }),
       title: values.title.trim(),
     });
     if (!parsed.success) {
@@ -316,8 +319,9 @@ export function FollowUpForm({
       return;
     }
     setError(null);
+    const { contact, title, due_on, message_id } = parsed.data;
     create.mutate(
-      { ...values, title: parsed.data.title },
+      { contact, title, due_on, ...(message_id && { message_id }) },
       { onSuccess: onClose },
     );
   });
@@ -336,6 +340,7 @@ export function FollowUpForm({
         <label htmlFor={clientId}>Client</label>
         <select
           id={clientId}
+          disabled={!!message}
           {...register("contact")}
           className={FIELD}
           required

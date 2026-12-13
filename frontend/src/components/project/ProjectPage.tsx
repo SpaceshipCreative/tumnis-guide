@@ -213,6 +213,7 @@ export function ProjectPage({
                   key={projectId}
                   project={project.data}
                   today={day}
+                  timezone={timezone}
                   tasks={followUps}
                   failed={tasks.isError}
                   onTask={onTask}
