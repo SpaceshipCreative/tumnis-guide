@@ -55,12 +55,25 @@ function ConnectionsForm({ project }: { project: Project }) {
         const kept = (project.links ?? []).filter(
           (l) => l.kind !== "person" && l.kind !== "domain",
         );
+        // The bulk editor shares these addresses with the Inbox. Retain names
+        // when an unrelated field changes or the address is capitalized.
+        const contacts = (kind: "person" | "domain", text: string) =>
+          lines(text).map((value) => {
+            const previous = project.links?.find(
+              (link) =>
+                link.kind === kind &&
+                link.value.toLowerCase() === value.toLowerCase(),
+            );
+            return previous?.name
+              ? { kind, value, name: previous.name }
+              : { kind, value };
+          });
         update.mutate({
           project,
           patch: {
             links: [
-              ...lines(people).map((value) => ({ kind: "person", value })),
-              ...lines(domains).map((value) => ({ kind: "domain", value })),
+              ...contacts("person", people),
+              ...contacts("domain", domains),
               ...kept,
             ],
             code_path: codePath.trim() === "" ? null : codePath.trim(),

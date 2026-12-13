@@ -4,7 +4,6 @@ test(
   "T-P3-15-02 a project keeps its clients and dated follow-ups between visits",
   { tag: ["@P3-15", "@FR-2.1", "@FR-2.6"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const id = await projectIdByName(page.request, "Acme brand refresh");
     await page.goto(`/projects/${id}?view=inbox`);
     const clients = page.getByRole("region", { name: "Clients", exact: true });

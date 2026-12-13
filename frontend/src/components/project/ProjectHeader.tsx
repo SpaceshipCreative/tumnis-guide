@@ -4,6 +4,7 @@
 // archived project says so beside its health.
 import type { AgentProfileOut } from "../../api/types.gen";
 import { formatDay, formatMinutes } from "../dashboard/format";
+import { badge, BUTTON_QUIET } from "../common/ui";
 import { HealthBadge } from "../dashboard/HealthBadge";
 import { ArchiveBadge } from "./ArchiveProject";
 import type { TaskLite } from "./grouping";
@@ -26,10 +27,14 @@ export function ProjectHeader({
   project,
   today,
   agent,
+  onClients,
+  due = 0,
 }: {
   project: Project;
   today: readonly TaskLite[];
   agent?: Pick<AgentProfileOut, "status"> | undefined;
+  onClients?: (() => void) | undefined;
+  due?: number;
 }) {
   const total = today.reduce((sum, t) => sum + (t.estimate_minutes ?? 0), 0);
   return (
@@ -40,6 +45,16 @@ export function ProjectHeader({
         </h1>
         <HealthBadge health={project.health} />
         <ArchiveBadge project={project} />
+        {onClients && (
+          <button
+            type="button"
+            onClick={onClients}
+            className={`${BUTTON_QUIET} gap-2`}
+          >
+            Clients
+            {due > 0 && <span className={badge("warning")}>{due} due</span>}
+          </button>
+        )}
       </div>
       {project.goal && <p className="text-muted">{project.goal}</p>}
       <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">

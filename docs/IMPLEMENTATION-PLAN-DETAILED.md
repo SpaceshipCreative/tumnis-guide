@@ -16051,7 +16051,7 @@ cd .. && uv run --project backend python -m profiles.harness run --cases 'propos
 
 #### P3-15 · Project clients and follow-ups
 
-**Scope.** FR-2.1, FR-2.6, FR-14.2, SAF-1. A client is a named person linked by email or a company linked by domain. Keep the project's original client field and existing unnamed links. A follow-up is a human task due on a chosen day. Completion, rescheduling and reopening use the task drawer. Unlinking a client stops matching and leaves work intact.
+**Scope.** FR-2.1, FR-2.6, FR-14.2, SAF-1. A client is a named person linked by email or a company linked by domain. Keep the project's original client field and existing unnamed links. A follow-up is a human task due on a chosen day. Open the task drawer to start or complete work. The Inbox reflects the task's current due date and status. Unlinking a client stops matching and leaves work intact.
 
 **Boundaries.** Show only unambiguous incoming canonical messages to a signed-in user. Exact addresses take precedence over exact domains. Never assign a project, run an agent or send a reply from this view. Clicking through to a source and choosing to track a request are separate actions. Link the source through a tainted ContextItem. P3-06 still owns automatic matching and review. P3-01 and P3-03 still own live Inbox Zero consent and ingestion. [Inbox Zero](https://github.com/elie222/inbox-zero) owns mail and Reply Zero. Its [MCP reference](https://docs.getinboxzero.com/api-reference/mcp) lists optional send access. Tumnis must never request it.
 

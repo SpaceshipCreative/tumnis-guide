@@ -239,7 +239,8 @@ Then, in the app:
 - **Daily plan.** At 08:30 on weekdays Tumnis proposes the day's plan from your tasks; accept it, swap a task or remove one. From 16:00, **Close the day** wraps it up.
 - **Focus.** The focus bar shows the one next step. Pick how hard Tumnis keeps you on it: quiet, nudge, coach or guardrail (guardrail notices detours and offers the way back). Press **Stuck** and the project's agent works on a first step: it splits off a small subtask or takes the step itself, and if nothing comes back in time you get the task's first action with a 10-minute timer.
 - **Review.** `/review` is the queue of what waits for you, such as agent results to accept. Accepting the result of a run started from **Stuck** marks that step done and keeps the task in progress; rejecting it reopens the step with your reason.
-- **Inbox and Activity.** Per project, the Inbox shows what arrived and Activity what happened; **Ask the agent** sends a question to the project's agent.
+- **Clients and follow-ups.** Open a project and choose **Clients** or **Inbox**. Choose **Add client** for a person (email) or company (domain). Use **Add follow-up** to turn a request or check-in into a task with a due date. The project header counts open follow-ups due today or overdue. Open a follow-up to work on it in the task drawer. Removing a client leaves existing tasks in place.
+- **Inbox and Activity.** The Inbox also shows task proposals. Activity shows what happened in the project. **Ask the agent** sends a question to the project's agent.
 - **Search.** The Search page (`/search`), or Ctrl+K (Cmd+K on a Mac) on any screen, finds tasks and projects.
 
 ## Connect sources
