@@ -8,6 +8,7 @@ backfill window (Data flow rule 3), the sync cadence with failure backoff, and e
 provider's request limit.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -28,6 +29,25 @@ def client_owners(links: Iterable[tuple[UUID, str]]) -> dict[str, UUID | None]:
         if owners.setdefault(key, project_id) != project_id:
             owners[key] = None
     return owners
+
+
+def meeting_project(
+    attendees: Iterable[str],
+    addresses: Mapping[str, UUID | None],
+    domains: Mapping[str, UUID | None],
+) -> UUID | None:
+    """Suggest a project only when every matched attendee points to the same one."""
+    matched: set[UUID | None] = set()
+    for attendee in attendees:
+        sender = attendee.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+", sender):
+            continue
+        domain = sender.split("@")[1]
+        if sender in addresses:
+            matched.add(addresses[sender])
+        elif domain in domains:
+            matched.add(domains[domain])
+    return next(iter(matched)) if len(matched) == 1 else None
 
 
 NON_INCOMING: Final = ("sent", "draft", "drafts", "outbox", "spam", "trash")

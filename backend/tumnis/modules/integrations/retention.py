@@ -434,6 +434,8 @@ async def _take(s: AsyncSession, scope: Scope, limit: int) -> tuple[str, list[UU
         await s.execute(delete(t).where(t.c.id.in_(ids)))
         if record_type == "message":
             mark_changed(s, "message", ids[0])
+        elif record_type == "note":
+            mark_changed(s, "meeting_note", ids[0])
         return record_type, ids, {r.raw_payload_id for r in rows if r.raw_payload_id}
     return ORDER[0], [], set()
 

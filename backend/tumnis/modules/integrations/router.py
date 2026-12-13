@@ -30,6 +30,7 @@ from tumnis.core.audit_router import require_session
 from tumnis.core.clock import Clock
 from tumnis.core.errors import ProblemError
 from tumnis.core.idempotency import SessionDep
+from tumnis.core.pagination import Page, PageParams, page_params
 from tumnis.core.routing import RoutePolicy, public_base_url, route_policy, v1_router
 from tumnis.core.tenancy import WorkspaceContext
 from tumnis.modules.integrations import api
@@ -52,6 +53,20 @@ def _clock(request: Request) -> Clock:
 
 def _base_url(request: Request) -> str:
     return public_base_url(request)
+
+
+@router.get("/meeting-notes", tags=["meetings"])
+@route_policy(RoutePolicy(auth="session", paginated=True))
+async def list_meeting_notes(
+    session: SessionDep, page: Annotated[PageParams, Depends(page_params)]
+) -> Page[api.MeetingPreview]:
+    return await api.list_meeting_notes(session, cursor=page.cursor, limit=page.limit)
+
+
+@router.get("/meeting-notes/{note_id}", tags=["meetings"])
+@route_policy(READ)
+async def get_meeting_note(note_id: UUID, session: SessionDep) -> api.MeetingDetails:
+    return await api.get_meeting_note(session, note_id)
 
 
 @router.get("/messages/unread-count", tags=["messages"])

@@ -122,6 +122,8 @@ import {
   knowledgeUpdateDocument,
   knowledgeUploadDocument,
   knowledgeUseExistingFolder,
+  meetingsGetMeetingNote,
+  meetingsListMeetingNotes,
   messagesGetMessage,
   messagesGetUnreadCount,
   messagesSetMessageRead,
@@ -536,6 +538,12 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderError,
   KnowledgeUseExistingFolderResponse,
+  MeetingsGetMeetingNoteData,
+  MeetingsGetMeetingNoteError,
+  MeetingsGetMeetingNoteResponse,
+  MeetingsListMeetingNotesData,
+  MeetingsListMeetingNotesError,
+  MeetingsListMeetingNotesResponse,
   MessagesGetMessageData,
   MessagesGetMessageError,
   MessagesGetMessageResponse,
@@ -3957,6 +3965,115 @@ export const knowledgeSearchInfiniteOptions = (
   );
   return opts as Omit<typeof opts, "initialData">;
 };
+
+export const meetingsListMeetingNotesQueryKey = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) => createQueryKey("meetingsListMeetingNotes", options);
+
+/**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotesOptions = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) =>
+  queryOptions<
+    MeetingsListMeetingNotesResponse,
+    MeetingsListMeetingNotesError,
+    MeetingsListMeetingNotesResponse,
+    ReturnType<typeof meetingsListMeetingNotesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await meetingsListMeetingNotes({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: meetingsListMeetingNotesQueryKey(options),
+  });
+
+export const meetingsListMeetingNotesInfiniteQueryKey = (
+  options?: Options<MeetingsListMeetingNotesData>,
+): QueryKey<Options<MeetingsListMeetingNotesData>> =>
+  createQueryKey("meetingsListMeetingNotes", options, true);
+
+/**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotesInfiniteOptions = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    MeetingsListMeetingNotesResponse,
+    MeetingsListMeetingNotesError,
+    InfiniteData<MeetingsListMeetingNotesResponse>,
+    QueryKey<Options<MeetingsListMeetingNotesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<MeetingsListMeetingNotesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<MeetingsListMeetingNotesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await meetingsListMeetingNotes({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: meetingsListMeetingNotesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+export const meetingsGetMeetingNoteQueryKey = (
+  options: Options<MeetingsGetMeetingNoteData>,
+) => createQueryKey("meetingsGetMeetingNote", options);
+
+/**
+ * Get Meeting Note
+ */
+export const meetingsGetMeetingNoteOptions = (
+  options: Options<MeetingsGetMeetingNoteData>,
+) =>
+  queryOptions<
+    MeetingsGetMeetingNoteResponse,
+    MeetingsGetMeetingNoteError,
+    MeetingsGetMeetingNoteResponse,
+    ReturnType<typeof meetingsGetMeetingNoteQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await meetingsGetMeetingNote({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: meetingsGetMeetingNoteQueryKey(options),
+  });
 
 export const tasksListMessagesQueryKey = (
   options?: Options<TasksListMessagesData>,

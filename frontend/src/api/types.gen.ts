@@ -2286,6 +2286,62 @@ export type McpServerInfo = {
 };
 
 /**
+ * MeetingDetails
+ */
+export type MeetingDetails = {
+  /**
+   * Action Items
+   */
+  action_items: Array<string>;
+  /**
+   * Attendees
+   */
+  attendees: Array<string>;
+  /**
+   * Body Text
+   */
+  body_text: string | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+};
+
+/**
+ * MeetingPreview
+ */
+export type MeetingPreview = {
+  /**
+   * Action Count
+   */
+  action_count: number;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Occurred At
+   */
+  occurred_at: string;
+  /**
+   * Project Id
+   */
+  project_id?: string | null;
+  /**
+   * Project Name
+   */
+  project_name?: string | null;
+  /**
+   * Provider
+   */
+  provider: string;
+  /**
+   * Title
+   */
+  title: string | null;
+};
+
+/**
  * MessageBody
  */
 export type MessageBody = {
@@ -2680,6 +2736,20 @@ export type PageKnowledgeHit = {
    * Items
    */
   items: Array<KnowledgeHit>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
+ * Page[MeetingPreview]
+ */
+export type PageMeetingPreview = {
+  /**
+   * Items
+   */
+  items: Array<MeetingPreview>;
   /**
    * Next Cursor
    */
@@ -12409,6 +12479,130 @@ export type KnowledgeSearchResponses = {
 
 export type KnowledgeSearchResponse =
   KnowledgeSearchResponses[keyof KnowledgeSearchResponses];
+
+export type MeetingsListMeetingNotesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/meeting-notes";
+};
+
+export type MeetingsListMeetingNotesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MeetingsListMeetingNotesError =
+  MeetingsListMeetingNotesErrors[keyof MeetingsListMeetingNotesErrors];
+
+export type MeetingsListMeetingNotesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageMeetingPreview;
+};
+
+export type MeetingsListMeetingNotesResponse =
+  MeetingsListMeetingNotesResponses[keyof MeetingsListMeetingNotesResponses];
+
+export type MeetingsGetMeetingNoteData = {
+  body?: never;
+  path: {
+    /**
+     * Note Id
+     */
+    note_id: string;
+  };
+  query?: never;
+  url: "/v1/meeting-notes/{note_id}";
+};
+
+export type MeetingsGetMeetingNoteErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MeetingsGetMeetingNoteError =
+  MeetingsGetMeetingNoteErrors[keyof MeetingsGetMeetingNoteErrors];
+
+export type MeetingsGetMeetingNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: MeetingDetails;
+};
+
+export type MeetingsGetMeetingNoteResponse =
+  MeetingsGetMeetingNoteResponses[keyof MeetingsGetMeetingNoteResponses];
 
 export type TasksListMessagesData = {
   body?: never;

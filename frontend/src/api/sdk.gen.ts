@@ -343,6 +343,12 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderErrors,
   KnowledgeUseExistingFolderResponses,
+  MeetingsGetMeetingNoteData,
+  MeetingsGetMeetingNoteErrors,
+  MeetingsGetMeetingNoteResponses,
+  MeetingsListMeetingNotesData,
+  MeetingsListMeetingNotesErrors,
+  MeetingsListMeetingNotesResponses,
   MessagesGetMessageData,
   MessagesGetMessageErrors,
   MessagesGetMessageResponses,
@@ -696,6 +702,8 @@ import {
   zKnowledgeUpdateDocumentResponse,
   zKnowledgeUploadDocumentResponse,
   zKnowledgeUseExistingFolderResponse,
+  zMeetingsGetMeetingNoteResponse,
+  zMeetingsListMeetingNotesResponse,
   zMessagesGetMessageResponse,
   zMessagesGetUnreadCountResponse,
   zMessagesSetMessageReadResponse,
@@ -3014,6 +3022,48 @@ export const knowledgeSearch = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zKnowledgeSearchResponse.parseAsync(data),
     url: "/v1/knowledge/search",
+    ...options,
+  });
+
+/**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotes = <ThrowOnError extends boolean = false>(
+  options?: Options<MeetingsListMeetingNotesData, ThrowOnError>,
+): RequestResult<
+  MeetingsListMeetingNotesResponses,
+  MeetingsListMeetingNotesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    MeetingsListMeetingNotesResponses,
+    MeetingsListMeetingNotesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMeetingsListMeetingNotesResponse.parseAsync(data),
+    url: "/v1/meeting-notes",
+    ...options,
+  });
+
+/**
+ * Get Meeting Note
+ */
+export const meetingsGetMeetingNote = <ThrowOnError extends boolean = false>(
+  options: Options<MeetingsGetMeetingNoteData, ThrowOnError>,
+): RequestResult<
+  MeetingsGetMeetingNoteResponses,
+  MeetingsGetMeetingNoteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    MeetingsGetMeetingNoteResponses,
+    MeetingsGetMeetingNoteErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMeetingsGetMeetingNoteResponse.parseAsync(data),
+    url: "/v1/meeting-notes/{note_id}",
     ...options,
   });
 

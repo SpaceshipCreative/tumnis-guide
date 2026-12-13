@@ -24,7 +24,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-16")
 @pytest.mark.req("FR-14.1", "FR-14.3", "FR-2.6")
-@pytest.mark.xfail(strict=True, reason="spec:P3-16")
 async def test_saved_meetings_show_actions_and_only_suggest_unambiguous_projects(
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

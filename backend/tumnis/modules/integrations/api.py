@@ -338,14 +338,21 @@ def _read_by_me(message_id: UUID | ColumnElement[Any]) -> ColumnElement[bool]:
     return and_(_reads.c.message_id == message_id, _reads.c.created_by == func.app.current_actor())
 
 
-async def _message_query(
-    s: AsyncSession, project_id: UUID | None = None
-) -> tuple[Select[Any], dict[str, UUID | None]]:
-    """One eligibility check for the badge, both lists, opening and changing read state."""
+async def _client_owners(
+    s: AsyncSession,
+) -> tuple[dict[str, UUID | None], dict[str, UUID | None]]:
     people = await projects.links_of_kind(s, "person")
     domains = await projects.links_of_kind(s, "domain")
     addresses = rules.client_owners((p.project_id, p.value) for p in people)
     companies = rules.client_owners((d.project_id, d.value) for d in domains)
+    return addresses, companies
+
+
+async def _message_query(
+    s: AsyncSession, project_id: UUID | None = None
+) -> tuple[Select[Any], dict[str, UUID | None]]:
+    """One eligibility check for the badge, both lists, opening and changing read state."""
+    addresses, companies = await _client_owners(s)
 
     def included(owners: dict[str, UUID | None]) -> list[str]:
         return [key for key, owner in owners.items() if project_id is None or owner == project_id]
@@ -458,6 +465,79 @@ async def client_messages(
             if message.project_id:
                 message.project_name = names.get(message.project_id)
     return page
+
+
+class MeetingPreview(BaseModel):
+    id: UUID
+    title: str | None
+    occurred_at: datetime
+    provider: str
+    action_count: int
+    project_id: UUID | None = None
+    project_name: str | None = None
+    # Used to suggest a project. The list response never includes the attendee list.
+    attendees: list[str] = Field(exclude=True)
+
+
+class MeetingDetails(BaseModel):
+    attendees: list[str]
+    action_items: list[str]
+    body_text: str | None
+    provider_url: str | None
+
+
+def _live_notes() -> Select[Any]:
+    n = _TABLES["note"].c
+    return (
+        select(n.id)
+        .join(_connections, n.connection_id == _connections.c.id)
+        .where(n.deleted_at.is_(None), _connections.c.deleted_at.is_(None))
+    )
+
+
+async def list_meeting_notes(
+    s: AsyncSession, *, cursor: str | None, limit: int
+) -> Page[MeetingPreview]:
+    """Page through saved canonical notes without asking a provider for more data."""
+    n = _TABLES["note"].c
+    occurred = func.coalesce(n.start_at, n.fetched_at)
+    page = await paginate(
+        s,
+        _live_notes().add_columns(
+            n.title,
+            n.attendees,
+            _connections.c.provider,
+            occurred.label("occurred_at"),
+            func.jsonb_array_length(n.action_items).label("action_count"),
+        ),
+        keys=[SortKey(occurred)],
+        id_col=n.id,
+        cursor=cursor,
+        limit=limit,
+        model=MeetingPreview,
+        descending=True,
+    )
+    if not page.items:
+        return page
+    addresses, domains = await _client_owners(s)
+    for note in page.items:
+        note.project_id = rules.meeting_project(note.attendees, addresses, domains)
+    names = await projects.project_names(
+        s, (note.project_id for note in page.items if note.project_id)
+    )
+    for note in page.items:
+        if note.project_id:
+            note.project_name = names.get(note.project_id)
+    return page
+
+
+async def get_meeting_note(s: AsyncSession, note_id: UUID) -> MeetingDetails:
+    n = _TABLES["note"].c
+    query = _live_notes().add_columns(n.attendees, n.body_text, n.action_items, n.provider_url)
+    row = (await s.execute(query.where(n.id == note_id))).mappings().one_or_none()
+    if row is None:
+        raise NotFound("notes", note_id)
+    return MeetingDetails.model_validate(row)
 
 
 async def message_task_owners(
@@ -644,6 +724,13 @@ async def _thread_ids(
     return dict(rows.all())
 
 
+def _refresh_communication(s: AsyncSession, record_type: str, connection_id: UUID) -> None:
+    if record_type == "message":
+        mark_changed(s, "message", connection_id)
+    elif record_type == "note":
+        mark_changed(s, "meeting_note", connection_id)
+
+
 async def ingest_page(
     ctx: WorkspaceContext,
     connection_id: UUID,
@@ -687,16 +774,16 @@ async def ingest_page(
                 conflict=_PEOPLE_KEY if record_type == "person" else CANONICAL_KEY,
             )
             stats += changes
-            if record_type == "message" and changes.changed_ids:
-                mark_changed(s, "message", connection_id)
+            if changes.changed_ids:
+                _refresh_communication(s, record_type, connection_id)
         deleted = 0
         for record_type in _OWN_ORDER:
             removed = await soft_delete_records(
                 s, _TABLES[record_type], connection_id, page.deleted
             )
             deleted += removed
-            if record_type == "message" and removed:
-                mark_changed(s, "message", connection_id)
+            if removed:
+                _refresh_communication(s, record_type, connection_id)
     return IngestResult(
         raw_stored=len(raw_ids),
         inserted=stats.inserted,
@@ -1660,6 +1747,7 @@ async def disconnect(
         )
         if row.kind in ("email", "chat"):
             mark_changed(s, "message", connection_id)
+        mark_changed(s, "meeting_note", connection_id)
         await audit.record(
             s,
             "connector.disconnected",

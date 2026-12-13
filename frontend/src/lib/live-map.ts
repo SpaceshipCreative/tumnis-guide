@@ -6,6 +6,7 @@ export type LiveEntity =
   | "task"
   | "project"
   | "message"
+  | "meeting_note"
   | "review_item"
   | "settings"
   | "api_key"
@@ -69,6 +70,7 @@ export const LIVE_MAP: Record<
     ],
     lists: [
       "projectsListProjects",
+      "meetingsListMeetingNotes",
       "messagesGetUnreadCount",
       "tasksListMessages",
       "tasksListClientMessages", // shared addresses can change matches in other projects
@@ -91,6 +93,11 @@ export const LIVE_MAP: Record<
       "tasksListMessages",
       "tasksListClientMessages",
     ],
+  },
+  // A note sync or purge can change both the list and any open meeting.
+  meeting_note: {
+    details: [],
+    lists: ["meetingsListMeetingNotes", "meetingsGetMeetingNote"],
   },
   // The review badge (P0-18) and the review queue (P1-13).
   review_item: {

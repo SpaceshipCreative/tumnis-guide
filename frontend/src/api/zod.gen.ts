@@ -868,6 +868,29 @@ export const zMcpServerInfo = z.object({
 });
 
 /**
+ * MeetingDetails
+ */
+export const zMeetingDetails = z.object({
+  action_items: z.array(z.string()),
+  attendees: z.array(z.string()),
+  body_text: z.string().nullable(),
+  provider_url: z.string().nullable(),
+});
+
+/**
+ * MeetingPreview
+ */
+export const zMeetingPreview = z.object({
+  action_count: z.int(),
+  id: z.uuid(),
+  occurred_at: z.iso.datetime(),
+  project_id: z.uuid().nullish(),
+  project_name: z.string().nullish(),
+  provider: z.string(),
+  title: z.string().nullable(),
+});
+
+/**
  * MessageBody
  */
 export const zMessageBody = z.object({
@@ -1043,6 +1066,14 @@ export const zPageKeyOut = z.object({
  */
 export const zPageKnowledgeHit = z.object({
   items: z.array(zKnowledgeHit),
+  next_cursor: z.string().nullable(),
+});
+
+/**
+ * Page[MeetingPreview]
+ */
+export const zPageMeetingPreview = z.object({
+  items: z.array(zMeetingPreview),
   next_cursor: z.string().nullable(),
 });
 
@@ -4122,6 +4153,25 @@ export const zKnowledgeSearchQuery = z.object({
  * Successful Response
  */
 export const zKnowledgeSearchResponse = zPageKnowledgeHit;
+
+export const zMeetingsListMeetingNotesQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zMeetingsListMeetingNotesResponse = zPageMeetingPreview;
+
+export const zMeetingsGetMeetingNotePath = z.object({
+  note_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMeetingsGetMeetingNoteResponse = zMeetingDetails;
 
 export const zTasksListMessagesQuery = z.object({
   unread_only: z.boolean().optional().default(false),
