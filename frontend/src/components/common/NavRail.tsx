@@ -3,12 +3,14 @@
 // device (uiStore `sidebarCollapsed`).
 import { useSelector } from "@xstate/store-react";
 
+import { useIsLaptop } from "../../lib/media";
 import { uiStore } from "../../stores/uiStore";
 import { BrandMark, Icon } from "./icons";
 import { NavGroups } from "./NavGroups";
 
 export function NavRail() {
   const collapsed = useSelector(uiStore, (s) => s.context.sidebarCollapsed);
+  if (!useIsLaptop()) return null;
   return (
     <nav
       aria-label="Primary"

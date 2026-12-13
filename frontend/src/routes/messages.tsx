@@ -7,6 +7,8 @@ import type { ClientMessage } from "../api/types.gen";
 import { Icon } from "../components/common/icons";
 import { BUTTON_QUIET, CARD, ERROR_TEXT, HINT } from "../components/common/ui";
 import { localDay } from "../components/dashboard/format";
+import { FeedFooter } from "../components/messages/FeedFooter";
+import { MeetingNotes } from "../components/messages/MeetingNotes";
 import { MessageRow } from "../components/messages/MessageRow";
 import { FollowUpForm } from "../components/project/ClientForms";
 import { workspaceQuery } from "../components/settings/queries";
@@ -21,16 +23,16 @@ function Messages() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
         <p className={HINT}>
-          Incoming messages from clients across your projects.
+          Client messages and meeting notes across your projects.
         </p>
       </div>
       <div className={CARD}>
         <div
-          className="flex gap-4 border-b border-border px-4"
+          className="flex flex-wrap gap-x-4 border-b border-border px-4"
           role="group"
           aria-label="Show messages"
         >
-          {["All", "Unread"].map((label) => (
+          {["All", "Unread", "Meeting notes"].map((label) => (
             <button
               type="button"
               key={label}
@@ -44,11 +46,15 @@ function Messages() {
             </button>
           ))}
         </div>
-        <MailList
-          key={filter}
-          unread={filter === "Unread"}
-          timezone={timezone}
-        />
+        {filter === "Meeting notes" ? (
+          <MeetingNotes timezone={timezone} />
+        ) : (
+          <MailList
+            key={filter}
+            unread={filter === "Unread"}
+            timezone={timezone}
+          />
+        )}
       </div>
     </section>
   );
@@ -132,36 +138,7 @@ function MailList({ unread, timezone }: { unread: boolean; timezone: string }) {
           ))}
         </ul>
       )}
-      {messages.isFetchNextPageError && (
-        <p role="alert" className={ERROR_TEXT}>
-          Older messages could not be loaded.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-        <button
-          type="button"
-          className={`${BUTTON_QUIET} gap-1`}
-          disabled={messages.isFetching}
-          onClick={() => {
-            void messages.refetch();
-          }}
-        >
-          <Icon name="refresh" className="size-4" />
-          Refresh
-        </button>
-        {messages.hasNextPage && (
-          <button
-            type="button"
-            className={BUTTON_QUIET}
-            disabled={messages.isFetching}
-            onClick={() => {
-              void messages.fetchNextPage();
-            }}
-          >
-            Load older messages
-          </button>
-        )}
-      </div>
+      <FeedFooter feed={messages} label="messages" />
       {follow?.project_id && (
         <FollowUpForm
           projectId={follow.project_id}
