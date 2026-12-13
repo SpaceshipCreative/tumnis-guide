@@ -57,7 +57,7 @@ function chipText(
 }
 
 const CHIP =
-  "inline-flex min-h-11 items-center rounded-full border px-2.5 text-xs font-medium md:min-h-7";
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-2.5 text-xs font-medium md:min-h-7 md:min-w-0";
 const CHIP_STATE: Record<LabelState, string> = {
   pending: "border-border text-muted",
   suggested: "border-dashed border-accent text-accent",

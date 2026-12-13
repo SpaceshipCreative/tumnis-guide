@@ -3,6 +3,7 @@
 // block (`Runs anytime` for AI work). Accept, Swap and Remove sit on the row; on the
 // focused row `a`, `s` and `x` do the same. A task now waiting on the person keeps its
 // place, marked `Waiting on you`, until Re-plan.
+import { Link } from "@tanstack/react-router";
 import type { KeyboardEvent } from "react";
 
 import type { PlanItemViewOut } from "../../api/types.gen";
@@ -58,8 +59,14 @@ export function PlanItem({
       onKeyDown={onKeyDown}
       className="flex flex-col gap-1 rounded-lg py-2 outline-offset-2 first:pt-0 last:pb-0 focus-visible:outline-2 focus-visible:outline-accent"
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 font-medium break-words">{item.title}</span>
+      <div className="flex items-center justify-between gap-2 md:items-start">
+        <Link
+          to="/"
+          search={{ task: item.task_id }}
+          className="flex min-h-11 min-w-0 flex-1 items-center font-semibold wrap-anywhere hover:text-accent hover:underline md:min-h-6"
+        >
+          {item.title}
+        </Link>
         <span
           data-testid="plan-block"
           className="shrink-0 text-sm text-muted tabular-nums"
@@ -70,7 +77,7 @@ export function PlanItem({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <span
           data-testid="plan-project"
-          className="rounded bg-surface-muted px-1.5 py-0.5 text-text"
+          className="rounded bg-surface-muted px-1.5 py-0.5 wrap-anywhere text-text"
         >
           {item.project_name}
         </span>

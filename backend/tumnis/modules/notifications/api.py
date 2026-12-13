@@ -173,6 +173,8 @@ def _unb64url(text: str) -> bytes:
 
 
 def _new_vapid(subject: str) -> VapidSettings:
+    # RFC 8292 §2 requires ES256 (ECDSA on P-256) for VAPID signatures.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     raw = key.private_numbers().private_value.to_bytes(32, "big")
     public = key.public_key().public_bytes(

@@ -8,11 +8,11 @@ export function ReviewBadge({ count }: { count: number }) {
   return (
     <Link
       to="/review"
-      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-medium hover:bg-surface-muted md:min-h-9"
+      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-medium shadow-card hover:bg-surface-muted md:min-h-10"
     >
       <span
         data-testid="review-count"
-        className="rounded-full bg-accent px-2 text-accent-contrast tabular-nums"
+        className={`rounded-full px-2 font-semibold tabular-nums ${count > 0 ? "bg-accent-soft text-accent" : "bg-surface-muted text-muted"}`}
       >
         {count}
       </span>{" "}

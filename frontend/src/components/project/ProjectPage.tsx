@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 
-import { useIsLaptop } from "../../lib/media";
+import { useIsLaptop, useMediaQuery } from "../../lib/media";
 import { mondayOf } from "../../lib/time";
 import type { ProjectView } from "../../lib/views";
 import { uiStore } from "../../stores/uiStore";
@@ -100,6 +100,8 @@ export function ProjectPage({
   onRun = () => undefined,
 }: ProjectPageProps) {
   const laptop = useIsLaptop();
+  // A portrait tablet has room for the tabs, but not two permanent rails.
+  const showRail = useMediaQuery("(min-width: 1024px)");
   const panelId = useId();
   const lastView = useSelector(uiStore, (s) => s.context.lastView[projectId]);
   const view = searchView ?? lastView ?? "tasks";
@@ -152,7 +154,7 @@ export function ProjectPage({
     <div className="flex gap-8">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <ProjectHeader project={project.data} today={today} agent={agent} />
-        {!laptop && (
+        {!showRail && (
           <ContextSheet
             project={project.data}
             onOpenTask={(id) => {
@@ -165,7 +167,7 @@ export function ProjectPage({
           onFileAdded={() => {
             // Show the dropped file in the Knowledge section (the phone's Context sheet).
             uiStore.trigger.requestContextSection({ section: "knowledge" });
-            if (!laptop) uiStore.trigger.setContextSheet({ open: true });
+            if (!showRail) uiStore.trigger.setContextSheet({ open: true });
           }}
         />
         <ViewSwitcher
@@ -211,7 +213,7 @@ export function ProjectPage({
           )}
         </ViewPanel>
       </div>
-      {laptop && (
+      {showRail && (
         <RightRail
           project={project.data}
           onOpenTask={(id) => {

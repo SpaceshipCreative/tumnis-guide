@@ -4,6 +4,7 @@
 // Undo toast (P0-24), all inside the quick-add host (P0-25: the offline queue, quick add,
 // search, shortcuts), the live socket (P0-22), the app-open ping (P1-18) and the focus bar (P2-15). While the drawer is open everything else is inert. Sign-in and
 // setup get the bare frame (no navigation before a session exists).
+import { useEffect } from "react";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useSelector } from "@xstate/store-react";
 
@@ -14,6 +15,7 @@ import { QuickAddHost } from "../quickadd/QuickAddHost";
 import { AppHeader } from "./AppHeader";
 import { BottomBar } from "./BottomBar";
 import { ConflictToast } from "./ConflictToast";
+import { pageName } from "./nav";
 import { NavDrawer } from "./NavDrawer";
 import { NavRail } from "./NavRail";
 import { NoticeToast } from "./NoticeToast";
@@ -25,6 +27,9 @@ import { useLiveSocket } from "./useLiveSocket";
 export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navOpen = useSelector(uiStore, (s) => s.context.navOpen);
+  useEffect(() => {
+    document.title = pageName(pathname) + " · Tumnis Guide";
+  }, [pathname]);
   const bare = PUBLIC_PATHS.has(pathname);
   useAppOpenPing(!bare);
   useLiveSocket(!bare); // the live socket only once signed in (APP-11)
@@ -46,7 +51,7 @@ export function AppShell() {
               <main
                 id={MAIN_ID}
                 tabIndex={-1}
-                className="min-w-0 flex-1 px-4 pt-4 pb-24 md:px-8 md:pb-8"
+                className="min-w-0 flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-5 md:pt-6 md:pb-6 lg:px-8"
               >
                 <Outlet />
               </main>

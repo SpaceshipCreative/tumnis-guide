@@ -1,14 +1,31 @@
-// One project on the dashboard (P0-23, FR-1.1): name, health, next milestone, open count
-// and last agent activity, compact so ten fit at 1280 x 800: the name on its own line,
-// then health and open count, then milestone and agent activity.
+// The name and task count both open the project. Deployment links remain
+// independent controls, including when several apps share a card.
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 
+import { Icon } from "../common/icons";
 import { CARD } from "../common/ui";
 import { type AppDeployStatus, DeployStatus } from "../project/DeployStatus";
 import { formatDay, formatInstant } from "./format";
 import { HealthBadge } from "./HealthBadge";
 import type { DashboardProject } from "./types";
+
+export function ProjectMark({ name }: { name: string }) {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("");
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-sm font-bold uppercase text-accent"
+    >
+      {initials}
+    </span>
+  );
+}
 
 export function ProjectCard({
   project,
@@ -17,43 +34,59 @@ export function ProjectCard({
 }: {
   project: DashboardProject;
   timeZone: string;
-  /** The project's linked Coolify applications (P2-14); absent or empty: none. */
   deploy?: readonly AppDeployStatus[] | undefined;
 }) {
   const nameId = useId();
   const activity = project.last_agent_activity_at;
+  const params = { projectId: project.id };
   return (
     <article
       aria-labelledby={nameId}
       data-project-id={project.id}
-      className={`${CARD} h-full gap-1 px-3 py-2 transition-colors hover:border-border-strong`}
+      className={`${CARD} gap-3 px-4 py-3 transition-colors hover:border-border-strong focus-within:border-accent`}
     >
-      <h3 id={nameId} className="min-w-0 text-sm font-semibold">
+      <div className="flex items-center gap-2">
+        <h3
+          id={nameId}
+          className="min-w-0 flex-1 text-base font-semibold tracking-tight"
+        >
+          <Link
+            to="/projects/$projectId"
+            params={params}
+            aria-label={project.name}
+            className="flex min-h-11 items-center gap-3 rounded-lg wrap-anywhere hover:text-accent"
+          >
+            <ProjectMark name={project.name} />
+            <span>{project.name}</span>
+          </Link>
+        </h3>
         <Link
           to="/projects/$projectId"
-          params={{ projectId: project.id }}
-          className="block truncate hover:underline"
+          params={params}
+          aria-label={`${String(project.open_count)} open tasks`}
+          aria-describedby={nameId}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg text-sm font-medium text-muted hover:text-accent"
         >
-          {project.name}
+          <span>
+            <span data-testid="open-count">{project.open_count}</span> open
+          </span>
+          <Icon name="expand" className="size-4" />
         </Link>
-      </h3>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <HealthBadge health={project.health} />
-        <span>
-          <span data-testid="open-count">{project.open_count}</span> open
-        </span>
       </div>
-      <p className="flex flex-wrap gap-x-2 text-xs text-muted">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <HealthBadge health={project.health} />
+        <span className="inline-flex items-center gap-1.5">
+          <Icon name="flag" className="size-4" />
           {project.next_milestone === null
             ? "No milestone"
             : `Next milestone ${formatDay(project.next_milestone)}`}
         </span>
-        <span>
-          {activity
-            ? `Agent active ${formatInstant(activity, timeZone)}`
-            : "No agent activity yet"}
-        </span>
+      </div>
+      <p className="flex items-center gap-1.5 border-t border-border pt-2.5 text-xs text-muted">
+        <Icon name="activity" className="size-4" />
+        {activity
+          ? `Agent active ${formatInstant(activity, timeZone)}`
+          : "No agent activity yet"}
       </p>
       <DeployStatus apps={deploy ?? []} timeZone={timeZone} />
     </article>

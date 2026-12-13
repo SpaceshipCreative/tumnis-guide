@@ -12,15 +12,15 @@ export function SettingsNav({
 }) {
   return (
     <nav aria-label="Settings sections">
-      <ul className="flex flex-col gap-1">
+      <ul className="flex flex-col gap-0.5 rounded-xl border border-border bg-surface p-2 shadow-card">
         {SETTINGS_SECTIONS.map((section) => (
           <li key={section}>
             <Link
               to="/settings/$section"
               params={{ section }}
-              className="flex min-h-11 items-center rounded-md px-3 py-2 text-muted hover:bg-surface-muted"
+              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-muted md:min-h-10"
               activeProps={{
-                className: "bg-surface-muted font-medium text-text",
+                className: "bg-accent-soft font-semibold text-accent",
                 "aria-current": "page",
               }}
               onClick={() => onPick?.(section)}

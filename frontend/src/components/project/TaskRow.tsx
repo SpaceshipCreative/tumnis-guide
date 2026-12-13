@@ -32,7 +32,7 @@ function RowLabel({ task }: { task: RowTask }) {
 
 /** Each status's badge tone, as the run view and the plan use them; the words carry the
  * meaning, so colour is never the only signal. */
-const STATUS_TONE: Record<Status, BadgeTone> = {
+export const STATUS_TONE: Record<Status, BadgeTone> = {
   backlog: "neutral",
   today: "accent",
   in_progress: "info",
@@ -84,7 +84,7 @@ export function TaskRow({
             onClick={() => {
               onOpen(task.id);
             }}
-            className="max-w-full truncate text-left font-medium hover:underline disabled:no-underline"
+            className="min-h-11 max-w-full text-left font-semibold wrap-anywhere hover:text-accent hover:underline disabled:no-underline md:min-h-8"
           >
             {task.title}
           </button>

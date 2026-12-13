@@ -60,6 +60,8 @@ def encrypt(plaintext: bytes, sub: PushSubscription) -> bytes:
         ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), receiver)
     except ValueError:
         raise AdapterRejected(NAME, "send", "subscription keys are not valid") from None
+    # RFC 8291 §3.1 requires a fresh P-256 key pair for each Web Push message.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     sender = ec.generate_private_key(ec.SECP256R1())
     body: bytes = http_ece.encrypt(
         plaintext, private_key=sender, dh=receiver, auth_secret=auth, version="aes128gcm"

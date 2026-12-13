@@ -22,6 +22,7 @@ import {
   FIELD_LABEL,
   HINT,
 } from "../common/ui";
+import { Icon } from "../common/icons";
 import { pausesQuery } from "./queries";
 
 interface Labels {
@@ -84,7 +85,7 @@ function PauseDialog({
         }}
       >
         <h2 id={titleId} className={DIALOG_TITLE}>
-          {labels.pause}
+          <Icon name="pause" className="size-4" /> {labels.pause}
         </h2>
         <p className={HINT}>{labels.explain}</p>
         <label className={FIELD_LABEL}>
@@ -236,13 +237,13 @@ export function PauseControl({ projectId }: { projectId?: string }) {
     <>
       <button
         type="button"
-        className={BUTTON_DANGER}
+        className={`${BUTTON_SECONDARY} gap-1.5 px-2.5 hover:border-danger hover:text-danger md:min-h-10 md:py-1`}
         onClick={() => {
           setError(null);
           setAsking(true);
         }}
       >
-        {labels.pause}
+        <Icon name="pause" className="size-4" /> {labels.pause}
       </button>
       {asking && (
         <PauseDialog

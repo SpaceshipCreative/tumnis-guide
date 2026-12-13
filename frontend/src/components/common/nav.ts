@@ -1,6 +1,7 @@
 // The shell's destinations, in order (P0-22; the project list, P0-17), with the icon the
 // collapsed sidebar shows and the group the sidebar and the phone drawer list them under
 // (DS-01).
+import { isSettingsSection, SECTION_LABELS } from "../settings/sections";
 import type { IconName } from "./icons";
 
 export interface NavItem {
@@ -35,3 +36,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   { label: "Work", items: NAV_ITEMS.slice(0, 4) },
   { label: "More", items: NAV_ITEMS.slice(4) },
 ];
+
+// Use section names only. Task titles and search text stay out of tab history.
+export function pageName(path: string): string {
+  const [, destination, section] = path.split("/");
+  if (destination === "settings" && section && isSettingsSection(section)) {
+    return SECTION_LABELS[section] + " · Settings";
+  }
+  if (destination === "login") return "Sign in";
+  if (destination === "setup") return "Set up";
+  return (
+    NAV_ITEMS.find((item) => item.to === "/" + (destination ?? ""))?.label ??
+    "Workspace"
+  );
+}

@@ -5,22 +5,31 @@
 // (then 1, 3 or t), o opens the target, j and k (or the arrows) move; after a decision
 // the next item takes focus. At phone width the items stack with 44 px buttons. Each item
 // is a card (DS-01, ADR-0012), in one readable column on a laptop.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  type InfiniteData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 
-import type { ReviewItemOut } from "../../api/types.gen";
+import type {
+  ReviewItemOut,
+  TasksListReviewResponse,
+} from "../../api/types.gen";
 import { ApiError, apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import { snoozeUntil, type SnoozeChoice } from "../../lib/time";
-import { CARD } from "../common/ui";
+import { BUTTON_SECONDARY, CARD } from "../common/ui";
 import { workingHoursQuery, workspaceQuery } from "../settings/queries";
 import {
   invalidateReviewReads,
@@ -177,19 +186,34 @@ export function ReviewQueue({
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const queue = useQuery(reviewQueueQuery(kind));
+  const queue = useInfiniteQuery({
+    ...reviewQueueQuery(kind),
+    initialPageParam: {},
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
   const count = useQuery(reviewCountQuery());
   const workspace = useQuery(workspaceQuery());
   const hours = useQuery(workingHoursQuery());
-  const items = queue.data?.items ?? [];
+  const items = useMemo(
+    () => queue.data?.pages.flatMap((page) => page.items) ?? [],
+    [queue.data],
+  );
+  // A deep link is a request for a particular decision. Resolve it before
+  // choosing a keyboard target, even when it falls on a later page.
+  const [target, setTarget] = useState(chosen);
+  const missing =
+    target !== undefined && !items.some((item) => item.id === target);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = queue;
+  useEffect(() => {
+    if (missing && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [missing, hasNextPage, isFetching, isError, fetchNextPage]);
 
   const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
-  const placed = useRef(false);
 
-  const ready = queue.isSuccess;
+  const ready = queue.isSuccess && !missing;
   const marked = useRef(false);
   useLayoutEffect(() => {
     if (!ready || marked.current) return;
@@ -199,16 +223,12 @@ export function ReviewQueue({
 
   // The first item, or the one `item` names, takes focus once the queue has loaded.
   useEffect(() => {
-    if (items.length === 0) return;
+    if (items.length === 0 || missing) return;
     if (focusedId !== undefined && items.some((i) => i.id === focusedId))
       return;
-    const named = placed.current ? undefined : chosen;
-    placed.current = true;
-    setFocusedId(
-      items.find((i) => i.id === named)?.id ?? items[0]?.id ?? undefined,
-    );
+    setFocusedId(target ?? items[0]?.id);
     setMode("idle");
-  }, [items, focusedId, chosen]);
+  }, [items, focusedId, target, missing]);
 
   useEffect(() => {
     if (focusedId === undefined) return;
@@ -217,7 +237,7 @@ export function ReviewQueue({
     if (card === undefined || active === card) return;
     if (active instanceof HTMLElement && isTyping(active)) return;
     card.focus();
-  }, [focusedId, items]);
+  }, [focusedId]);
 
   const move = useCallback(
     (step: 1 | -1) => {
@@ -265,9 +285,18 @@ export function ReviewQueue({
       const at = items.findIndex((i) => i.id === item.id);
       const rest = items.filter((i) => i.id !== item.id);
       const next = rest[Math.min(Math.max(at, 0), rest.length - 1)];
-      queryClient.setQueryData(reviewQueueQuery(kind).queryKey, (page) =>
-        page === undefined ? page : { ...page, items: rest },
+      queryClient.setQueryData<InfiniteData<TasksListReviewResponse>>(
+        reviewQueueQuery(kind).queryKey,
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((row) => row.id !== item.id),
+            })),
+          },
       );
+      setTarget(undefined);
       setFocusedId(next?.id);
       setMode("idle");
     },
@@ -376,12 +405,37 @@ export function ReviewQueue({
       <p role="status" className="text-sm text-muted empty:hidden">
         {message}
       </p>
-      {queue.isError && (
-        <p role="alert" className={`${CARD} px-4 py-3 text-sm text-danger`}>
-          The review queue could not be loaded.
+      {queue.isError ? (
+        <div
+          role="alert"
+          className={`${CARD} items-start gap-2 px-4 py-3 text-sm text-danger`}
+        >
+          {queue.isFetchNextPageError
+            ? "More decisions could not be loaded."
+            : "The review queue could not be loaded."}
+          <button
+            className={BUTTON_SECONDARY}
+            type="button"
+            disabled={isFetching}
+            onClick={() => {
+              if (queue.isFetchNextPageError) void fetchNextPage();
+              else void queue.refetch();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      ) : missing && (hasNextPage || queue.isPending) ? (
+        <p role="status" className="text-sm text-muted">
+          Finding the linked decision…
         </p>
-      )}
-      {queue.isSuccess && items.length === 0 && (
+      ) : missing ? (
+        <p role="alert" className={`${CARD} px-4 py-3 text-sm`}>
+          This decision is no longer in the current queue. It may have been
+          resolved, snoozed or filtered out.
+        </p>
+      ) : null}
+      {!missing && queue.isSuccess && items.length === 0 && (
         <p className={`${CARD} px-4 py-6 text-center text-sm text-muted`}>
           Nothing waits for you.
         </p>
@@ -464,6 +518,18 @@ export function ReviewQueue({
           </li>
         ))}
       </ul>
+      {hasNextPage && !missing && !queue.isError && (
+        <button
+          type="button"
+          className={`${BUTTON_SECONDARY} self-center`}
+          disabled={isFetching}
+          onClick={() => {
+            void fetchNextPage();
+          }}
+        >
+          {queue.isFetchingNextPage ? "Loading…" : "Load more"}
+        </button>
+      )}
     </section>
   );
 }

@@ -10,6 +10,9 @@ import { useState } from "react";
 import { projectsListProjectsOptions } from "../../api/@tanstack/react-query.gen";
 import type { ProjectOut } from "../../api/types.gen";
 import { BUTTON, ERROR, TITLE } from "../auth/styles";
+import { Icon } from "../common/icons";
+import { CARD, badge } from "../common/ui";
+import { ProjectMark } from "../dashboard/ProjectCard";
 import { ArchivedProjects } from "./ArchiveProject";
 import { CreateProjectDialog, PROJECT_LIST } from "./CreateProjectDialog";
 
@@ -37,7 +40,7 @@ export function ProjectList() {
               setAdding(true);
             }}
           >
-            New project
+            <Icon name="plus" className="size-4" /> New project
           </button>
         )}
       </div>
@@ -56,23 +59,37 @@ export function ProjectList() {
       {projects.isSuccess && items.length === 0 && !adding && (
         <p className="text-muted">No projects yet.</p>
       )}
-      <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-surface">
+      <ul className={`${CARD} divide-y divide-border empty:hidden`}>
         {items.map((project) => (
-          <li
-            key={project.id}
-            data-project-id={project.id}
-            className="flex items-center justify-between gap-3 px-4 py-3"
-          >
+          <li key={project.id} data-project-id={project.id} className="min-w-0">
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
-              className="min-w-0 truncate font-medium"
+              aria-label={project.name}
+              className="group flex min-h-16 items-center gap-3 rounded-xl px-4 py-3 hover:bg-surface-muted md:py-4"
             >
-              {project.name}
+              <ProjectMark name={project.name} />
+              <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
+                <span className="font-semibold tracking-tight group-hover:text-accent">
+                  {project.name}
+                </span>
+                <span className="text-xs text-muted">
+                  {project.open_count} open tasks
+                </span>
+              </span>
+              <span
+                className={badge(
+                  project.health === "blocked"
+                    ? "danger"
+                    : project.health === "at_risk"
+                      ? "warning"
+                      : "success",
+                )}
+              >
+                {HEALTH_LABELS[project.health]}
+              </span>
+              <Icon name="expand" className="size-4 text-muted" />
             </Link>
-            <span className="shrink-0 text-sm text-muted">
-              {HEALTH_LABELS[project.health]}
-            </span>
           </li>
         ))}
       </ul>

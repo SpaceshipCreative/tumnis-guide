@@ -2,10 +2,12 @@
 // Hybrid only, FR-3.1), the first action, and one primary action: Start a Today task, or
 // Done for a Human task in progress (the only in_progress -> done edge, P0-18).
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import { uiStore } from "../../stores/uiStore";
-import { BUTTON_SECONDARY } from "../common/ui";
+import { Icon } from "../common/icons";
+import { BUTTON_SECONDARY, badge, ERROR_TEXT } from "../common/ui";
 import { formatMinutes } from "./format";
 import { invalidateTaskReads } from "./queries";
 import type { TaskLabel, TaskStatus, TodayTask } from "./types";
@@ -32,9 +34,9 @@ function primaryAction(
   return null;
 }
 
-function PrimaryAction({ task }: { task: TodayTask }) {
+function useTodayStatus() {
   const queryClient = useQueryClient();
-  const change = useWrite<StatusChange, unknown>({
+  return useWrite<StatusChange, unknown>({
     mutationFn: ({ task: t, to, idempotencyKey }) =>
       apiWrite({
         kind: "update",
@@ -51,21 +53,6 @@ function PrimaryAction({ task }: { task: TodayTask }) {
     },
     onSettled: () => invalidateTaskReads(queryClient),
   });
-  const action = primaryAction(task);
-  if (action === null) return null;
-  return (
-    <button
-      type="button"
-      aria-label={`${action.text} ${task.title}`}
-      disabled={change.isPending}
-      onClick={() => {
-        change.mutate({ task, to: action.to });
-      }}
-      className={`${BUTTON_SECONDARY} shrink-0 md:min-h-8 md:py-1`}
-    >
-      {action.text}
-    </button>
-  );
 }
 
 export function TodayItem({
@@ -75,30 +62,73 @@ export function TodayItem({
   task: TodayTask;
   projectName: string;
 }) {
+  const action = primaryAction(task);
+  const change = useTodayStatus();
   // Human and Hybrid only: an AI task's estimate is never shown (FR-3.1, FR-4.4).
   const estimate =
     task.label === "human" || task.label === "hybrid"
       ? task.estimate_minutes
       : null;
   return (
-    <li className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+    <li className="flex flex-col gap-2 py-4 first:pt-1 last:pb-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-medium">{task.title}</span>
-        <PrimaryAction task={task} />
+        <Link
+          to="/"
+          search={{ task: task.id }}
+          aria-label={task.title}
+          className="group flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-md wrap-anywhere"
+        >
+          <span className="font-semibold tracking-tight group-hover:text-accent group-hover:underline">
+            {task.title}
+          </span>
+          <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Icon name="projects" className="size-4" />
+              {projectName}
+            </span>
+            <span
+              className={badge(task.label === "hybrid" ? "info" : "neutral")}
+            >
+              {task.label === null ? "No label yet" : LABEL_TEXT[task.label]}
+            </span>
+            {estimate !== null && (
+              <span className="inline-flex items-center gap-1">
+                <Icon name="clock" className="size-3.5" />
+                {formatMinutes(estimate)}
+              </span>
+            )}
+          </span>
+        </Link>
+        {action && (
+          <button
+            type="button"
+            aria-label={`${action.text} ${task.title}`}
+            disabled={change.isPending}
+            onClick={() => {
+              change.mutate({ task, to: action.to });
+            }}
+            className={`${BUTTON_SECONDARY} shrink-0 gap-1.5 px-3 text-accent hover:border-accent hover:bg-accent-soft md:min-h-9 md:py-1`}
+          >
+            <Icon
+              name={action.text === "Start" ? "play" : "check"}
+              className="hidden size-4 sm:inline"
+            />
+            {action.text}
+          </button>
+        )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <span className="rounded bg-surface-muted px-1.5 py-0.5 text-text">
-          {projectName}
-        </span>
-        <span className="rounded border border-border px-1.5 py-0.5">
-          {task.label === null ? "No label yet" : LABEL_TEXT[task.label]}
-        </span>
-        {estimate !== null && <span>{formatMinutes(estimate)}</span>}
-      </div>
+      {action && change.isError && !(change.error instanceof ConflictError) && (
+        <p role="alert" className={ERROR_TEXT}>
+          Couldn’t update this task. Please try again.
+        </p>
+      )}
       {task.first_action === null ? (
         <p className="text-sm text-muted italic">No first action yet</p>
       ) : (
-        <p className="truncate text-sm">First action: {task.first_action}</p>
+        <p className="text-sm wrap-anywhere">
+          <span className="text-muted">First action: </span>
+          {task.first_action}
+        </p>
       )}
     </li>
   );
