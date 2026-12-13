@@ -49,6 +49,7 @@ export function session(signedIn: boolean): RequestHandler {
 export const handlers: RequestHandler[] = [
   session(true),
   reviewKinds([]),
+  http.get("/v1/messages/unread-count", () => HttpResponse.json({ count: 0 })),
   // The project page reads the agent profiles for its header (P1-06): none by default.
   http.get("/v1/agents/profiles", () =>
     HttpResponse.json({ items: [], next_cursor: null }),

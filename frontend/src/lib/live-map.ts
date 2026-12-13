@@ -5,6 +5,7 @@
 export type LiveEntity =
   | "task"
   | "project"
+  | "message"
   | "review_item"
   | "settings"
   | "api_key"
@@ -40,6 +41,7 @@ export const LIVE_MAP: Record<
       "tasksListTasks",
       "tasksListJustAdded", // the dashboard's Just added list (A1.1, decision 83)
       "tasksGetBoard",
+      "tasksListMessages",
       "tasksListClientMessages", // a link edit or a task changes the Inbox (P3-15)
       "tasksListRecurrence",
       "searchSearch",
@@ -67,6 +69,8 @@ export const LIVE_MAP: Record<
     ],
     lists: [
       "projectsListProjects",
+      "messagesGetUnreadCount",
+      "tasksListMessages",
       "tasksListClientMessages", // shared addresses can change matches in other projects
       "searchSearch",
       "searchTypeaheadProjects",
@@ -77,6 +81,15 @@ export const LIVE_MAP: Record<
       "knowledgeListDocuments",
       "knowledgeGetQuota",
       "knowledgeSearch",
+    ],
+  },
+  // A sync, purge or personal read changes all views of the same incoming records.
+  message: {
+    details: [],
+    lists: [
+      "messagesGetUnreadCount",
+      "tasksListMessages",
+      "tasksListClientMessages",
     ],
   },
   // The review badge (P0-18) and the review queue (P1-13).
@@ -159,6 +172,8 @@ export const LIVE_MAP: Record<
 };
 
 export const NOT_LIVE = [
+  // Full message text is fetched on demand when the reader opens.
+  "messagesGetMessage",
   "healthLive",
   "healthReady",
   "auditListAudit",

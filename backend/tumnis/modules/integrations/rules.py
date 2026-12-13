@@ -20,19 +20,14 @@ from pydantic import BaseModel, Field, model_validator
 RecordOwner = Literal["integrations", "calendar", "knowledge"]
 
 
-def client_senders(
-    project_id: UUID, links: Iterable[tuple[UUID, str]]
-) -> tuple[set[str], set[str]]:
-    """Return the unique matches here and every address that takes precedence over a domain.
-
-    Two projects can share a client. Never guess which one should see a message, even
-    when one of them also lists the sender's entire domain.
-    """
-    here: set[str] = set()
-    elsewhere: set[str] = set()
-    for owner, value in links:
-        (here if owner == project_id else elsewhere).add(value.strip().lower())
-    return here - elsewhere, here | elsewhere
+def client_owners(links: Iterable[tuple[UUID, str]]) -> dict[str, UUID | None]:
+    """Keep shared senders in the workspace feed without guessing their project."""
+    owners: dict[str, UUID | None] = {}
+    for project_id, value in links:
+        key = value.strip().lower()
+        if owners.setdefault(key, project_id) != project_id:
+            owners[key] = None
+    return owners
 
 
 NON_INCOMING: Final = ("sent", "draft", "drafts", "outbox", "spam", "trash")

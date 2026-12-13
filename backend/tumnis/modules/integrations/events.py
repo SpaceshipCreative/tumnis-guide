@@ -16,6 +16,7 @@ from tumnis.modules.integrations.payloads import (
     ConnectionAuthRequiredV1,
     ItemsIngestedV1,
     ItemsPurgedV1,
+    MessageReadChangedV1,
     PurgeRequestedV1,
 )
 
@@ -24,6 +25,7 @@ __all__ = [
     "ConnectionAuthRequiredV1",
     "ItemsIngestedV1",
     "ItemsPurgedV1",
+    "MessageReadChangedV1",
     "PurgeRequestedV1",
 ]
 

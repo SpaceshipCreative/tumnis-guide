@@ -343,6 +343,15 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderErrors,
   KnowledgeUseExistingFolderResponses,
+  MessagesGetMessageData,
+  MessagesGetMessageErrors,
+  MessagesGetMessageResponses,
+  MessagesGetUnreadCountData,
+  MessagesGetUnreadCountErrors,
+  MessagesGetUnreadCountResponses,
+  MessagesSetMessageReadData,
+  MessagesSetMessageReadErrors,
+  MessagesSetMessageReadResponses,
   NotificationsGetVapidPublicKeyData,
   NotificationsGetVapidPublicKeyErrors,
   NotificationsGetVapidPublicKeyResponses,
@@ -529,6 +538,9 @@ import type {
   TasksListJustAddedData,
   TasksListJustAddedErrors,
   TasksListJustAddedResponses,
+  TasksListMessagesData,
+  TasksListMessagesErrors,
+  TasksListMessagesResponses,
   TasksListPullRequestsData,
   TasksListPullRequestsErrors,
   TasksListPullRequestsResponses,
@@ -684,6 +696,9 @@ import {
   zKnowledgeUpdateDocumentResponse,
   zKnowledgeUploadDocumentResponse,
   zKnowledgeUseExistingFolderResponse,
+  zMessagesGetMessageResponse,
+  zMessagesGetUnreadCountResponse,
+  zMessagesSetMessageReadResponse,
   zNotificationsGetVapidPublicKeyResponse,
   zNotificationsSubscribeResponse,
   zNotificationsUnsubscribeResponse,
@@ -746,6 +761,7 @@ import {
   zTasksListCommentsResponse,
   zTasksListInboxResponse,
   zTasksListJustAddedResponse,
+  zTasksListMessagesResponse,
   zTasksListPullRequestsResponse,
   zTasksListRecurrenceResponse,
   zTasksListReviewKindsResponse,
@@ -2999,6 +3015,94 @@ export const knowledgeSearch = <ThrowOnError extends boolean = false>(
       await zKnowledgeSearchResponse.parseAsync(data),
     url: "/v1/knowledge/search",
     ...options,
+  });
+
+/**
+ * List Messages
+ */
+export const tasksListMessages = <ThrowOnError extends boolean = false>(
+  options?: Options<TasksListMessagesData, ThrowOnError>,
+): RequestResult<
+  TasksListMessagesResponses,
+  TasksListMessagesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    TasksListMessagesResponses,
+    TasksListMessagesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListMessagesResponse.parseAsync(data),
+    url: "/v1/messages",
+    ...options,
+  });
+
+/**
+ * Get Unread Count
+ */
+export const messagesGetUnreadCount = <ThrowOnError extends boolean = false>(
+  options?: Options<MessagesGetUnreadCountData, ThrowOnError>,
+): RequestResult<
+  MessagesGetUnreadCountResponses,
+  MessagesGetUnreadCountErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    MessagesGetUnreadCountResponses,
+    MessagesGetUnreadCountErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesGetUnreadCountResponse.parseAsync(data),
+    url: "/v1/messages/unread-count",
+    ...options,
+  });
+
+/**
+ * Get Message
+ */
+export const messagesGetMessage = <ThrowOnError extends boolean = false>(
+  options: Options<MessagesGetMessageData, ThrowOnError>,
+): RequestResult<
+  MessagesGetMessageResponses,
+  MessagesGetMessageErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    MessagesGetMessageResponses,
+    MessagesGetMessageErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesGetMessageResponse.parseAsync(data),
+    url: "/v1/messages/{message_id}",
+    ...options,
+  });
+
+/**
+ * Set Message Read
+ */
+export const messagesSetMessageRead = <ThrowOnError extends boolean = false>(
+  options: Options<MessagesSetMessageReadData, ThrowOnError>,
+): RequestResult<
+  MessagesSetMessageReadResponses,
+  MessagesSetMessageReadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    MessagesSetMessageReadResponses,
+    MessagesSetMessageReadErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesSetMessageReadResponse.parseAsync(data),
+    url: "/v1/messages/{message_id}/read",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

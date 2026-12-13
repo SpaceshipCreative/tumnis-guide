@@ -122,6 +122,9 @@ import {
   knowledgeUpdateDocument,
   knowledgeUploadDocument,
   knowledgeUseExistingFolder,
+  messagesGetMessage,
+  messagesGetUnreadCount,
+  messagesSetMessageRead,
   notificationsGetVapidPublicKey,
   notificationsSubscribe,
   notificationsUnsubscribe,
@@ -185,6 +188,7 @@ import {
   tasksListComments,
   tasksListInbox,
   tasksListJustAdded,
+  tasksListMessages,
   tasksListPullRequests,
   tasksListRecurrence,
   tasksListReview,
@@ -532,6 +536,15 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderError,
   KnowledgeUseExistingFolderResponse,
+  MessagesGetMessageData,
+  MessagesGetMessageError,
+  MessagesGetMessageResponse,
+  MessagesGetUnreadCountData,
+  MessagesGetUnreadCountError,
+  MessagesGetUnreadCountResponse,
+  MessagesSetMessageReadData,
+  MessagesSetMessageReadError,
+  MessagesSetMessageReadResponse,
   NotificationsGetVapidPublicKeyData,
   NotificationsGetVapidPublicKeyError,
   NotificationsGetVapidPublicKeyResponse,
@@ -718,6 +731,9 @@ import type {
   TasksListJustAddedData,
   TasksListJustAddedError,
   TasksListJustAddedResponse,
+  TasksListMessagesData,
+  TasksListMessagesError,
+  TasksListMessagesResponse,
   TasksListPullRequestsData,
   TasksListPullRequestsError,
   TasksListPullRequestsResponse,
@@ -3940,6 +3956,170 @@ export const knowledgeSearchInfiniteOptions = (
     },
   );
   return opts as Omit<typeof opts, "initialData">;
+};
+
+export const tasksListMessagesQueryKey = (
+  options?: Options<TasksListMessagesData>,
+) => createQueryKey("tasksListMessages", options);
+
+/**
+ * List Messages
+ */
+export const tasksListMessagesOptions = (
+  options?: Options<TasksListMessagesData>,
+) =>
+  queryOptions<
+    TasksListMessagesResponse,
+    TasksListMessagesError,
+    TasksListMessagesResponse,
+    ReturnType<typeof tasksListMessagesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListMessages({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListMessagesQueryKey(options),
+  });
+
+export const tasksListMessagesInfiniteQueryKey = (
+  options?: Options<TasksListMessagesData>,
+): QueryKey<Options<TasksListMessagesData>> =>
+  createQueryKey("tasksListMessages", options, true);
+
+/**
+ * List Messages
+ */
+export const tasksListMessagesInfiniteOptions = (
+  options?: Options<TasksListMessagesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListMessagesResponse,
+    TasksListMessagesError,
+    InfiniteData<TasksListMessagesResponse>,
+    QueryKey<Options<TasksListMessagesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListMessagesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListMessagesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListMessages({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListMessagesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+export const messagesGetUnreadCountQueryKey = (
+  options?: Options<MessagesGetUnreadCountData>,
+) => createQueryKey("messagesGetUnreadCount", options);
+
+/**
+ * Get Unread Count
+ */
+export const messagesGetUnreadCountOptions = (
+  options?: Options<MessagesGetUnreadCountData>,
+) =>
+  queryOptions<
+    MessagesGetUnreadCountResponse,
+    MessagesGetUnreadCountError,
+    MessagesGetUnreadCountResponse,
+    ReturnType<typeof messagesGetUnreadCountQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await messagesGetUnreadCount({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: messagesGetUnreadCountQueryKey(options),
+  });
+
+export const messagesGetMessageQueryKey = (
+  options: Options<MessagesGetMessageData>,
+) => createQueryKey("messagesGetMessage", options);
+
+/**
+ * Get Message
+ */
+export const messagesGetMessageOptions = (
+  options: Options<MessagesGetMessageData>,
+) =>
+  queryOptions<
+    MessagesGetMessageResponse,
+    MessagesGetMessageError,
+    MessagesGetMessageResponse,
+    ReturnType<typeof messagesGetMessageQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await messagesGetMessage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: messagesGetMessageQueryKey(options),
+  });
+
+/**
+ * Set Message Read
+ */
+export const messagesSetMessageReadMutation = (
+  options?: Partial<Options<MessagesSetMessageReadData>>,
+): UseMutationOptions<
+  MessagesSetMessageReadResponse,
+  MessagesSetMessageReadError,
+  Options<MessagesSetMessageReadData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    MessagesSetMessageReadResponse,
+    MessagesSetMessageReadError,
+    Options<MessagesSetMessageReadData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await messagesSetMessageRead({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
 };
 
 /**

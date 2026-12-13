@@ -494,6 +494,18 @@ async def list_review(
     )
 
 
+@router.get("/messages")
+@route_policy(SESSION_LIST)
+async def list_messages(
+    session: SessionDep,
+    page: Annotated[PageParams, Depends(page_params)],
+    unread_only: bool = False,
+) -> Page[api.ClientMessage]:
+    return await api.list_client_messages(
+        session, None, cursor=page.cursor, limit=page.limit, unread_only=unread_only
+    )
+
+
 @router.get("/projects/{project_id}/client-messages")
 @route_policy(SESSION_LIST)
 async def list_client_messages(

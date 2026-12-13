@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-16")
 @pytest.mark.req("FR-2.6", "FR-14.1", "FR-14.3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-16")
 async def test_messages_badge_counts_client_mail_once_and_read_state_survives_sync(
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

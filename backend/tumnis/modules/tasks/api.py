@@ -1104,30 +1104,34 @@ class FollowUpIn(BaseModel):
 
 
 async def list_client_messages(
-    s: AsyncSession, project_id: UUID, *, cursor: str | None, limit: int
+    s: AsyncSession,
+    project_id: UUID | None,
+    *,
+    cursor: str | None,
+    limit: int,
+    unread_only: bool = False,
 ) -> Page[ClientMessage]:
-    """Only expose links to live tasks in this project, even if a sender changed projects."""
-    await _require_project(s, project_id)
-    page = await integrations.client_messages(s, project_id, cursor=cursor, limit=limit)
-    if not page.items:
+    """Only expose links to live tasks in the matched project, even after a client moves."""
+    if project_id is not None:
+        await _require_project(s, project_id)
+    page = await integrations.client_messages(
+        s, project_id, cursor=cursor, limit=limit, unread_only=unread_only
+    )
+    matched = {m.id: m for m in page.items if m.project_id is not None}
+    if not matched:
         return page
-    owners = await integrations.message_task_owners(s, [m.id for m in page.items])
+    owners = await integrations.message_task_owners(s, list(matched))
     if owners:
-        live: set[UUID] = set(
-            await s.scalars(
-                select(_tasks.c.id).where(
-                    _live(_tasks),
-                    _tasks.c.project_id == project_id,
-                    _tasks.c.id.in_([t for _, t in owners]),
-                )
+        rows = await s.execute(
+            select(_tasks.c.id, _tasks.c.project_id).where(
+                _live(_tasks), _tasks.c.id.in_([t for _, t in owners])
             )
         )
-        linked: dict[UUID, UUID] = {}
+        live = {row.id: row.project_id for row in rows}
         for message_id, task_id in owners:
-            if task_id in live:
-                linked.setdefault(message_id, task_id)
-        for message in page.items:
-            message.task_id = linked.get(message.id)
+            message = matched[message_id]
+            if message.task_id is None and live.get(task_id) == message.project_id:
+                message.task_id = task_id
     return page
 
 

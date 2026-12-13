@@ -7,7 +7,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ProjectOut } from "../../api/types.gen";
 import { zDocumentDto, zProjectOut, zTaskOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
-import { invalidateTaskViews, queryId } from "../../lib/task-cache";
+import {
+  invalidateTaskViews,
+  invalidateMessageViews,
+  queryId,
+} from "../../lib/task-cache";
 import { remember } from "../../lib/undo";
 import { uiStore } from "../../stores/uiStore";
 import type { MovePlan } from "../board/move";
@@ -310,10 +314,7 @@ export function useUpdateProject() {
       ctx.client.setQueryData(projectQuery(project.id).queryKey, project);
       if ("links" in v.patch) {
         // A shared address can stop matching on a different project too.
-        void ctx.client.invalidateQueries({
-          predicate: (query) =>
-            queryId(query.queryKey) === "tasksListClientMessages",
-        });
+        void invalidateMessageViews(ctx.client);
       }
     },
     onError: (error, v, _s, ctx) => {

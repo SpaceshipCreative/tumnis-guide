@@ -154,7 +154,10 @@ export const zClientMessage = z.object({
   contact: z.string(),
   from_addr: z.string(),
   id: z.uuid(),
+  is_read: z.boolean().optional().default(false),
   preview: z.string().nullable(),
+  project_id: z.uuid().nullish(),
+  project_name: z.string().nullish(),
   provider_url: z.string().nullable(),
   received_at: z.iso.datetime(),
   subject: z.string().nullable(),
@@ -865,6 +868,13 @@ export const zMcpServerInfo = z.object({
 });
 
 /**
+ * MessageBody
+ */
+export const zMessageBody = z.object({
+  body_text: z.string().nullable(),
+});
+
+/**
  * MetricOut
  *
  * One PRD success metric: its value over the range (null while there is no data), its
@@ -1566,6 +1576,13 @@ export const zQuota = z.object({
   project_id: z.uuid().nullable(),
   quota_bytes: z.int(),
   used_bytes: z.int(),
+});
+
+/**
+ * ReadState
+ */
+export const zReadState = z.object({
+  is_read: z.boolean(),
 });
 
 /**
@@ -2967,6 +2984,13 @@ export const zUndoIn = z.object({
 });
 
 /**
+ * UnreadCount
+ */
+export const zUnreadCount = z.object({
+  count: z.int(),
+});
+
+/**
  * UploadAccepted
  */
 export const zUploadAccepted = z.object({
@@ -4098,6 +4122,42 @@ export const zKnowledgeSearchQuery = z.object({
  * Successful Response
  */
 export const zKnowledgeSearchResponse = zPageKnowledgeHit;
+
+export const zTasksListMessagesQuery = z.object({
+  unread_only: z.boolean().optional().default(false),
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListMessagesResponse = zPageClientMessage;
+
+/**
+ * Successful Response
+ */
+export const zMessagesGetUnreadCountResponse = zUnreadCount;
+
+export const zMessagesGetMessagePath = z.object({
+  message_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMessagesGetMessageResponse = zMessageBody;
+
+export const zMessagesSetMessageReadBody = zReadState;
+
+export const zMessagesSetMessageReadPath = z.object({
+  message_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMessagesSetMessageReadResponse = zReadState;
 
 /**
  * Successful Response

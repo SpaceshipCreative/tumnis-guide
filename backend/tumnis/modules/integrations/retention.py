@@ -53,6 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tumnis.core import archive_blobs as blobs
 from tumnis.core import faults
+from tumnis.core.live import mark_changed
 from tumnis.core.outbox import emit
 from tumnis.modules.integrations import rules
 from tumnis.modules.integrations.models import (
@@ -431,6 +432,8 @@ async def _take(s: AsyncSession, scope: Scope, limit: int) -> tuple[str, list[UU
             continue
         ids = [r.id for r in rows]
         await s.execute(delete(t).where(t.c.id.in_(ids)))
+        if record_type == "message":
+            mark_changed(s, "message", ids[0])
         return record_type, ids, {r.raw_payload_id for r in rows if r.raw_payload_id}
     return ORDER[0], [], set()
 

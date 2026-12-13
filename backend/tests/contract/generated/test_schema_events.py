@@ -133,6 +133,12 @@ CASES = [
     ),
     (
         "events",
+        "message.read_changed",
+        1,
+        "backend/tests/contract/fixtures/events/message.read_changed/v1.json",
+    ),
+    (
+        "events",
         "notification.ready",
         1,
         "backend/tests/contract/fixtures/events/notification.ready/v1.json",

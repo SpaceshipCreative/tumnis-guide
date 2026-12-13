@@ -54,6 +54,26 @@ def _base_url(request: Request) -> str:
     return public_base_url(request)
 
 
+@router.get("/messages/unread-count", tags=["messages"])
+@route_policy(READ)
+async def get_unread_count(session: SessionDep) -> api.UnreadCount:
+    return await api.unread_count(session)
+
+
+@router.get("/messages/{message_id}", tags=["messages"])
+@route_policy(READ)
+async def get_message(message_id: UUID, session: SessionDep) -> api.MessageBody:
+    return await api.get_message(session, message_id)
+
+
+@router.post("/messages/{message_id}/read", tags=["messages"])
+@route_policy(WRITE)
+async def set_message_read(
+    message_id: UUID, body: api.ReadState, request: Request, session: SessionDep
+) -> api.ReadState:
+    return await api.set_message_read(session, message_id, body, now=_clock(request).now())
+
+
 @router.post("/purges", status_code=202, tags=["purges"])
 @route_policy(PURGE)
 async def purge(body: api.PurgeIn, request: Request, session: SessionDep) -> api.PurgeOut:

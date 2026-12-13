@@ -103,6 +103,13 @@ class Message(CanonicalColumns, TenantBase, Base):
     labels: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
 
 
+class MessageRead(TenantBase, Base):
+    """Membership records a read by created_by, independently of provider labels."""
+
+    __tablename__ = "message_reads"
+    message_id: Mapped[UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+
+
 class Note(CanonicalColumns, TenantBase, Base):
     __tablename__ = "notes"
 

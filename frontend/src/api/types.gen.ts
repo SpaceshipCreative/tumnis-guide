@@ -578,9 +578,21 @@ export type ClientMessage = {
    */
   id: string;
   /**
+   * Is Read
+   */
+  is_read?: boolean;
+  /**
    * Preview
    */
   preview: string | null;
+  /**
+   * Project Id
+   */
+  project_id?: string | null;
+  /**
+   * Project Name
+   */
+  project_name?: string | null;
   /**
    * Provider Url
    */
@@ -2271,6 +2283,16 @@ export type McpServerInfo = {
    * Transport
    */
   transport: "stdio" | "http";
+};
+
+/**
+ * MessageBody
+ */
+export type MessageBody = {
+  /**
+   * Body Text
+   */
+  body_text: string | null;
 };
 
 /**
@@ -4126,6 +4148,16 @@ export type Quota = {
    * Used Bytes
    */
   used_bytes: number;
+};
+
+/**
+ * ReadState
+ */
+export type ReadState = {
+  /**
+   * Is Read
+   */
+  is_read: boolean;
 };
 
 /**
@@ -6388,6 +6420,16 @@ export type UndoIn = {
    * Version
    */
   version: number;
+};
+
+/**
+ * UnreadCount
+ */
+export type UnreadCount = {
+  /**
+   * Count
+   */
+  count: number;
 };
 
 /**
@@ -12367,6 +12409,249 @@ export type KnowledgeSearchResponses = {
 
 export type KnowledgeSearchResponse =
   KnowledgeSearchResponses[keyof KnowledgeSearchResponses];
+
+export type TasksListMessagesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Unread Only
+     */
+    unread_only?: boolean;
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/messages";
+};
+
+export type TasksListMessagesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListMessagesError =
+  TasksListMessagesErrors[keyof TasksListMessagesErrors];
+
+export type TasksListMessagesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientMessage;
+};
+
+export type TasksListMessagesResponse =
+  TasksListMessagesResponses[keyof TasksListMessagesResponses];
+
+export type MessagesGetUnreadCountData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/v1/messages/unread-count";
+};
+
+export type MessagesGetUnreadCountErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesGetUnreadCountError =
+  MessagesGetUnreadCountErrors[keyof MessagesGetUnreadCountErrors];
+
+export type MessagesGetUnreadCountResponses = {
+  /**
+   * Successful Response
+   */
+  200: UnreadCount;
+};
+
+export type MessagesGetUnreadCountResponse =
+  MessagesGetUnreadCountResponses[keyof MessagesGetUnreadCountResponses];
+
+export type MessagesGetMessageData = {
+  body?: never;
+  path: {
+    /**
+     * Message Id
+     */
+    message_id: string;
+  };
+  query?: never;
+  url: "/v1/messages/{message_id}";
+};
+
+export type MessagesGetMessageErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesGetMessageError =
+  MessagesGetMessageErrors[keyof MessagesGetMessageErrors];
+
+export type MessagesGetMessageResponses = {
+  /**
+   * Successful Response
+   */
+  200: MessageBody;
+};
+
+export type MessagesGetMessageResponse =
+  MessagesGetMessageResponses[keyof MessagesGetMessageResponses];
+
+export type MessagesSetMessageReadData = {
+  body: ReadState;
+  path: {
+    /**
+     * Message Id
+     */
+    message_id: string;
+  };
+  query?: never;
+  url: "/v1/messages/{message_id}/read";
+};
+
+export type MessagesSetMessageReadErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesSetMessageReadError =
+  MessagesSetMessageReadErrors[keyof MessagesSetMessageReadErrors];
+
+export type MessagesSetMessageReadResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReadState;
+};
+
+export type MessagesSetMessageReadResponse =
+  MessagesSetMessageReadResponses[keyof MessagesSetMessageReadResponses];
 
 export type PlanningRecordAppOpenData = {
   body?: never;

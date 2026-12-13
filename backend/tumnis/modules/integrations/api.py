@@ -32,6 +32,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAu
 from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import (
     ColumnElement,
+    Select,
     Table,
     and_,
     case,
@@ -59,6 +60,7 @@ from tumnis.core.canonical import (
 )
 from tumnis.core.clock import Clock
 from tumnis.core.ids import uuid7
+from tumnis.core.live import mark_changed
 from tumnis.core.metrics import CONNECTOR_ITEMS, CONNECTOR_SYNC_AGE
 from tumnis.core.outbox import emit
 from tumnis.core.pagination import Page, SortKey, paginate
@@ -80,6 +82,7 @@ from tumnis.modules.integrations.models import (
     Connection,
     ContextItem,
     Message,
+    MessageRead,
     Note,
     OAuthPending,
     Person,
@@ -98,6 +101,7 @@ from tumnis.modules.integrations.payloads import (
     ArtifactUpdatedV1,
     ConnectionAuthRequiredV1,
     ItemsIngestedV1,
+    MessageReadChangedV1,
     PurgeRequestedV1,
 )
 from tumnis.modules.projects import api as projects
@@ -310,39 +314,53 @@ class ClientMessage(BaseModel):
     received_at: datetime
     provider_url: str | None
     task_id: UUID | None = None
+    project_id: UUID | None = None
+    project_name: str | None = None
+    is_read: bool = False
 
 
-async def client_messages(
-    s: AsyncSession,
-    project_id: UUID,
-    *,
-    cursor: str | None,
-    limit: int,
-    message_id: UUID | None = None,
-) -> Page[ClientMessage]:
-    """Match live sender addresses for display only. Use the same scope to check a write."""
+class UnreadCount(BaseModel):
+    count: int
+
+
+class MessageBody(BaseModel):
+    body_text: str | None
+
+
+class ReadState(BaseModel):
+    is_read: bool
+
+
+_reads: Table = MessageRead.__table__  # type: ignore[assignment]
+
+
+def _read_by_me(message_id: UUID | ColumnElement[Any]) -> ColumnElement[bool]:
+    return and_(_reads.c.message_id == message_id, _reads.c.created_by == func.app.current_actor())
+
+
+async def _message_query(
+    s: AsyncSession, project_id: UUID | None = None
+) -> tuple[Select[Any], dict[str, UUID | None]]:
+    """One eligibility check for the badge, both lists, opening and changing read state."""
     people = await projects.links_of_kind(s, "person")
     domains = await projects.links_of_kind(s, "domain")
-    addresses, known = rules.client_senders(project_id, ((p.project_id, p.value) for p in people))
-    companies, _ = rules.client_senders(project_id, ((d.project_id, d.value) for d in domains))
+    addresses = rules.client_owners((p.project_id, p.value) for p in people)
+    companies = rules.client_owners((d.project_id, d.value) for d in domains)
+
+    def included(owners: dict[str, UUID | None]) -> list[str]:
+        return [key for key, owner in owners.items() if project_id is None or owner == project_id]
+
     m = _TABLES["message"].c
     sender = func.lower(func.btrim(m.from_addr))
     domain = func.split_part(sender, "@", 2)
-    exact = sender.in_(sorted(addresses))
-    by_domain = and_(sender.not_in(sorted(known)), domain.in_(sorted(companies)))
-    received = func.coalesce(m.sent_at, m.fetched_at)
+    exact = sender.in_(included(addresses))
+    # A specific address always wins, even if that address is shared by projects.
+    by_domain = and_(sender.not_in(list(addresses)), domain.in_(included(companies)))
     label = func.unnest(m.labels).column_valued("label")
     excluded = select(1).where(func.lower(label).in_(rules.NON_INCOMING)).exists()
     query = (
-        select(
-            m.id,
-            m.from_addr,
-            m.subject,
-            m.provider_url,
-            case((exact, sender), else_=domain).label("contact"),
-            received.label("received_at"),
-            func.left(m.body_text, 280).label("preview"),
-        )
+        select(m.id, case((exact, sender), else_=domain).label("contact"))
+        .select_from(_TABLES["message"])
         .join(_connections, m.connection_id == _connections.c.id)
         .where(
             m.deleted_at.is_(None),
@@ -353,9 +371,76 @@ async def client_messages(
             ~excluded,
         )
     )
+    return query, companies | addresses
+
+
+def _has_read() -> ColumnElement[bool]:
+    return select(1).where(_read_by_me(_TABLES["message"].c.id)).exists()
+
+
+async def unread_count(s: AsyncSession) -> UnreadCount:
+    query, _ = await _message_query(s)
+    count = await s.scalar(query.with_only_columns(func.count()).where(~_has_read()))
+    return UnreadCount(count=count or 0)
+
+
+async def get_message(s: AsyncSession, message_id: UUID) -> MessageBody:
+    query, _ = await _message_query(s)
+    m = _TABLES["message"].c
+    row = (await s.execute(query.add_columns(m.body_text).where(m.id == message_id))).one_or_none()
+    if row is None:
+        raise NotFound("messages", message_id)
+    return MessageBody(body_text=row.body_text)
+
+
+async def set_message_read(
+    s: AsyncSession, message_id: UUID, state: ReadState, *, now: datetime
+) -> ReadState:
+    query, _ = await _message_query(s)
+    if not await s.scalar(query.where(_TABLES["message"].c.id == message_id)):
+        raise NotFound("messages", message_id)
+    if state.is_read:
+        changed = await s.scalar(
+            pg_insert(_reads)
+            .values(message_id=message_id)
+            .on_conflict_do_nothing()
+            .returning(_reads.c.id)
+        )
+    else:
+        changed = await s.scalar(
+            delete(_reads).where(_read_by_me(message_id)).returning(_reads.c.id)
+        )
+    if changed is not None:
+        await emit(s, MessageReadChangedV1(message_id=message_id), occurred_at=now)
+        mark_changed(s, "message", message_id)
+    return state
+
+
+async def client_messages(
+    s: AsyncSession,
+    project_id: UUID | None,
+    *,
+    cursor: str | None,
+    limit: int,
+    message_id: UUID | None = None,
+    unread_only: bool = False,
+) -> Page[ClientMessage]:
+    query, owners = await _message_query(s, project_id)
+    m = _TABLES["message"].c
+    received = func.coalesce(m.sent_at, m.fetched_at)
+    query = query.add_columns(
+        m.from_addr,
+        m.subject,
+        m.provider_url,
+        received.label("received_at"),
+        func.left(m.body_text, 280).label("preview"),
+        _has_read().label("is_read"),
+    )
+    if unread_only:
+        query = query.where(~_has_read())
     if message_id is not None:
         query = query.where(m.id == message_id)
-    return await paginate(
+    page = await paginate(
         s,
         query,
         keys=[SortKey(received)],
@@ -365,6 +450,14 @@ async def client_messages(
         model=ClientMessage,
         descending=True,
     )
+    for message in page.items:
+        message.project_id = owners[message.contact]
+    if project_id is None:
+        names = await projects.project_names(s, (m.project_id for m in page.items if m.project_id))
+        for message in page.items:
+            if message.project_id:
+                message.project_name = names.get(message.project_id)
+    return page
 
 
 async def message_task_owners(
@@ -583,7 +676,7 @@ async def ingest_page(
                 continue
             records = [rec for rec, _ in pairs]
             thread_ids = await _thread_ids(s, connection_id, records)
-            stats += await upsert_records(
+            changes = await upsert_records(
                 s,
                 _TABLES[record_type],
                 connection_id,
@@ -593,11 +686,17 @@ async def ingest_page(
                 source=source,
                 conflict=_PEOPLE_KEY if record_type == "person" else CANONICAL_KEY,
             )
+            stats += changes
+            if record_type == "message" and changes.changed_ids:
+                mark_changed(s, "message", connection_id)
         deleted = 0
         for record_type in _OWN_ORDER:
-            deleted += await soft_delete_records(
+            removed = await soft_delete_records(
                 s, _TABLES[record_type], connection_id, page.deleted
             )
+            deleted += removed
+            if record_type == "message" and removed:
+                mark_changed(s, "message", connection_id)
     return IngestResult(
         raw_stored=len(raw_ids),
         inserted=stats.inserted,
@@ -1559,6 +1658,8 @@ async def disconnect(
                 deleted_at=now,
             )
         )
+        if row.kind in ("email", "chat"):
+            mark_changed(s, "message", connection_id)
         await audit.record(
             s,
             "connector.disconnected",

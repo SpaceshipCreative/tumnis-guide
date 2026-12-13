@@ -41,6 +41,15 @@ class ItemsIngestedV1(EventPayload):
     item_ids: list[UUID]
 
 
+@event_type("message.read_changed", 1)
+class MessageReadChangedV1(EventPayload):
+    """A reader changed a personal marker. No body, address or read status is broadcast."""
+
+    event_name: ClassVar[str] = "message.read_changed"
+    schema_version: Literal[1] = 1
+    message_id: UUID
+
+
 @event_type("connection.auth_required", 1)
 class ConnectionAuthRequiredV1(EventPayload):
     event_name: ClassVar[str] = "connection.auth_required"
