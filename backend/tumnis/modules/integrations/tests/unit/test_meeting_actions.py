@@ -8,7 +8,6 @@ import pytest
 
 @pytest.mark.wp("P3-17")
 @pytest.mark.req("FR-2.6", "FR-14.3", "J5")
-@pytest.mark.xfail(strict=True, reason="spec:P3-17")
 def test_meeting_choices_preserve_source_identity_and_never_guess_a_client() -> None:
     """T-P3-17-01"""
     rules = import_module("tumnis.modules.integrations.rules")

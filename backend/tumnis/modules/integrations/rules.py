@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -37,17 +37,39 @@ def meeting_project(
     domains: Mapping[str, UUID | None],
 ) -> UUID | None:
     """Suggest a project only when every matched attendee points to the same one."""
-    matched: set[UUID | None] = set()
+    return meeting_clients(attendees, addresses, domains)[0]
+
+
+def meeting_clients(
+    attendees: Iterable[str],
+    addresses: Mapping[str, UUID | None],
+    domains: Mapping[str, UUID | None],
+) -> tuple[UUID | None, list[str]]:
+    """Return only the linked people and companies present in a single-project meeting."""
+    matched: dict[str, UUID | None] = {}
     for attendee in attendees:
         sender = attendee.strip().lower()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+", sender):
             continue
         domain = sender.split("@")[1]
         if sender in addresses:
-            matched.add(addresses[sender])
+            matched[sender] = addresses[sender]
         elif domain in domains:
-            matched.add(domains[domain])
-    return next(iter(matched)) if len(matched) == 1 else None
+            matched[domain] = domains[domain]
+    owners = set(matched.values())
+    if len(owners) != 1 or None in owners:
+        return None, []
+    return owners.pop(), list(matched)
+
+
+def meeting_actions(note_id: UUID, actions: Iterable[str]) -> dict[UUID, str]:
+    """Keep action IDs stable across reordering, whitespace edits and task renames."""
+    result: dict[UUID, str] = {}
+    for action in actions:
+        title = " ".join(action.split())
+        if title:
+            result[uuid5(note_id, title)] = title
+    return result
 
 
 NON_INCOMING: Final = ("sent", "draft", "drafts", "outbox", "spam", "trash")
