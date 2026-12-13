@@ -1,14 +1,17 @@
 # Communication across projects
 
-## Three decisions in the workday
+## Daily communication
 
 | Question | Where to look | What clears it |
 | --- | --- | --- |
 | What have I missed? | Messages shows incoming client email and chat across active projects. | Reading a message in Tumnis clears its unread flag for that user. |
+| What did we agree on? | Messages → Meeting notes shows stored summaries, attendees and action items. | Viewing a note leaves it available and never changes the unread count. |
 | What needs a decision? | Review holds proposals and approvals. | A person decides. |
 | What have I promised? | The project Inbox lists dated follow-ups. | Complete the task. Reading a message leaves the task open. |
 
 A sender linked to two projects appears once in Messages. A person linked by address takes priority over a company domain. With multiple equally good matches, leave the message unassigned. No client content belongs in a sidebar count, push notification or socket payload.
+
+Meeting notes shows all saved canonical notes, including ones with no project. Attendee addresses suggest a project only when all matched attendees point to the same project. Unrelated attendees contribute no match. A shared address blocks the suggestion. Opening the project takes you to its Inbox to record a follow-up. This view makes no external calls.
 
 ## Proposed Granola workflow
 
