@@ -177,3 +177,31 @@ async def test_link_rechecks_project_task_and_source_and_preserves_prior_evidenc
     )
     assert bulk.status_code == 409
     assert (await m.proposals())[0].status == "pending"
+
+
+@pytest.mark.req("J4", "FR-6.2", "FR-14.8")
+@pytest.mark.xfail(strict=True, reason="spec:P3-21")
+async def test_existing_title_is_held_for_review_even_before_search_catches_up(
+    workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
+) -> None:
+    """T-P3-21-12"""
+    m = await meeting(workspace, clock)
+    await m.world.task("B", title="Send proof")
+    existing = await m.world.task("A", title="Send  PROOF", due_on=date(2026, 3, 10))
+    item = await _dated(m)
+    assert item.payload["duplicate_of_task_id"] == str(existing.id)
+    assert item.payload["duplicate_title"] == existing.title
+    bulk = await session_client.post(
+        "/v1/review/bulk", json={"action": "accept", "source_key": m.source}
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["items"] == []
+    [pending] = await m.proposals()
+    assert pending.status == "pending"
+    assert pending.due_on == date(2026, 3, 19)
+    linked = await session_client.post(
+        f"/v1/review/{item.id}/decide", json=_link(item, existing, "task")
+    )
+    assert linked.status_code == 200
+    [accepted] = await m.proposals()
+    assert accepted.accepted_task_id == existing.id

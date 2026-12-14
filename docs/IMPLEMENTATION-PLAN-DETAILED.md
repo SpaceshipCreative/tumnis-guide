@@ -16190,6 +16190,8 @@ Send the existing versioned decision endpoint an `edit` with `payload.link` cont
 | T-P3-21-08 | `frontend/e2e/commitments.spec.ts` | Confirm a meeting task, link an email and see both sources after reload on phone and laptop. |
 | T-P3-21-09 | `integrations/tests/unit/test_commitment_contact.py` | Exclude the mailbox owner and preserve ambiguous contacts as unknown. |
 | T-P3-21-10 | `integrations/tests/integration/test_commitment_sources.py` | Detect changed mail even when the thread metadata is unchanged. |
+| T-P3-21-11 | `profiles/tests/cases/proposals/repeated_email.yaml` | Ask for review when a client emails a new deadline on an existing commitment. Keep the stated date and original task title. |
+| T-P3-21-12 | `tasks/tests/integration/test_commitments.py` | Flag exact project task titles before bulk approval even if search has not indexed a recently created task. |
 
 #### P3-08 · Calibration page and evaluation script
 
