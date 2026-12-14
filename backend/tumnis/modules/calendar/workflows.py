@@ -34,11 +34,11 @@ from tumnis.core.adapters.errors import AdapterRejected
 from tumnis.core.adapters.registry import current_mode, resolve
 from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.settings_store import open_for_workspace, seal_for_workspace
-from tumnis.core.tenancy import WorkspaceContext, tenant_session
-from tumnis.core.types import SYSTEM_ACTOR
+from tumnis.core.tenancy import WorkspaceContext, act_as, tenant_session
+from tumnis.core.types import SYSTEM_ACTOR, ActorRef
 from tumnis.modules.calendar import api
-from tumnis.modules.calendar.adapters.port import GoogleCalendarPort, GrantRevoked, TokenSet
-from tumnis.modules.calendar.rules import SYNC_EVERY_MINUTES, needs_refresh
+from tumnis.modules.calendar.adapters.port import GoogleCalendarPort, TokenSet
+from tumnis.modules.calendar.rules import SYNC_EVERY_MINUTES
 from tumnis.modules.integrations import api as integrations
 
 SYNC_QUEUE: Final = api.SYNC_QUEUE
@@ -110,21 +110,14 @@ async def begin_sync(workspace_id: str, connection_id: str, owner: str) -> dict[
     if await api.account_status(ctx, conn) == "needs_reauth":
         await api.release_sync(ctx, conn, owner)
         return {"status": "needs_reauth"}
-    tokens = await api.account_tokens(ctx, conn)
-    expires_at = datetime.fromisoformat(tokens.get("expires_at") or "1970-01-01T00:00:00+00:00")
-    if needs_refresh(expires_at, clock.now()):
-        client = await api.oauth_client(ctx)
-        if client is None or not tokens.get("refresh_token"):
-            await api.release_sync(ctx, conn, owner)
-            return {"status": "not_configured"}
-        try:
-            fresh = await _google().refresh(client, refresh_token=tokens["refresh_token"])
-        except GrantRevoked:
-            async with tenant_session(ctx) as s:
-                await api.mark_needs_reauth(ctx, conn, session=s)
-                await api.release_sync(ctx, conn, owner, session=s)
-            return {"status": "needs_reauth"}
-        await api.store_tokens(ctx, conn, fresh)
+    try:
+        await api.live_tokens(ctx, conn, google=_google(), clock=clock)
+    except api.OAuthNotConfigured:
+        await api.release_sync(ctx, conn, owner)
+        return {"status": "not_configured"}
+    except integrations.ReauthRequired:
+        await api.release_sync(ctx, conn, owner)
+        return {"status": "needs_reauth"}
     start, end = await api.start_sync(ctx, conn, now=clock.now())
     return {"status": "ready", "window": [start.isoformat(), end.isoformat()]}
 
@@ -226,9 +219,30 @@ async def connect_exchanged(workspace_id: str, pending_id: str, sealed: str) -> 
         await integrations.consume_oauth_grant(ctx, pending)
         return {"status": "no_primary"}
     async with tenant_session(ctx) as s:
-        account = await api.connect_account(ctx, tokens, calendars, session=s)
+        grant = await integrations.read_oauth_grant(ctx, pending, session=s)
+        if grant is None:
+            return {"status": "gone"}
+        if grant.connection_id is None:
+            account = await api.connect_account(ctx, tokens, calendars, session=s)
+            connection_id = account.connection_id
+        else:
+            # An incremental grant must leave the user's calendar selection intact.
+            connection_id = grant.connection_id
+            async with act_as(s, ActorRef(grant.created_by)) as owner:
+                accepted = await api.accept_drive_grant(
+                    owner,
+                    connection_id,
+                    grant.provider,
+                    tokens,
+                    calendars,
+                    now=_now_clock().now(),
+                    session=s,
+                )
+            if not accepted:
+                await integrations.consume_oauth_grant(ctx, pending, session=s)
+                return {"status": "rejected"}
         await integrations.consume_oauth_grant(ctx, pending, session=s)
-    return {"status": "connected", "connection_id": str(account.connection_id)}
+    return {"status": "connected", "connection_id": str(connection_id)}
 
 
 @DBOS.workflow(name=EXCHANGE_WORKFLOW)

@@ -227,6 +227,9 @@ export const NOT_LIVE = [
   // refetches after each connect or remove; a sync's progress shows on the next open.
   "knowledgeListS3Sources",
   "knowledgeGetS3Source",
+  // The standalone Drive page has no live socket. It polls pending links and
+  // refreshes after each write. The Knowledge rail uses the project message.
+  "knowledgeListGoogleSources",
   // Obsidian vaults (P3-12) are read when Settings > Obsidian opens, which refetches after
   // each create, connect or remove and polls a preview until the worker answers it.
   "knowledgeListObsidianVaults",

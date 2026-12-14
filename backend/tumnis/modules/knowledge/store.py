@@ -232,7 +232,11 @@ async def set_sniffed(s: AsyncSession, version_id: UUID, *, mime: str, kind: str
     if document_id is None:
         raise NotFound("document_versions", version_id)
     if kind is not None:
-        await s.execute(update(_documents).where(_documents.c.id == document_id).values(kind=kind))
+        await s.execute(
+            update(_documents)
+            .where(_documents.c.id == document_id, _documents.c.kind != "synced")
+            .values(kind=kind)
+        )
 
 
 async def set_path(s: AsyncSession, document_id: UUID, path: str) -> None:

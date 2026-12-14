@@ -30,7 +30,15 @@ const ICON = "/icons/icon-192.png";
 
 // Paths the service worker never answers with the shell: the api, the live socket, the
 // MCP endpoint and the probes (the backend's SPA fallback excludes the same prefixes).
-const NOT_THE_SHELL = [/^\/v1\//, /^\/ws/, /^\/mcp/, /^\/health/, /^\/metrics/];
+// Picker also needs its own response instead of the cached app shell.
+const NOT_THE_SHELL = [
+  /^\/v1\//,
+  /^\/ws/,
+  /^\/mcp/,
+  /^\/health/,
+  /^\/metrics/,
+  /^\/google-picker(?:\?|$)/,
+];
 
 /** What the server pushes (notifications.rules.PushPayload). */
 export const PushPayloadSchema = z.object({

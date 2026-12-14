@@ -16,7 +16,6 @@ pytestmark = [pytest.mark.contract, pytest.mark.wp("P3-11"), pytest.mark.req("FR
 
 
 @pytest.mark.req("FR-15.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 def test_recordings_map_to_documents() -> None:
     """T-P3-11-04"""
     drive = import_module(MODULE)
@@ -27,7 +26,6 @@ def test_recordings_map_to_documents() -> None:
         assert [item.model_dump(mode="json") for item in result] == case.expected
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_only_linked_changes_advance_their_document_revision(clock: FixedClock) -> None:
     """T-P3-11-24"""
     drive = import_module(MODULE)
@@ -69,7 +67,6 @@ async def test_only_linked_changes_advance_their_document_revision(clock: FixedC
     assert fake.calls == [("changes", "begin"), ("changes", "middle")]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_invalid_change_page_does_not_advance_or_skip_items(clock: FixedClock) -> None:
     """T-P3-11-25"""
     drive = import_module(MODULE)

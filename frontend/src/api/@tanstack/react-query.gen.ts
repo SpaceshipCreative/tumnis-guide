@@ -88,6 +88,7 @@ import {
   healthReady,
   integrationsGetContextItem,
   knowledgeAddLink,
+  knowledgeAuthorizeGoogle,
   knowledgeConfirmHostKey,
   knowledgeConnectObsidianVault,
   knowledgeCreateLocation,
@@ -106,13 +107,16 @@ import {
   knowledgeGetQuota,
   knowledgeGetS3Source,
   knowledgeIssueDeleteConfirmation,
+  knowledgeLinkGoogleFolder,
   knowledgeListDocuments,
+  knowledgeListGoogleSources,
   knowledgeListLocations,
   knowledgeListObsidianVaults,
   knowledgeListS3Sources,
   knowledgeListVersions,
   knowledgeMinioNotification,
   knowledgeMoveProjectFolder,
+  knowledgePickGoogleFiles,
   knowledgePreviewObsidianVault,
   knowledgeProbeObsidianHostKey,
   knowledgeRestoreDocument,
@@ -121,6 +125,7 @@ import {
   knowledgeSetProjectFolder,
   knowledgeSetTrust,
   knowledgeTestLocation,
+  knowledgeUnlinkGoogleSource,
   knowledgeUpdateDocument,
   knowledgeUploadDocument,
   knowledgeUseExistingFolder,
@@ -448,6 +453,9 @@ import type {
   KnowledgeAddLinkData,
   KnowledgeAddLinkError,
   KnowledgeAddLinkResponse,
+  KnowledgeAuthorizeGoogleData,
+  KnowledgeAuthorizeGoogleError,
+  KnowledgeAuthorizeGoogleResponse,
   KnowledgeConfirmHostKeyData,
   KnowledgeConfirmHostKeyError,
   KnowledgeConfirmHostKeyResponse,
@@ -502,9 +510,15 @@ import type {
   KnowledgeIssueDeleteConfirmationData,
   KnowledgeIssueDeleteConfirmationError,
   KnowledgeIssueDeleteConfirmationResponse,
+  KnowledgeLinkGoogleFolderData,
+  KnowledgeLinkGoogleFolderError,
+  KnowledgeLinkGoogleFolderResponse,
   KnowledgeListDocumentsData,
   KnowledgeListDocumentsError,
   KnowledgeListDocumentsResponse,
+  KnowledgeListGoogleSourcesData,
+  KnowledgeListGoogleSourcesError,
+  KnowledgeListGoogleSourcesResponse,
   KnowledgeListLocationsData,
   KnowledgeListLocationsError,
   KnowledgeListLocationsResponse,
@@ -523,6 +537,9 @@ import type {
   KnowledgeMoveProjectFolderData,
   KnowledgeMoveProjectFolderError,
   KnowledgeMoveProjectFolderResponse,
+  KnowledgePickGoogleFilesData,
+  KnowledgePickGoogleFilesError,
+  KnowledgePickGoogleFilesResponse,
   KnowledgePreviewObsidianVaultData,
   KnowledgePreviewObsidianVaultError,
   KnowledgePreviewObsidianVaultResponse,
@@ -547,6 +564,9 @@ import type {
   KnowledgeTestLocationData,
   KnowledgeTestLocationError,
   KnowledgeTestLocationResponse,
+  KnowledgeUnlinkGoogleSourceData,
+  KnowledgeUnlinkGoogleSourceError,
+  KnowledgeUnlinkGoogleSourceResponse,
   KnowledgeUpdateDocumentData,
   KnowledgeUpdateDocumentError,
   KnowledgeUpdateDocumentResponse,
@@ -4095,6 +4115,142 @@ export const knowledgeSearchInfiniteOptions = (
     },
   );
   return opts as Omit<typeof opts, "initialData">;
+};
+
+export const knowledgeListGoogleSourcesQueryKey = (
+  options: Options<KnowledgeListGoogleSourcesData>,
+) => createQueryKey("knowledgeListGoogleSources", options);
+
+/**
+ * List Google Sources
+ */
+export const knowledgeListGoogleSourcesOptions = (
+  options: Options<KnowledgeListGoogleSourcesData>,
+) =>
+  queryOptions<
+    KnowledgeListGoogleSourcesResponse,
+    KnowledgeListGoogleSourcesError,
+    KnowledgeListGoogleSourcesResponse,
+    ReturnType<typeof knowledgeListGoogleSourcesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await knowledgeListGoogleSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: knowledgeListGoogleSourcesQueryKey(options),
+  });
+
+/**
+ * Authorize Google
+ */
+export const knowledgeAuthorizeGoogleMutation = (
+  options?: Partial<Options<KnowledgeAuthorizeGoogleData>>,
+): UseMutationOptions<
+  KnowledgeAuthorizeGoogleResponse,
+  KnowledgeAuthorizeGoogleError,
+  Options<KnowledgeAuthorizeGoogleData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    KnowledgeAuthorizeGoogleResponse,
+    KnowledgeAuthorizeGoogleError,
+    Options<KnowledgeAuthorizeGoogleData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await knowledgeAuthorizeGoogle({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Link Google Folder
+ */
+export const knowledgeLinkGoogleFolderMutation = (
+  options?: Partial<Options<KnowledgeLinkGoogleFolderData>>,
+): UseMutationOptions<
+  KnowledgeLinkGoogleFolderResponse,
+  KnowledgeLinkGoogleFolderError,
+  Options<KnowledgeLinkGoogleFolderData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    KnowledgeLinkGoogleFolderResponse,
+    KnowledgeLinkGoogleFolderError,
+    Options<KnowledgeLinkGoogleFolderData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await knowledgeLinkGoogleFolder({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Pick Google Files
+ */
+export const knowledgePickGoogleFilesMutation = (
+  options?: Partial<Options<KnowledgePickGoogleFilesData>>,
+): UseMutationOptions<
+  KnowledgePickGoogleFilesResponse,
+  KnowledgePickGoogleFilesError,
+  Options<KnowledgePickGoogleFilesData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    KnowledgePickGoogleFilesResponse,
+    KnowledgePickGoogleFilesError,
+    Options<KnowledgePickGoogleFilesData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await knowledgePickGoogleFiles({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Unlink Google Source
+ */
+export const knowledgeUnlinkGoogleSourceMutation = (
+  options?: Partial<Options<KnowledgeUnlinkGoogleSourceData>>,
+): UseMutationOptions<
+  KnowledgeUnlinkGoogleSourceResponse,
+  KnowledgeUnlinkGoogleSourceError,
+  Options<KnowledgeUnlinkGoogleSourceData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    KnowledgeUnlinkGoogleSourceResponse,
+    KnowledgeUnlinkGoogleSourceError,
+    Options<KnowledgeUnlinkGoogleSourceData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await knowledgeUnlinkGoogleSource({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
 };
 
 export const meetingsListMeetingNotesQueryKey = (

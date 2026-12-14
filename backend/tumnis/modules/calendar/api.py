@@ -18,8 +18,8 @@ from sqlalchemy import Table, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tumnis.core import deadletter
-from tumnis.core.adapters.registry import Health
+from tumnis.core import audit, deadletter
+from tumnis.core.adapters.registry import Health, current_mode, resolve
 from tumnis.core.canonical import (
     CanonicalRecord,
     UpsertStats,
@@ -27,6 +27,7 @@ from tumnis.core.canonical import (
     upsert_records,
 )
 from tumnis.core.clock import Clock, SystemClock
+from tumnis.core.errors import ProblemError
 from tumnis.core.live import mark_changed
 from tumnis.core.outbox import emit
 from tumnis.core.schemas import versioned
@@ -39,6 +40,7 @@ from tumnis.modules.calendar.adapters.fake import FakeGoogleCalendar
 from tumnis.modules.calendar.adapters.port import (
     CalendarInfo,
     GoogleCalendarPort,
+    GrantRevoked,
     OAuthClient,
     TokenSet,
 )
@@ -51,7 +53,9 @@ from tumnis.modules.calendar.rules import (
     READONLY_SCOPES,
     AccountStatus,
     Tombstone,
+    has_combined_grant,
     map_event,
+    needs_refresh,
     sync_window,
 )
 from tumnis.modules.calendar.rules import free_blocks as _free_blocks
@@ -172,11 +176,17 @@ class GoogleOAuthClient(BaseModel):
     """Settings > Calendar: the workspace's own Google Cloud OAuth client."""
 
     client_id: str = ""
-    client_secret: str = ""
+    client_secret: str = Field(default="", repr=False)
+    project_number: str = Field(default="", pattern=r"^[0-9]{0,32}$")
+    picker_api_key: str = Field(default="", max_length=512, repr=False)
 
 
 register_section(
-    SettingSection(OAUTH_SECTION, GoogleOAuthClient, secret_fields=frozenset({"client_secret"}))
+    SettingSection(
+        OAUTH_SECTION,
+        GoogleOAuthClient,
+        secret_fields=frozenset({"client_secret", "picker_api_key"}),
+    )
 )
 
 
@@ -220,24 +230,40 @@ class CalendarAccountOut(BaseModel):
 
 
 CONSENT_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+# Each consent type has a distinct pending provider. Bind the requested permission
+# to the server-held state instead of accepting the callback's choice of scope.
+_DRIVE_PROVIDERS = {
+    DRIVE_FILE_SCOPE: "google_drive_picker",
+    DRIVE_READONLY_SCOPE: "google_drive_folder",
+}
 
 
-def consent_url(*, client_id: str, redirect_uri: str, state: str, code_challenge: str) -> str:
-    """Google's consent URL: the read-only scopes, offline access, forced consent, PKCE."""
-    query = urlencode(
-        {
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": " ".join(sorted(READONLY_SCOPES)),
-            "access_type": "offline",
-            "prompt": "consent",
-            "state": state,
-            "code_challenge": code_challenge,
-            "code_challenge_method": "S256",
-        }
-    )
-    return f"{CONSENT_ENDPOINT}?{query}"
+def consent_url(
+    *,
+    client_id: str,
+    redirect_uri: str,
+    state: str,
+    code_challenge: str,
+    incremental: tuple[str, str] | None = None,
+) -> str:
+    """Ask for Calendar's read-only scopes, or just the new scope for a connected account."""
+    query = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": " ".join(sorted(READONLY_SCOPES)),
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    if incremental:
+        scope, email = incremental
+        query.update(scope=scope, login_hint=email, include_granted_scopes="true")
+    return f"{CONSENT_ENDPOINT}?{urlencode(query)}"
 
 
 class GoogleCalendar:
@@ -474,7 +500,13 @@ async def get_account(
 
 async def _account_by_connection(s: AsyncSession, connection_id: UUID) -> Any:
     row = (
-        (await s.execute(select(_accounts).where(_accounts.c.connection_id == connection_id)))
+        (
+            await s.execute(
+                select(_accounts).where(
+                    _accounts.c.connection_id == connection_id, _accounts.c.deleted_at.is_(None)
+                )
+            )
+        )
         .mappings()
         .first()
     )
@@ -642,11 +674,80 @@ async def oauth_client(ctx: WorkspaceContext) -> OAuthClient | None:
     )
 
 
+async def picker_config(ctx: WorkspaceContext) -> dict[str, str]:
+    """Only the public client ID, restricted browser key and Cloud project number."""
+    found = await get_setting(ctx, OAUTH_SECTION, GoogleOAuthClient)
+    config = found.value if found else GoogleOAuthClient()
+    return {
+        "client_id": config.client_id,
+        "picker_api_key": config.picker_api_key,
+        "project_number": config.project_number,
+    }
+
+
 async def account_tokens(
     ctx: WorkspaceContext, connection_id: UUID, *, session: AsyncSession | None = None
 ) -> dict[str, Any]:
     """The account's stored tokens (`access_token`, `refresh_token`, `expires_at`)."""
     return await integrations.get_credentials(ctx, connection_id, session=session) or {}
+
+
+async def live_tokens(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    *,
+    clock: Clock,
+    google: GoogleCalendarPort | None = None,
+) -> dict[str, Any]:
+    """Refresh the shared Google grant once, with no DB session open during the call."""
+    async with integrations.refresh_lock(connection_id):
+        credentials = await account_tokens(ctx, connection_id)
+        expires = datetime.fromisoformat(credentials.get("expires_at") or "1970-01-01T00:00:00Z")
+        if not needs_refresh(expires, clock.now()):
+            return credentials
+        client = await oauth_client(ctx)
+        if client is None or not credentials.get("refresh_token"):
+            raise OAuthNotConfigured
+        adapter: GoogleCalendarPort = google or resolve(
+            "calendar.google", current_mode(), clock=clock
+        )
+        try:
+            fresh = await adapter.refresh(client, refresh_token=credentials["refresh_token"])
+        except GrantRevoked:
+            fresh = None
+        async with tenant_session(ctx) as s:
+            latest = await integrations.get_credentials(ctx, connection_id, session=s, lock=True)
+            if latest != credentials:
+                # Another worker or a new sign-in superseded the grant while we waited.
+                return latest or {}
+            if fresh is not None:
+                updated = _credentials(fresh, credentials)
+                if not fresh.scope:  # RFC 6749 §5.1: omitted when scopes did not change.
+                    updated["scope"] = credentials.get("scope", "")
+                await integrations.put_credentials(ctx, connection_id, updated, session=s)
+                return updated
+            await mark_needs_reauth(ctx, connection_id, session=s)
+        raise integrations.ReauthRequired(PROVIDER, "Reconnect the Google account")
+
+
+async def drive_access_token(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    *,
+    clock: Clock,
+    google: GoogleCalendarPort | None = None,
+) -> str:
+    """Worker-only access to the grant shared with Calendar."""
+    if await account_status(ctx, connection_id) != "connected":
+        raise integrations.ReauthRequired("google_drive", "Reconnect the Google account")
+    try:
+        credentials = await live_tokens(ctx, connection_id, clock=clock, google=google)
+    except OAuthNotConfigured:
+        raise integrations.ReauthRequired("google_drive", "Reconnect the Google account") from None
+    scopes = credentials.get("scope", "").split()
+    if not {DRIVE_FILE_SCOPE, DRIVE_READONLY_SCOPE}.intersection(scopes):
+        raise integrations.ReauthRequired("google_drive", "Grant Drive access")
+    return str(credentials["access_token"])
 
 
 async def store_tokens(
@@ -657,10 +758,43 @@ async def store_tokens(
     session: AsyncSession | None = None,
 ) -> None:
     async with session_for(ctx, session) as s:
-        previous = await integrations.get_credentials(ctx, connection_id, session=s)
+        # A refresh may be rotating the secret we retain when Google omits it here.
+        previous = await integrations.get_credentials(ctx, connection_id, session=s, lock=True)
         await integrations.put_credentials(
             ctx, connection_id, _credentials(tokens, previous), session=s
         )
+
+
+async def accept_drive_grant(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    provider: str,
+    tokens: TokenSet,
+    calendars: Sequence[CalendarInfo],
+    *,
+    now: datetime,
+    session: AsyncSession,
+) -> bool:
+    """A Google login hint does not restrict the account chosen during consent."""
+    requested = next((s for s, name in _DRIVE_PROVIDERS.items() if name == provider), None)
+    if requested is None or not has_combined_grant(tokens.scope, requested):
+        return False
+    primary = [c.id for c in calendars if c.primary]
+    try:
+        account = await _account_by_connection(session, connection_id)
+        if account["status"] != "connected" or primary != [account["google_email"]]:
+            return False
+        await store_tokens(ctx, connection_id, tokens, session=session)
+    except NotFound:
+        return False  # disconnected during consent
+    await audit.record(
+        session,
+        "connector.connected",
+        target=("connection", connection_id),
+        details={"provider": "google_drive", "kind": "knowledge", "scope": requested},
+        occurred_at=now,
+    )
+    return True
 
 
 async def mark_needs_reauth(
@@ -833,6 +967,42 @@ async def start_connect(ctx: WorkspaceContext, *, base_url: str, now: datetime) 
     )
 
 
+async def request_scope(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    scope: str,
+    *,
+    base_url: str,
+    now: datetime,
+    session: AsyncSession,
+) -> str:
+    """Extend one connected account's grant via Google's incremental consent flow."""
+    if scope not in _DRIVE_PROVIDERS:
+        raise ProblemError(422, "invalid_google_scope", "Choose a supported Drive permission.")
+    account = await _account_by_connection(session, connection_id)
+    if account["status"] != "connected":
+        raise ProblemError(409, "google_reauth_required", "Reconnect Google in Calendar first.")
+    client = await oauth_client(ctx)
+    if client is None:
+        raise OAuthNotConfigured
+    redirect_uri = base_url.rstrip("/") + CALLBACK_PATH
+    started = await integrations.begin_oauth(
+        ctx,
+        _DRIVE_PROVIDERS[scope],
+        redirect_uri=redirect_uri,
+        now=now,
+        connection_id=connection_id,
+        session=session,
+    )
+    return consent_url(
+        client_id=client.client_id,
+        redirect_uri=redirect_uri,
+        state=started.state,
+        code_challenge=started.code_challenge,
+        incremental=(scope, account["google_email"]),
+    )
+
+
 async def accept_callback(
     ctx: WorkspaceContext, *, state: str, code: str | None, now: datetime
 ) -> integrations.OAuthAccepted:
@@ -840,7 +1010,12 @@ async def accept_callback(
     enqueue the worker's exchange. Makes no outbound call (architecture principle 3)."""
     async with tenant_session(ctx) as s:
         accepted = await integrations.accept_oauth_code(
-            ctx, PROVIDER, state=state, code=code, now=now, session=s
+            ctx,
+            (PROVIDER, *_DRIVE_PROVIDERS.values()),
+            state=state,
+            code=code,
+            now=now,
+            session=s,
         )
     if accepted.outcome == "accepted" and accepted.pending_id is not None:
         pending_id = accepted.pending_id

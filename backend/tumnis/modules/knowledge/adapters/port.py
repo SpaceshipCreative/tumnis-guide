@@ -6,10 +6,11 @@ capability check. Callers depend on these only; each has a fake beside its real 
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
+from tumnis.core.adapters.errors import AdapterRejected
 from tumnis.modules.knowledge.rules import DocKind, KeyCapabilities
 from tumnis.modules.knowledge.storage import FileStat, Health, Page
 
@@ -108,3 +109,34 @@ class KeyCapabilityCheck(Protocol):
         bucket: str,
         prefixes: Sequence[str],
     ) -> KeyCapabilities: ...
+
+
+class DriveTooLarge(AdapterRejected):
+    """A file exceeds the provider's export limit or the upload limit for blobs."""
+
+    def __init__(self) -> None:
+        super().__init__("knowledge.google_drive", "read", "Too large to export from Google")
+
+
+class DriveMissing(AdapterRejected):
+    """Drive could not locate this file or the caller lost access."""
+
+    def __init__(self) -> None:
+        super().__init__("knowledge.google_drive", "read", "Google Drive file unavailable")
+
+
+@runtime_checkable
+class DriveReader(Protocol):
+    """Read one server-authorized Drive account. Never receive a browser token."""
+
+    async def start_page_token(self) -> str: ...
+
+    async def changes(self, token: str) -> dict[str, Any]: ...
+
+    async def children(self, folder_id: str, page_token: str | None = None) -> dict[str, Any]: ...
+
+    async def metadata(self, file_id: str) -> dict[str, Any]: ...
+
+    async def export(self, file_id: str, mime: str) -> bytes: ...
+
+    async def download(self, file_id: str) -> bytes: ...

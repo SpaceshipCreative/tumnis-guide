@@ -269,6 +269,7 @@ Everything a project knows lives in its knowledge base: documents, notes and lin
 - **Upload** files in a project's Knowledge section (or drop one on the project's composer), up to 50 MiB each: PDF, Word, Excel, PowerPoint, text, Markdown, CSV, HTML and images (PNG, JPEG, TIFF, WebP).
 - **Notes and links** written in the editor, or saved from a URL.
 - **Where files live** (Settings > Storage): a folder on the server, a mounted share (SMB or NFS), an S3 bucket or an SFTP server. An SFTP server's host key is trusted only after you compare its fingerprint. For a server folder or a mounted share, bind-mount the host folder at the same absolute path into the api, worker and worker-extract services with your `deploy/compose.local.yaml` (below), make it writable by uid 10001, and put a `.tumnis-root` file at its root (`touch .tumnis-root`), which tells Tumnis the share is really mounted. Each project gets a folder on the default location, synced both ways: a file you drop in the folder appears in the knowledge base, and an upload appears in the folder.
+- **[Google Docs, Sheets and Slides](docs/plan/p3-11-google-drive.md)** sync as read-only project knowledge. Choose **Link Google Docs** for files already authorized for your Google app. Self-hosted installations also support optional folder sync with broader permission.
 - **Calendar** (Settings > Calendar): connect a Google account with your own OAuth client (read-only); busy time shapes the daily plan.
 - **GitHub and Coolify** for project agents: set through the API (`PUT /v1/settings/github` with a token, the allowed repositories and a webhook secret; `PUT /v1/settings/coolify` with the base URL and a token). Pull requests are tracked on their tasks.
 - **A folder you already keep** (a project's **Folder** section, "Use a folder you already keep"): point the project at an existing folder on any storage location. Tumnis then writes only inside a `Tumnis/` subfolder there and never renames, moves, overwrites or deletes your own files. **Move the folder** copies every file to a new place and checks each one before the project switches; the old copy stays until you choose to remove it.
@@ -341,7 +342,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 
 These are planned but not in this release:
 
-- **Google Docs as a source** is planned. Live verification of the communication connectors and the automated proposal workflow is still pending. The master agent continues to use its Hermes profile for Discord notifications ([Agents](#agents)).
+- **Live Google Picker** needs a decision on loading Google scripts. Live verification of the Google Drive and communication connectors and the automated proposal workflow is still pending. The master agent continues to use its Hermes profile for Discord notifications ([Agents](#agents)).
 - **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 

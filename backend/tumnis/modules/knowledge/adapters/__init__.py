@@ -8,15 +8,23 @@ when the extract worker builds it (import-linter `api-never-calls-out`). Docling
 extract worker, and the extraction set (T-P1-16-06) runs it for real. The Obsidian vault
 readers (P3-12), `knowledge.obsidian_folder` and `knowledge.obsidian_git`, share `FakeVault`.
 An S3 linked source (P3-13) has its read-only connector, `knowledge.s3_source`, and the
-key capability check, `knowledge.key_capabilities`.
+key capability check, `knowledge.key_capabilities`. The Drive reader (P3-11) and its
+changes connector share Calendar's grant. Knowledge owns their sync schedule.
 """
 
 import importlib
 from typing import Any
 
 from tumnis.core.adapters.registry import register_adapter
+from tumnis.modules.integrations.api import register_connector
 from tumnis.modules.knowledge.adapters.clamav import ClamAV
 from tumnis.modules.knowledge.adapters.fake import FakeClamAV, FakeStorage, FakeVision
+from tumnis.modules.knowledge.adapters.google_drive import (
+    DriveReader,
+    GoogleDriveClient,
+    GoogleDriveConnector,
+    GoogleDriveFake,
+)
 from tumnis.modules.knowledge.adapters.obsidian.fake import FakeVault
 from tumnis.modules.knowledge.adapters.obsidian.folder import FolderReader
 from tumnis.modules.knowledge.adapters.obsidian.git import GitReader
@@ -36,6 +44,11 @@ from tumnis.modules.knowledge.adapters.sftp import SftpStorage
 from tumnis.modules.knowledge.storage import StorageBackend
 
 VISION_MODULE = "tumnis.modules.knowledge.adapters.vision"
+
+
+def _fake_drive_connector(**deps: Any) -> GoogleDriveConnector:
+    deps.setdefault("reader", GoogleDriveFake())
+    return GoogleDriveConnector(**deps)
 
 
 def build_vision(**deps: Any) -> Vision:
@@ -61,4 +74,10 @@ register_adapter(
     port=KeyCapabilityCheck,
     real=KeyCapabilityChecker,
     fake=FakeKeyCapabilities,
+)
+register_adapter(
+    "knowledge.google_drive", port=DriveReader, real=GoogleDriveClient, fake=GoogleDriveFake
+)
+register_connector(
+    "google_drive", "knowledge", real=GoogleDriveConnector, fake=_fake_drive_connector
 )

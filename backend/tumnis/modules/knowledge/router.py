@@ -947,3 +947,54 @@ async def delete_obsidian_vault(connection_id: UUID, ctx: Session) -> Response:
     async with tenant_session(ctx) as s:
         await vaults.delete_vault(ctx, s, connection_id)
     return Response(status_code=204)
+
+
+# Linked Google documents (P3-11). Only the signed-in owner can grant and use access.
+_GOOGLE = "/knowledge/sources/google"
+_GOOGLE_WRITE = RoutePolicy(auth="session", idempotent=True)
+
+
+@router.get(_GOOGLE)
+@route_policy(RoutePolicy(auth="session"))
+async def list_google_sources(
+    project_id: UUID, request: Request, ctx: Session, session: SessionDep
+) -> api.GoogleSourcesOut:
+    return await api.list_google_sources(ctx, session, project_id, mode=_net(request).mode)
+
+
+@router.post(_GOOGLE + "/authorize")
+@route_policy(_GOOGLE_WRITE)
+async def authorize_google(
+    body: api.GoogleAuthorizeIn, request: Request, ctx: Session, session: SessionDep
+) -> api.GoogleAuthorizeOut:
+    return await api.authorize_google(
+        ctx,
+        session,
+        body,
+        mode=_net(request).mode,
+        base_url=lambda: public_base_url(request),
+        now=request.app.state.clock.now(),
+    )
+
+
+@router.post(_GOOGLE + "/picks", status_code=201)
+@route_policy(_GOOGLE_WRITE)
+async def pick_google_files(
+    body: api.GooglePicksIn, request: Request, ctx: Session, session: SessionDep
+) -> api.GoogleSourcesOut:
+    return await api.pick_google_files(ctx, session, body, mode=_net(request).mode)
+
+
+@router.post(_GOOGLE + "/folders", status_code=201)
+@route_policy(_GOOGLE_WRITE)
+async def link_google_folder(
+    body: api.GoogleFolderIn, request: Request, ctx: Session, session: SessionDep
+) -> api.GoogleSourcesOut:
+    return await api.pick_google_files(ctx, session, body, mode=_net(request).mode)
+
+
+@router.delete(_GOOGLE + "/picks/{link_id}", status_code=204)
+@route_policy(_GOOGLE_WRITE)
+async def unlink_google_source(link_id: UUID, request: Request, session: SessionDep) -> Response:
+    await api.unlink_google_source(session, link_id, now=request.app.state.clock.now())
+    return Response(status_code=204)

@@ -57,7 +57,6 @@ async def _account(ctx: WorkspaceContext, clock: FixedClock) -> UUID:
     return account.connection_id
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_picker_mode_requests_only_drive_file(
     knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -90,7 +89,6 @@ async def test_picker_mode_requests_only_drive_file(
     assert FILE not in (await calendar.account_tokens(ctx, connection_id))["scope"]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_scope_request_rejects_arbitrary_google_permissions(
     knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -110,7 +108,6 @@ async def test_scope_request_rejects_arbitrary_google_permissions(
     assert refused.value.status == 422
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_picker_receives_browser_configuration_without_oauth_secrets(
     session_client: SessionClient, workspace: WorkspaceHandle
 ) -> None:
@@ -129,7 +126,6 @@ async def test_picker_receives_browser_configuration_without_oauth_secrets(
     }
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_calendar_only_grant_never_leaves_worker_as_drive_credentials(
     knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:

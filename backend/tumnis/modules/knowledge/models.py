@@ -290,3 +290,21 @@ class ObsidianVault(TenantBase, Base):
     status: Mapped[str]  # pending | connecting | ok | error
     last_error: Mapped[str | None]
     last_sync_at: Mapped[datetime | None]
+
+
+class GoogleDriveLink(TenantBase, Base):
+    """Explicit pick or a direct child of a self-hosted folder link."""
+
+    __tablename__ = "google_drive_links"
+
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id"))
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"))
+    file_id: Mapped[str]
+    folder: Mapped[bool]
+    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("google_drive_links.id"))
+    name: Mapped[str]
+    document_id: Mapped[UUID | None] = mapped_column(ForeignKey("documents.id"))
+    pending_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("document_versions.id"))
+    status: Mapped[str] = mapped_column(server_default=text("'pending'"))
+    status_detail: Mapped[str | None]
+    last_sync_at: Mapped[datetime | None]

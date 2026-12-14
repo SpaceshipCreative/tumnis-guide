@@ -58,7 +58,7 @@ from dbos._error import DBOSMaxStepRetriesExceeded  # documented, not re-exporte
 from tumnis.core import faults
 from tumnis.core.tenancy import WorkspaceContext
 from tumnis.core.types import SYSTEM_ACTOR
-from tumnis.modules.knowledge import api, embeddings, move, pipeline, s3_sync, sync
+from tumnis.modules.knowledge import api, drive_sync, embeddings, move, pipeline, s3_sync, sync
 from tumnis.modules.knowledge.obsidian import sync as vault_sync
 from tumnis.modules.knowledge.obsidian import vaults
 from tumnis.modules.knowledge.rules import EMBED_BATCH, EMBED_QUEUE, REEMBED_WORKFLOW
@@ -150,6 +150,12 @@ def schedules() -> list[Any]:
             "schedule_name": TICK_SCHEDULE_NAME,
             "workflow_fn": sync_tick,
             "schedule": TICK_SCHEDULE,
+            "queue_name": SYNC_QUEUE,
+        },
+        {
+            "schedule_name": "knowledge-google-drive-tick",
+            "workflow_fn": drive_tick,
+            "schedule": "*/10 * * * *",
             "queue_name": SYNC_QUEUE,
         },
         {
@@ -780,3 +786,32 @@ async def enqueue_document_embed(
 from tumnis.modules.knowledge import archive as _archive  # noqa: E402
 
 _archive.register_embed_starter(enqueue_document_embed)
+
+
+@DBOS.step(name="knowledge_google_drive_sources")
+async def drive_sources() -> list[tuple[str, str]]:
+    return await drive_sync.sources()
+
+
+@DBOS.workflow(name="knowledge_google_drive_tick")
+async def drive_tick(scheduled_at: datetime, context: Any) -> None:
+    for wid, cid in await drive_sources():
+        with (
+            SetWorkflowID(f"google-drive:{cid}:{scheduled_at.isoformat()}"),
+            SetEnqueueOptions(
+                deduplication_id=f"google-drive:{cid}", duplication_policy="return-existing"
+            ),
+        ):
+            await DBOS.enqueue_workflow_async(SYNC_QUEUE, drive_sync_workflow, wid, cid)
+        faults.killpoint("knowledge.drive.tick_enqueued")
+
+
+@DBOS.step(name="knowledge_google_drive_import", **STEP_RETRY)
+async def drive_import(workspace_id: str, connection_id: str) -> None:
+    await drive_sync.sync_source(_workspace(workspace_id), UUID(connection_id))
+
+
+@DBOS.workflow(name="knowledge_google_drive_sync")
+async def drive_sync_workflow(workspace_id: str, connection_id: str) -> None:
+    await drive_import(workspace_id, connection_id)
+    faults.killpoint("knowledge.drive.page_committed")

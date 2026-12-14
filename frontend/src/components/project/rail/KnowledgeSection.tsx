@@ -19,6 +19,7 @@ import { zDocumentDto } from "../../../api/zod.gen";
 import { BUTTON_QUIET, ERROR_TEXT, FIELD_LABEL, HINT } from "../../common/ui";
 import { apiWrite } from "../../../lib/fetch";
 import { LazyEditor } from "../../../editor/LazyEditor";
+import { googleSourceUrl, pickerUrl } from "../../knowledge/googleLinks";
 import { fieldClass, RailSection, saveClass } from "./RailSection";
 import {
   knowledgeListArgs,
@@ -210,6 +211,28 @@ function ItemRow({
   onTrash: () => void;
   onSaved: (saved: DocumentDto) => void;
 }) {
+  if (doc.source === "google_drive") {
+    const url = googleSourceUrl(doc.provider_url);
+    return (
+      <li className="flex flex-col gap-1 rounded-lg bg-surface-muted px-3 py-2">
+        <p className="text-sm font-medium wrap-anywhere">{doc.title}</p>
+        <p className="text-xs text-muted">
+          Google Drive · Read-only
+          {doc.status !== "ready" && ` · ${FILE_STATUS[doc.status]}`}
+        </p>
+        {url && (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${BUTTON_QUIET} -ml-2 self-start`}
+          >
+            Open in source<span className="sr-only"> for {doc.title}</span>
+          </a>
+        )}
+      </li>
+    );
+  }
   const canEdit = doc.kind === "text" && doc.status === "ready";
   return (
     <li className="flex flex-col gap-1">
@@ -466,6 +489,9 @@ export function KnowledgeSection({
             }}
           />
         </label>
+        <a className={BUTTON_QUIET} href={pickerUrl(projectId)}>
+          Link Google Docs
+        </a>
       </div>
       {adding === "text" && (
         <AddText
