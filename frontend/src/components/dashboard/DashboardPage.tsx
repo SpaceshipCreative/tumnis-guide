@@ -20,9 +20,11 @@ import {
 import { focusGetCurrentOptions } from "../../api/@tanstack/react-query.gen";
 import { useIsLaptop } from "../../lib/media";
 import { BUTTON_SECONDARY } from "../common/ui";
+import { useCommunicationDigest } from "../messages/useCommunicationDigest";
 import { ActivityFeed } from "./ActivityFeed";
 import { CalendarStrip } from "./CalendarStrip";
 import { CloseDayPanel } from "./CloseDayPanel";
+import { CommunicationSummary } from "./CommunicationSummary";
 import { FitOfferList } from "./FitOfferRow";
 import { FocusLevel } from "./FocusLevel";
 import { formatToday, localDay, localHour } from "./format";
@@ -110,6 +112,7 @@ export function DashboardPage() {
   const deployStatus = useQuery(deployStatusQuery());
   const focus = useQuery(focusGetCurrentOptions());
   const guardrail = focus.data?.level === "guardrail";
+  const digest = useCommunicationDigest(!guardrail);
   const timeZone = workspace.data?.timezone ?? deviceTimeZone();
   // The day's plan is read for the workspace's own day, once its zone is known (P1-11).
   const planDay = workspace.data
@@ -197,6 +200,7 @@ export function DashboardPage() {
             {planDay !== undefined && <CalendarStrip day={planDay} />}
           </div>
           <div className="flex min-h-0 min-w-0 flex-col gap-4">
+            <CommunicationSummary digest={digest} />
             <ProjectCardGrid
               projects={activeInBoardOrder(allProjects)}
               timeZone={timeZone}

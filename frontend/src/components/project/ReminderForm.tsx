@@ -1,7 +1,11 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { tasksListClientExpectationsInfiniteQueryKey } from "../../api/@tanstack/react-query.gen";
+import {
+  planningGetCommunicationDigestQueryKey,
+  tasksListClientExpectationsInfiniteQueryKey,
+} from "../../api/@tanstack/react-query.gen";
 import type {
   ClientExpectationChange,
   ClientExpectationCreate,
@@ -64,6 +68,13 @@ export function ReminderForm({
   const queryKey = tasksListClientExpectationsInfiniteQueryKey({
     path: { project_id: projectId },
   });
+  const refresh = (client: QueryClient) =>
+    Promise.all([
+      client.invalidateQueries({ queryKey }),
+      client.invalidateQueries({
+        queryKey: planningGetCommunicationDigestQueryKey(),
+      }),
+    ]);
   const save = useWrite<Write, unknown>({
     mutationFn: (v) =>
       editor.kind === "add"
@@ -85,7 +96,7 @@ export function ReminderForm({
             schema: zClientExpectationOut,
           }),
     onSuccess: async (_item, _vars, _snap, ctx) => {
-      await ctx.client.invalidateQueries({ queryKey });
+      await refresh(ctx.client);
       onClose();
     },
     onError: (err, _vars, _snap, ctx) => {
@@ -93,7 +104,7 @@ export function ReminderForm({
         err instanceof ApiError &&
         (err.status === 409 || err.status === 404)
       ) {
-        void ctx.client.invalidateQueries({ queryKey });
+        void refresh(ctx.client);
         setError(
           "This request or its client changed. Close this form and review the latest details.",
         );

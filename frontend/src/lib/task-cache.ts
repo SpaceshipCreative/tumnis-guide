@@ -22,6 +22,7 @@ const TASK_VIEWS = new Set([
   "tasksListRecurrence",
   "tasksGetRecurrence",
   "planningGetProjectWeek", // due dates and the tasks to schedule (P1-12)
+  "planningGetCommunicationDigest",
 ]);
 
 /** The `_id` of a generated (or hand-made, same-shaped) query key. */

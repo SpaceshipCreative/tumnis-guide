@@ -5,7 +5,6 @@ test(
   "T-P3-19-03 dashboard totals open the matching daily work and update after a check-in",
   { tag: ["@P3-19", "@FR-1.1", "@FR-2.6", "@FR-14.1"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const contact = "jo@example.org";
     const project = await postJson(page.request, "/v1/projects", {
       name: "Press launch",

@@ -54,6 +54,73 @@ function RequestDates({
   );
 }
 
+export function ReminderDetails({
+  item,
+  today,
+  onTask,
+  onEdit,
+}: {
+  item: ClientExpectationOut;
+  today: string;
+  onTask: (id: string) => void;
+  onEdit: (editor: Exclude<ReminderEditor, { kind: "add" }>) => void;
+}) {
+  return (
+    <>
+      <RequestDates item={item} today={today} />
+      {(item.task_id ?? item.source_url) && (
+        <div className="flex flex-wrap items-center gap-x-2">
+          {item.task_id && (
+            <button
+              type="button"
+              className={`${BUTTON_QUIET} gap-1`}
+              onClick={() => {
+                if (item.task_id) onTask(item.task_id);
+              }}
+            >
+              <Icon name="tasks" className="size-4" /> Open follow-up
+            </button>
+          )}
+          <SourceLink raw={item.source_url ?? null} />
+        </div>
+      )}
+      <div
+        role="group"
+        aria-label={item.expected_response}
+        className="flex flex-wrap items-center gap-1"
+      >
+        <button
+          type="button"
+          className={BUTTON_SECONDARY}
+          onClick={() => {
+            onEdit({ kind: "receive", item });
+          }}
+        >
+          Received
+        </button>
+        <button
+          type="button"
+          className={BUTTON_QUIET}
+          onClick={() => {
+            onEdit({ kind: "check_later", item });
+          }}
+        >
+          Check later
+        </button>
+        <button
+          type="button"
+          className={`${BUTTON_QUIET} text-muted hover:text-danger`}
+          onClick={() => {
+            onEdit({ kind: "cancel", item });
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function ClientExpectations({
   projectId,
   clients,
@@ -117,56 +184,12 @@ export function ClientExpectations({
                     {names.get(item.contact) ?? item.contact}
                   </span>
                 </div>
-                <RequestDates item={item} today={today} />
-                {(item.task_id ?? item.source_url) && (
-                  <div className="flex flex-wrap items-center gap-x-2">
-                    {item.task_id && (
-                      <button
-                        type="button"
-                        className={`${BUTTON_QUIET} gap-1`}
-                        onClick={() => {
-                          if (item.task_id) onTask(item.task_id);
-                        }}
-                      >
-                        <Icon name="tasks" className="size-4" /> Open follow-up
-                      </button>
-                    )}
-                    <SourceLink raw={item.source_url ?? null} />
-                  </div>
-                )}
-                <div
-                  role="group"
-                  aria-label={item.expected_response}
-                  className="flex flex-wrap items-center gap-1"
-                >
-                  <button
-                    type="button"
-                    className={BUTTON_SECONDARY}
-                    onClick={() => {
-                      onEdit({ kind: "receive", item });
-                    }}
-                  >
-                    Received
-                  </button>
-                  <button
-                    type="button"
-                    className={BUTTON_QUIET}
-                    onClick={() => {
-                      onEdit({ kind: "check_later", item });
-                    }}
-                  >
-                    Check later
-                  </button>
-                  <button
-                    type="button"
-                    className={`${BUTTON_QUIET} text-muted hover:text-danger`}
-                    onClick={() => {
-                      onEdit({ kind: "cancel", item });
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                <ReminderDetails
+                  item={item}
+                  today={today}
+                  onTask={onTask}
+                  onEdit={onEdit}
+                />
               </li>
             ))}
           </ul>

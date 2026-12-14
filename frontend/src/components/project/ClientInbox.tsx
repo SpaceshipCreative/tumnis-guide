@@ -13,7 +13,7 @@ import {
   ERROR_TEXT,
   HINT,
 } from "../common/ui";
-import { formatDay } from "../dashboard/format";
+import { DueDate } from "./DueDate";
 import { ClientForm, type ClientLink, FollowUpForm } from "./ClientForms";
 import { ClientExpectations } from "./ClientExpectations";
 import type { ReminderEditor } from "./ReminderForm";
@@ -22,21 +22,6 @@ import type { Project, Task } from "./types";
 type Editor =
   | { kind: "follow"; message?: ClientMessage }
   | { kind: "add" | "edit" | "remove"; project: Project; link?: ClientLink };
-
-function DueDate({ day, today }: { day: string | null; today: string }) {
-  if (!day) return <span className={badge("neutral")}>No date</span>;
-  const label = day.slice(0, 4) === today.slice(0, 4) ? formatDay(day) : day;
-  return (
-    <time
-      dateTime={day}
-      className={badge(
-        day < today ? "danger" : day === today ? "warning" : "neutral",
-      )}
-    >
-      {day < today ? `Overdue · ${label}` : day === today ? "Due today" : label}
-    </time>
-  );
-}
 
 function FollowUps({
   tasks,
