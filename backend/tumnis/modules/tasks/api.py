@@ -3860,7 +3860,25 @@ async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datet
         match = max(
             (h for h in hits if h.task_id in live), key=lambda h: h.probability, default=None
         )
-        posted = await integrations.record_duplicate_check(s, proposal_id, match, now=now)
+        # Search is eventually consistent. A task accepted just before this email
+        # arrived may not be indexed yet. Retain a title match for review without
+        # inventing a model probability or linking anything on the person's behalf.
+        title_match = None
+        if match is None:
+            t = _tasks.c
+            candidates = await s.execute(
+                select(t.id, t.title)
+                .where(_live(_tasks), t.project_id == proposal.project_id, t.status != Status.DONE)
+                .order_by(t.created_at.desc(), t.id.desc())
+            )
+            for row in candidates:
+                if rules.same_commitment_title(proposal.title, row.title):
+                    title_match = row.id
+                    live[row.id] = row.title
+                    break
+        posted = await integrations.record_duplicate_check(
+            s, proposal_id, match, title_match=title_match, now=now
+        )
         if posted is None:
             return
         source = await integrations.get_context_item(s, posted.context_item_id)
@@ -3880,7 +3898,9 @@ async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datet
                 "source_revision": evidence.revision,
                 "event_title": event_title,
                 "source_at": source.source_at,
-                "duplicate_title": live[match.task_id] if match else None,
+                "duplicate_title": live[posted.duplicate_of_task_id]
+                if posted.duplicate_of_task_id
+                else None,
             }
         )
         await add_review_item(

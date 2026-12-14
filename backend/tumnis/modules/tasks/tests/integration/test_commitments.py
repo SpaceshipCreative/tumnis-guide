@@ -180,7 +180,6 @@ async def test_link_rechecks_project_task_and_source_and_preserves_prior_evidenc
 
 
 @pytest.mark.req("J4", "FR-6.2", "FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_existing_title_is_held_for_review_even_before_search_catches_up(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:

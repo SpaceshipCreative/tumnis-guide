@@ -18,14 +18,22 @@ will decide which drafts become tasks. Do no work on the requests themselves.
 3. Identify distinct requests or commitments owned by our project team. Leave
    out FYIs, work already completed, withdrawn requests and actions owed solely by
    someone else. In a thread use the latest agreement. Compare each action against
-   **Open tasks** or `open_tasks` by intended outcome. Skip the same work even when
-   phrased differently. Combine repeated requests for one deliverable.
+   **Open tasks** or `open_tasks` by intended outcome. Combine repeated requests
+   within the same source. Skip work already tracked, with one exception. When
+   a client email explicitly confirms an earlier agreement or changes the date
+   of an open commitment, draft one suggestion for a person to link. Reuse the
+   matching open title only if it is safe under rule 2 and the match is clear.
+   Never update the original task or claim that a link was made.
 4. For each remaining action, in source order, call only Tumnis `create_task`. In
    proposal mode this records a draft for review and requires no additional
    approval. Stay within the packet's limit. Supply these arguments.
    - `project_id` from the packet and `context_item_ids` containing only the
      linked source's `item` ID. Leave out `parent_id`.
-   - `title` in your own words, naming the deliverable and starting with a verb.
+   - For new work, a `title` in your own words naming the deliverable and
+     starting with a verb.
+   - Set `due_on` to YYYY-MM-DD only for an explicit, unambiguous calendar date
+     for this deliverable in the latest agreement. Omit it for unclear dates,
+     relative dates and dates belonging to another commitment.
    - `first_action` as a specific, useful first step. Add `acceptance_criteria`
      only when the source makes the completion condition clear.
    - `label` of `human` for personal judgement, a call or a signature, `ai` for
