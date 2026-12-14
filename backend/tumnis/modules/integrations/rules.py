@@ -367,3 +367,8 @@ def mail_labels(labels: list[str], sender: str | None, mailbox: str) -> list[str
     if sender == mailbox.lower() and "sent" not in {label.lower() for label in labels}:
         return [*labels, "SENT"]
     return labels
+
+
+def mail_search_start(start: datetime, newest: datetime) -> datetime:
+    """Re-read recent mail for late indexing, bounded by the initial backfill."""
+    return max(start, newest - timedelta(minutes=10))

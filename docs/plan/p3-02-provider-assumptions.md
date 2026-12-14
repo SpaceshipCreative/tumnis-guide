@@ -4,6 +4,10 @@ P3-02 built the connector framework against fakes, before P3-01's live provider 
 
 The account-level checks remain open until P3-01 runs with Scott's accounts.
 
+## P3-03 Inbox Zero account test
+
+The [read-only test guide](p3-03-inbox-zero.md) links the reviewed provider source and lists the checks that require a deployed instance. The selected mailbox is checked against the provider's account list on every page. Gmail uses [epoch seconds](https://developers.google.com/workspace/gmail/api/guides/filtering) and Microsoft uses the provider's [received-date filter](https://github.com/elie222/inbox-zero/blob/e8e4c67028902bf35cc64607b153685a42f1bb12/apps/web/app/%28app%29/%5BemailAccountId%5D/mail/outlook-search-query.ts). The tests use synthetic replies. Check both against real mailbox data before relying on completeness.
+
 ## P3-04 Granola account test
 
 The connector uses the [Granola guide indexed by Context7](https://context7.com/websites/granola_ai), [Granola's MCP documentation](https://docs.granola.ai/help-center/sharing/integrations/mcp), [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) and [MCP tool discovery](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). On 2026-12-13 the worker discovered the public resource at `https://mcp.granola.ai/mcp`. Its issuer was `https://mcp-auth.granola.ai`, advertising client registration, S256 PKCE and refresh grants.
@@ -29,7 +33,7 @@ The test fixtures are synthetic. Confirm the actual tool schemas and returned fi
 | # | Assumption | Source of the assumption | Where it lives | If wrong |
 | --- | --- | --- | --- | --- |
 | 8 | Both servers speak Streamable HTTP and accept the access token as `Authorization: Bearer`. An expired or revoked token answers HTTP 401. | MCP transports and authorization specs | `McpSource.call` (401 raises `ReauthRequired`) | Map the provider's signal in the connector. |
-| 9 | Inbox Zero's tools are `search_inbox`, `read_thread` and `create_draft` (the one write, a draft); none sends. | Plan P3-03 (the client exposes no send) | `TOOL_ALLOWLISTS["inbox_zero"]` | Rename in the allow-list; T-P3-02-13 keeps it free of send tools. |
+| 9 | Inbox Zero monitoring allows only `list_email_accounts`, `search_inbox` and `read_thread`. | Plan P3-03 (the client exposes no send) | `TOOL_ALLOWLISTS["inbox_zero"]` | Rename in the allow-list; T-P3-02-13 keeps it free of send tools. |
 | 10 | Granola exposes `get_account_info`, `list_meetings` and `get_meetings`. These are the only tools the connector calls. | Plan P3-01; Granola MCP help page | `TOOL_ALLOWLISTS["granola"]` | Rename in the allow-list. |
 | 11 | A server answers a 5xx or drops the connection when it is down: `AdapterUnavailable`, the connection goes `degraded` and backs off. | Plan | `McpSource.call` | Map the provider's error result in the connector. |
 
@@ -45,5 +49,5 @@ The test fixtures are synthetic. Confirm the actual tool schemas and returned fi
 
 ## Not assumed
 
-- Granola is registered for user testing. Inbox Zero remains pending. The demo mail provider is available only with fake adapters.
+- Granola and Inbox Zero are registered for user testing. The demo mail provider is available only with fake adapters.
 - `ingest_items` / `POST /ingest` (the P3-01 fallback for a provider that cannot sync) is not built: it stays pending with P3-01 (decision 80).

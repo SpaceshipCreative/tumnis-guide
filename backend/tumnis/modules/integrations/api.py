@@ -59,6 +59,7 @@ from tumnis.core.canonical import (
     upsert_records,
 )
 from tumnis.core.clock import Clock, SystemClock
+from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
 from tumnis.core.live import mark_changed
 from tumnis.core.metrics import CONNECTOR_ITEMS, CONNECTOR_SYNC_AGE
@@ -76,7 +77,7 @@ from tumnis.core.settings_store import (
 from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
 from tumnis.core.types import ActorRef
 from tumnis.core.versioning import NotFound, StaleVersion, Version, update_versioned
-from tumnis.modules.integrations import retention, rules
+from tumnis.modules.integrations import mailbox, retention, rules
 from tumnis.modules.integrations.models import (
     Artifact,
     Connection,
@@ -981,9 +982,25 @@ async def ingest_page(
                 _refresh_communication(s, record_type, connection_id)
         deleted = 0
         for record_type in _OWN_ORDER:
-            removed = await soft_delete_records(
-                s, _TABLES[record_type], connection_id, page.deleted
-            )
+            targets = page.deleted
+            if connector.provider == "inbox_zero" and targets:
+                # The mailbox page's unit is a thread. A message id may also
+                # be a thread id, so delete children by their relationship only.
+                if record_type == "message":
+                    t, m = _TABLES["thread"].c, _TABLES["message"].c
+                    threads = select(t.id).where(
+                        t.connection_id == connection_id, t.external_id.in_(targets)
+                    )
+                    targets = list(
+                        await s.scalars(
+                            select(m.external_id).where(
+                                m.connection_id == connection_id, m.thread_id.in_(threads)
+                            )
+                        )
+                    )
+                elif record_type != "thread":
+                    continue
+            removed = await soft_delete_records(s, _TABLES[record_type], connection_id, targets)
             deleted += removed
             if removed:
                 _refresh_communication(s, record_type, connection_id)
@@ -1888,18 +1905,32 @@ async def create_connection(
     if provider != "granola" and spec.consent_notice and not consent_acknowledged:
         raise ConsentRequired(f"{spec.label} needs its consent notice acknowledged")
     connection_id = uuid7()
+    account = str(connection_id)
+    if provider == "inbox_zero":
+        target = mailbox.selected(settings.extra)
+        settings = settings.model_copy(update={"extra": target})
+        account = str(uuid5(ctx.workspace_id, target["server_url"] + "#" + target["mailbox"]))
     async with session_for(ctx, session) as s:
-        await s.execute(
-            pg_insert(_connections).values(
+        created = await s.scalar(
+            pg_insert(_connections)
+            .values(
                 id=connection_id,
                 kind=spec.kind,
                 provider=provider,
-                account=str(connection_id),
+                account=account,
                 account_label=account_label,
                 settings=settings.model_dump(mode="json"),
                 status=ConnectionStatus.pending_auth.value,
             )
+            .on_conflict_do_nothing(index_elements=["workspace_id", "provider", "account"])
+            .returning(_connections.c.id)
         )
+        if created is None:
+            raise ProblemError(
+                409,
+                "mailbox_connected",
+                "This mailbox is already listed. Use its existing connection.",
+            )
         if provider == "granola" and consent_acknowledged:
             return await consent(s, connection_id, now=now or SystemClock().now())
         return _connection_out(await _row(s, connection_id))
@@ -1944,6 +1975,15 @@ async def update_connection(
         current = await _row(s, connection_id)
         if current.version != patch.version:
             raise StaleVersion(current=_connection_out(current).model_dump(mode="json"))
+        if current.provider == "inbox_zero" and patch.settings is not None:
+            target = mailbox.selected(patch.settings.extra)
+            if target != current.settings["extra"]:
+                raise ProblemError(
+                    422,
+                    "invalid_inbox_zero",
+                    "Create a new connection to change mailbox or server.",
+                )
+            values["settings"]["extra"] = target
         if not values:
             return _connection_out(current)
         try:
@@ -1973,6 +2013,7 @@ async def disconnect(
             .where(_connections.c.id == connection_id)
             .values(
                 credentials_enc=None,
+                account=str(connection_id) if row.provider == "inbox_zero" else row.account,
                 key_version=None,
                 status=ConnectionStatus.disabled.value,
                 status_detail=None,
@@ -2141,6 +2182,8 @@ async def access_token(
             )
         except OAuthRefused as exc:
             raise ReauthRequired(row.provider, exc.error) from None
+        if row.provider == "inbox_zero" and not mailbox.permits_monitoring(fresh.scope):
+            raise ReauthRequired(row.provider, "Unexpected permission grant")
         if fresh.refresh_token is None:  # RFC 6749 section 6: the old one stays valid
             fresh = fresh.model_copy(update={"refresh_token": refresh_token})
         async with tenant_session(ctx) as s:
@@ -2368,24 +2411,27 @@ async def finish_sync(
                 )
             ),
         }
-        if row.provider == "granola" and outcome == SyncOutcome.transient_error:
+        if row.provider in {"granola", "inbox_zero"} and outcome == SyncOutcome.transient_error:
             explanation = reason or "Check the connection and try again"
             values["last_error"] = values["status_detail"] = (
-                f"Granola MCP check failed. {explanation}."
+                f"{provider_spec(row.provider).label} MCP check failed. {explanation}."
             )
         if success:
             values |= {"last_success_at": now, "last_sync_at": now}
-            if row.provider == "granola":
-                n = _TABLES["note"].c
+            if row.provider in {"granola", "inbox_zero"}:
+                notes = row.provider == "granola"
+                table = _TABLES["note" if notes else "message"]
                 count = await s.scalar(
                     select(func.count())
-                    .select_from(_TABLES["note"])
-                    .where(n.connection_id == connection_id, n.deleted_at.is_(None))
+                    .select_from(table)
+                    .where(table.c.connection_id == connection_id, table.c.deleted_at.is_(None))
                 )
+                noun = "meeting note" if notes else "message"
+                label = provider_spec(row.provider).label
                 values["test_pending"] = False
-                values["status_detail"] = f"Granola MCP verified. {count} saved meeting notes."
-                if count == 1:
-                    values["status_detail"] = "Granola MCP verified. 1 saved meeting note."
+                values["status_detail"] = (
+                    f"{label} MCP verified. {count} saved {noun}{'' if count == 1 else 's'}."
+                )
         await s.execute(
             update(_connections).where(_connections.c.id == connection_id).values(**values)
         )
@@ -2455,11 +2501,18 @@ async def prepare_oauth(
         row = await _row(s, connection_id)
     _check_consent(row)
     spec = provider_spec(row.provider)
-    if spec.server_url is None:
+    resource = (
+        mailbox.selected(row.settings["extra"])["server_url"]
+        if row.provider == "inbox_zero"
+        else spec.server_url
+    )
+    if resource is None:
         raise ValueError(f"{spec.provider} has no MCP server to sign in at")
     storage = ConnectionTokenStorage(ctx, connection_id, clock=_NoClock())
     stored = await oauth_server_of(ctx, connection_id)
-    server = stored or await oauth.discover(spec.server_url)
+    server = stored or await oauth.discover(resource)
+    if row.provider == "inbox_zero":
+        server = mailbox.read_server(server, resource)
     require_https(server.authorization_endpoint, "authorize")  # a stored one too (SEC-9)
     if stored is None:
         await store_oauth_server(ctx, connection_id, server)
@@ -2608,6 +2661,11 @@ async def complete_oauth(
     except OAuthRefused:
         await consume_oauth_grant(ctx, pending_id)
         return ConnectionStatus.pending_auth
+    if (
+        await get_connection(ctx, connection_id)
+    ).provider == "inbox_zero" and not mailbox.permits_monitoring(tokens.scope):
+        await consume_oauth_grant(ctx, pending_id)
+        return ConnectionStatus.pending_auth
     now = clock.now()
     async with tenant_session(WorkspaceContext(ctx.workspace_id, ActorRef(actor))) as s:
         row = await _row(s, connection_id, lock=True)
@@ -2623,12 +2681,17 @@ async def complete_oauth(
             .where(_connections.c.id == connection_id)
             .values(
                 status=ConnectionStatus.ok.value,
-                test_pending=row.provider == "granola",
-                status_detail=(
-                    "Signed in. Test the connection to import your first notes and start syncing."
-                    if row.provider == "granola"
-                    else None
-                ),
+                test_pending=row.provider in {"granola", "inbox_zero"},
+                status_detail={
+                    "granola": (
+                        "Signed in. Test the connection to import your first "
+                        "notes and start syncing."
+                    ),
+                    "inbox_zero": (
+                        "Signed in. Test the connection to verify the "
+                        "mailbox, import mail and start syncing."
+                    ),
+                }.get(row.provider),
                 failures=0,
                 next_sync_at=None,
             )

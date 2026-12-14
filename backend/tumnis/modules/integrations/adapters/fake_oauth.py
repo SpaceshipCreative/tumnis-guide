@@ -119,7 +119,9 @@ class FakeOAuthServer:
             access_token=f"fake-access-{self._serial}",
             expires_in=expires_in,
             refresh_token=refresh,
-            scope=" ".join(self.scopes) or None,
+            scope=(self.clients[client_id].scope if client_id in self.clients else None)
+            or " ".join(self.scopes)
+            or None,
         )
 
     def approve(self, authorize_url: str, *, code: str) -> str:

@@ -41,7 +41,6 @@ def test_no_send_method_exists() -> None:
     assert not any("send" in attr or "draft" in attr for attr in dir(cls))
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_pins_mailbox_across_pages_and_rejects_wrong_account(clock: FixedClock) -> None:
     """T-P3-03-14"""
     fake = import_module("tumnis.modules.integrations.adapters.fake_inbox_zero").InboxZeroFake(
@@ -64,7 +63,6 @@ async def test_pins_mailbox_across_pages_and_rejects_wrong_account(clock: FixedC
     assert fake.calls[-1][0] == "list_email_accounts"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_missing_or_partial_result_never_means_deleted(clock: FixedClock) -> None:
     """T-P3-03-15"""
     fake = import_module("tumnis.modules.integrations.adapters.fake_inbox_zero").InboxZeroFake(

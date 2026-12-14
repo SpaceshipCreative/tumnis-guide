@@ -12,9 +12,11 @@ P3-02: `integrations.oauth` is the OAuth port of MCP providers (`oauth.py` over 
 from tumnis.core.adapters.registry import register_adapter
 from tumnis.modules.integrations.adapters.fake import ScriptedConnector
 from tumnis.modules.integrations.adapters.fake_granola import GranolaFake
+from tumnis.modules.integrations.adapters.fake_inbox_zero import InboxZeroFake
 from tumnis.modules.integrations.adapters.fake_oauth import RESOURCE, FakeOAuthServer
 from tumnis.modules.integrations.adapters.fake_source import FakeSource
 from tumnis.modules.integrations.adapters.granola import Granola
+from tumnis.modules.integrations.adapters.inbox_zero import InboxZero
 from tumnis.modules.integrations.adapters.oauth import McpOAuthClient
 from tumnis.modules.integrations.api import ProviderSpec, register_connector, register_provider
 from tumnis.modules.integrations.oauth_port import ADAPTER as OAUTH_ADAPTER
@@ -40,3 +42,6 @@ register_provider(
         ),
     )
 )
+register_connector("inbox_zero", "email", real=InboxZero, fake=InboxZeroFake)
+# Each self-hosted server is selected at connection creation.
+register_provider(ProviderSpec("inbox_zero", "email", "Inbox Zero"))

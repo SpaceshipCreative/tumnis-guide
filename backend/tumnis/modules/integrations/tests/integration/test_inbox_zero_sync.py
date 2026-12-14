@@ -75,7 +75,6 @@ def queue(fake: Any, mid: str = "m1", sender: str = "Jo <jo@example.org>") -> No
     )
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_resync_never_duplicates(
     db: DbUrls,
     workspace: WorkspaceHandle,
@@ -112,7 +111,6 @@ async def test_resync_never_duplicates(
 
 
 @pytest.mark.req("SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_all_items_tainted_with_source_email(
     db: DbUrls, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -127,7 +125,6 @@ async def test_all_items_tainted_with_source_email(
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_forward_cursor_overlap_catches_late_arrivals(
     db: DbUrls, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -148,7 +145,6 @@ async def test_forward_cursor_overlap_catches_late_arrivals(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_deleted_thread_is_tombstoned_on_reconcile(
     db: DbUrls, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -172,7 +168,6 @@ async def test_deleted_thread_is_tombstoned_on_reconcile(
 
 
 @pytest.mark.req("FR-14.9", "FR-14.4")
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_read_only_oauth_and_manual_first_sync(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -210,7 +205,6 @@ async def test_read_only_oauth_and_manual_first_sync(
 
 
 @pytest.mark.req("FR-14.4", "SEC-9")
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 async def test_mailbox_and_server_are_explicit_and_immutable(session_client: SessionClient) -> None:
     """T-P3-03-17"""
     client = session_client

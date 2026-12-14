@@ -60,6 +60,7 @@ from tumnis.core.workflows_ops import MAINTENANCE_QUEUE
 from tumnis.modules.integrations import api
 from tumnis.modules.integrations import archive as _archive  # noqa: F401
 from tumnis.modules.integrations.adapters.granola_payloads import GranolaResponseError
+from tumnis.modules.integrations.adapters.inbox_zero import MailResponseError
 from tumnis.modules.integrations.adapters.mcp_client import McpSource
 from tumnis.modules.integrations.oauth_port import ADAPTER as OAUTH_ADAPTER
 from tumnis.modules.integrations.oauth_port import OAuthPort
@@ -137,11 +138,20 @@ def _oauth_port() -> OAuthPort:
     return _resolved_oauth
 
 
-def _connector(provider: str, ctx: WorkspaceContext, conn: UUID, clock: Clock) -> api.Connector:
+async def _connector(
+    provider: str, ctx: WorkspaceContext, conn: UUID, clock: Clock
+) -> api.Connector:
     if _sources is not None and provider in _sources:
         connector: api.Connector = _sources[provider]
         return connector
-    if provider == "granola" and current_mode() == "real":
+    if provider in {"granola", "inbox_zero"} and current_mode() == "real":
+        deps: dict[str, Any] = {}
+        if provider == "inbox_zero":
+            target = (await api.get_connection(ctx, conn)).settings.extra
+            server_url = target["server_url"]
+            deps["mailbox"] = target["mailbox"]
+        else:
+            server_url = api.provider_spec(provider).server_url
 
         async def token() -> str:
             await api.wait_for_slot(ctx, conn, clock, _sleep or asyncio.sleep)
@@ -149,11 +159,11 @@ def _connector(provider: str, ctx: WorkspaceContext, conn: UUID, clock: Clock) -
 
         source = McpSource(
             provider=provider,
-            server_url=api.provider_spec(provider).server_url or "",
+            server_url=server_url,
             token=token,
             policy=_net_policy,
         )
-        return api.connector_for(provider, source=source, clock=clock)
+        return api.connector_for(provider, source=source, clock=clock, **deps)
     return api.connector_for(provider)
 
 
@@ -196,14 +206,14 @@ async def sync_page(
     if stored >= page_no:  # this page committed before a retry of the step
         return {"outcome": "more" if cursor is not None else "done"}
     clock = _now_clock()
-    connector = _connector(provider, ctx, conn, clock)
+    connector = await _connector(provider, ctx, conn, clock)
     try:
         page = await api.fetch_page(
             ctx, conn, cursor, connector=connector, clock=clock, sleep=_sleep or asyncio.sleep
         )
     except api.ReauthRequired:
         return {"outcome": SyncOutcome.auth_error.value}
-    except GranolaResponseError as exc:
+    except (GranolaResponseError, MailResponseError) as exc:
         return {"outcome": SyncOutcome.transient_error.value, "reason": exc.message}
     except AdapterUnavailable:
         return {"outcome": SyncOutcome.transient_error.value}
@@ -245,6 +255,10 @@ async def connector_sync(workspace_id: str, connection_id: str) -> dict[str, Any
                 )
                 if result["outcome"] != "more":
                     break
+            if result["outcome"] == "more" and started["provider"] == "inbox_zero":
+                outcome = SyncOutcome.transient_error.value
+                reason = "The import reached its page limit. Run it again to continue"
+                break
             if result["outcome"] in {SyncOutcome.transient_error, SyncOutcome.auth_error}:
                 outcome = result["outcome"]
                 reason = result.get("reason")

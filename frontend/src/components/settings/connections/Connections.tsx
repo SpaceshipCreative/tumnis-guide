@@ -76,7 +76,7 @@ export function Connections({
       checking ||
       query.state.data?.some(
         (row) =>
-          row.provider === "granola" &&
+          (row.provider === "granola" || row.provider === "inbox_zero") &&
           (row.status === "syncing" ||
             (row.id === returned.id &&
               waitingForAuth &&
@@ -98,7 +98,7 @@ export function Connections({
     if (!checking) return;
     const timer = window.setTimeout(() => {
       setMessage(
-        "Still waiting for Granola. Check the account status again shortly.",
+        "Still waiting for the provider. Check the account status again shortly.",
       );
       setChecking(undefined);
     }, 60000);
@@ -223,8 +223,12 @@ function ConnectionCard({
 }) {
   const queryClient = useQueryClient();
   const granola = connection.provider === "granola";
+  const inbox = connection.provider === "inbox_zero";
+  const canTest = granola || inbox;
+  const mailbox = connection.settings.extra?.mailbox;
+  const server = connection.settings.extra?.server_url;
   const chip =
-    granola && connection.status === "degraded"
+    canTest && connection.status === "degraded"
       ? { label: "Check failed", tone: "warning" as const }
       : STATUS_CHIP[connection.status];
   const detailId = `connection-${connection.id}-detail`;
@@ -234,9 +238,13 @@ function ConnectionCard({
       syncConnection(connection.id, idempotencyKey),
     onSuccess: (next) => {
       storeConnection(queryClient, next);
-      if (granola) {
+      if (canTest) {
         onCheck(next);
-        onMessage("Testing Granola MCP and importing notes…");
+        onMessage(
+          inbox
+            ? "Testing Inbox Zero and importing mail…"
+            : "Testing Granola MCP and importing notes…",
+        );
       } else onMessage(`Syncing ${connection.account_label}.`);
     },
     onError: (error) => {
@@ -275,14 +283,14 @@ function ConnectionCard({
         disabled={
           syncNow.isPending ||
           checking ||
-          (granola && connection.status === "syncing")
+          (canTest && connection.status === "syncing")
         }
         onClick={() => {
           onMessage(null);
           syncNow.mutate({});
         }}
       >
-        {granola
+        {canTest
           ? checking || connection.status === "syncing"
             ? "Checking…"
             : "Test connection"
@@ -299,6 +307,18 @@ function ConnectionCard({
         </p>
         <span className={badge(chip.tone)}>{chip.label}</span>
       </div>
+      {inbox && (
+        <div className="flex min-w-0 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
+          <p className="font-medium">Inbox Zero · Read-only MCP</p>
+          {typeof mailbox === "string" && <p>{mailbox}</p>}
+          {typeof server === "string" && <p className={HINT}>{server}</p>}
+          <p className={HINT}>
+            A successful test imports mail and starts sync every{" "}
+            {connection.settings.sync_every_min ?? 5} minutes. Only linked
+            clients appear in Messages.
+          </p>
+        </div>
+      )}
       {granola && (
         <div className="flex flex-col gap-1">
           <p className="text-sm font-medium">Granola · Read-only MCP</p>
@@ -325,6 +345,11 @@ function ConnectionCard({
       <p className={HINT}>{lastSyncedText(connection.last_success_at)}</p>
       <div className="flex flex-wrap gap-2">
         {action}
+        {inbox && connection.last_success_at && (
+          <a className={SECONDARY} href="/messages">
+            Messages
+          </a>
+        )}
         {granola && connection.last_success_at && (
           <a className={SECONDARY} href="/messages?view=meetings">
             Meeting notes

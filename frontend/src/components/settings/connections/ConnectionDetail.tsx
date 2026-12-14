@@ -29,7 +29,11 @@ function nextSyncText(connection: ConnectionOut): string {
     connection.status === "pending_auth"
   )
     return "Syncing waits until you sign in.";
-  if (connection.provider === "granola" && !connection.last_success_at)
+  if (
+    (connection.provider === "granola" ||
+      connection.provider === "inbox_zero") &&
+    !connection.last_success_at
+  )
     return "Automatic sync starts after your first successful test.";
   if (!connection.next_sync_at) return "Next sync: as soon as possible.";
   return `Next sync ${relativeTime(new Date(connection.next_sync_at))}.`;

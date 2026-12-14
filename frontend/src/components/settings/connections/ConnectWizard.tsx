@@ -21,6 +21,17 @@ import {
 const DEFAULT_BACKFILL_DAYS = 30;
 const MAX_BACKFILL_DAYS = 3650;
 
+function validInboxServer(value: string) {
+  if (!/^https:\/\/[^/\\?#@\s]+(?:\/mcp)?\/?$/i.test(value.trim()))
+    return false;
+  try {
+    const url = new URL(value);
+    return ["/", "/mcp", "/mcp/"].includes(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function ConnectWizard({
   openUrl,
   pollMs,
@@ -36,12 +47,16 @@ export function ConnectWizard({
   const titleId = useId();
   const ids = {
     provider: useId(),
+    server: useId(),
+    mailbox: useId(),
     consent: useId(),
     label: useId(),
     backfill: useId(),
   };
   const first = useRef<HTMLSelectElement>(null);
   const [providerName, setProviderName] = useState("");
+  const [server, setServer] = useState("");
+  const [mailbox, setMailbox] = useState("");
   const [consent, setConsent] = useState(false);
   const [label, setLabel] = useState("");
   const [backfill, setBackfill] = useState(String(DEFAULT_BACKFILL_DAYS));
@@ -51,6 +66,7 @@ export function ConnectWizard({
   const list = providers.data ?? [];
   const provider: ProviderOut | undefined =
     list.find((p) => p.provider === providerName) ?? list[0];
+  const inbox = provider?.provider === "inbox_zero";
   const cap = Math.min(
     provider?.backfill_cap_days ?? MAX_BACKFILL_DAYS,
     MAX_BACKFILL_DAYS,
@@ -70,7 +86,14 @@ export function ConnectWizard({
           provider: chosen.provider,
           account_label: label.trim(),
           consent_acknowledged: chosen.consent_notice != null && consent,
-          settings: { backfill_days: Number(backfill) },
+          settings: {
+            backfill_days: Number(backfill),
+            ...(chosen.provider === "inbox_zero"
+              ? {
+                  extra: { server_url: server.trim(), mailbox: mailbox.trim() },
+                }
+              : {}),
+          },
         },
         idempotencyKey,
       ),
@@ -101,6 +124,9 @@ export function ConnectWizard({
   const ready =
     provider !== undefined &&
     (provider.consent_notice == null || consent) &&
+    (!inbox ||
+      (validInboxServer(server) &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mailbox.trim()))) &&
     label.trim() !== "" &&
     Number.isInteger(days) &&
     days >= 1 &&
@@ -157,7 +183,9 @@ export function ConnectWizard({
                   setBackfill(
                     String(
                       Math.min(
-                        DEFAULT_BACKFILL_DAYS,
+                        next?.provider === "inbox_zero"
+                          ? 1
+                          : DEFAULT_BACKFILL_DAYS,
                         next?.backfill_cap_days ?? MAX_BACKFILL_DAYS,
                       ),
                     ),
@@ -172,6 +200,50 @@ export function ConnectWizard({
                   </option>
                 ))}
               </select>
+              {inbox && (
+                <>
+                  <p className="rounded-lg border border-border bg-surface-muted p-3 text-sm">
+                    Read-only access covers linked inboxes. Tumnis imports only
+                    the mailbox below. Replies stay in Inbox Zero.
+                  </p>
+                  <label htmlFor={ids.server} className={LABEL}>
+                    Inbox Zero URL
+                  </label>
+                  <input
+                    id={ids.server}
+                    type="url"
+                    required
+                    className={INPUT}
+                    placeholder="https://mail.example.com"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={server}
+                    onChange={(e) => {
+                      setServer(e.target.value);
+                    }}
+                  />
+                  {server && !validInboxServer(server) && (
+                    <p className={ERROR}>
+                      Use an HTTPS address ending at the host or /mcp.
+                    </p>
+                  )}
+                  <label htmlFor={ids.mailbox} className={LABEL}>
+                    Mailbox email
+                  </label>
+                  <input
+                    id={ids.mailbox}
+                    type="email"
+                    required
+                    maxLength={254}
+                    className={INPUT}
+                    placeholder="you@example.com"
+                    value={mailbox}
+                    onChange={(e) => {
+                      setMailbox(e.target.value);
+                    }}
+                  />
+                </>
+              )}
               {provider.consent_notice && (
                 <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted p-3">
                   <p className="text-sm [overflow-wrap:anywhere]">
@@ -233,7 +305,11 @@ export function ConnectWizard({
                 }}
               />
               <p className={HINT}>
-                Up to {cap} days.
+                {inbox ? (
+                  "Try one day first. Test connection imports mail."
+                ) : (
+                  <>Up to {cap} days.</>
+                )}
                 {provider.provider === "granola" && " Try 1 day first."}
               </p>
               {error && (

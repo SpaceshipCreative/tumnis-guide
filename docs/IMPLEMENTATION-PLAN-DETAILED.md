@@ -531,6 +531,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
 | Daily communication digest (P3-19) | Planning owns the session-only `GET /v1/communication-digest`, `CommunicationDigest` and `digest_calendar`. It uses `tasks.api.due_client_work` and `projects.api.client_directory`. `CommunicationSummary` and `DailyDigest` share `useCommunicationDigest` and `replyStatusLabels`. The digest and project Inbox reuse `ReminderDetails` and `DueDate`. The Messages search parameter `digest` accepts `all`, `promises` and `check-ins`. |
 | Pre-meeting briefs (P3-20) | Planning owns `meeting_candidates`, `MeetingProject`, `MeetingBrief`, `MeetingMaterial` and the session-only `GET /v1/plan/meetings/{event_id}/brief`. The day calendar supports `include_event_ids`. Sources include knowledge's `BriefSource` and tasks' `ReviewExcerpt` and `ClientPromise`. The calendar strip and project week share `MeetingBriefButton`, `MeetingBriefDialog` and `MeetingSources`. A project Inbox link with `#request-{id}` opens the corresponding client request. |
+| Inbox Zero monitoring (P3-03) | `InboxZero` and `InboxZeroFake` use `McpSource` and the existing sync queue. `mailbox.selected` validates `ConnectionSettings.extra.server_url` and `.mailbox` on create. They cannot be changed after creation. One connection has one mailbox and one cursor. The `test_pending` flag prevents scheduling until the first manual import succeeds. |
 | Granola MCP (P3-04) | `integrations_0009` adds `connections.consent_version`, `connections.test_pending` and `notes.event_id`. Integrations owns `POST /v1/connections/{connection_id}/consent`, `connector.consent_acknowledged`, `register_calendar_events`, `granola_after_meeting`, `Granola` and `GranolaFake`. `McpSource.inputs` exposes allow-listed input schemas. A first manual sync through the existing sync endpoint enables scheduled imports on success. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
@@ -15304,6 +15305,16 @@ cd ../frontend && npx vitest run src/components/settings/connections
 | Needs | P3-02 |
 | Unblocks | P3-06 |
 | Traces | FR-14.9, SEC-4, Integrations: Inbox Zero |
+
+**Read-only implementation phase.** The [communication plan](plan/communication.md) starts with mailbox monitoring. See the [deployment and account test guide](plan/p3-03-inbox-zero.md). This phase covers T-P3-03-01 through 07 and 09, with the following provider limits. The connector handles confirmed thread removals in the ingest layer. Discovering deletions on a live server is pending verification. The shared source label is `email:inbox_zero`. The adapter keeps a cross-mailbox message key in each filtered raw message. Drafting, agent context tools and their parity checks remain separate future work. No write permission is requested.
+
+| Additional test | Location | Behavior |
+| --- | --- | --- |
+| T-P3-03-14 | `tests/unit/test_inbox_zero_client.py` | Pin the selected mailbox across pages. |
+| T-P3-03-15 | `tests/unit/test_inbox_zero_client.py` | Reject incomplete continuation data and mismatched mailboxes. |
+| T-P3-03-16 | `tests/integration/test_inbox_zero_sync.py` | Request read and refresh scopes only. Wait for a first manual test. |
+| T-P3-03-17 | `tests/integration/test_inbox_zero_sync.py` | Validate and lock the target origin and address. |
+| T-P3-03-18 | `frontend/src/components/settings/connections/InboxZero.test.tsx` | Require server and email and offer a test and link to Messages. |
 
 **Goal.** Sync every connected Inbox Zero mailbox into canonical Messages and Threads every 5 minutes, sanitized, tainted and idempotent, with deletions reflected; and give agents `draft_reply`, which creates a draft through Inbox Zero and can never send.
 

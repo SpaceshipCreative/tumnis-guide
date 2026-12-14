@@ -17,6 +17,16 @@ import type { Recorder } from "./settings";
 export const AUTHORIZE_URL =
   "https://sign-in.example.com/authorize?client_id=demo-client&state=demo-state";
 
+const INBOX_ZERO: ProviderOut = {
+  provider: "inbox_zero",
+  kind: "email",
+  label: "Inbox Zero",
+  auth: "oauth",
+  sync_every_min: 5,
+  backfill_cap_days: null,
+  consent_notice: null,
+};
+
 const GRANOLA: ProviderOut = {
   provider: "granola",
   kind: "notes",
@@ -92,10 +102,12 @@ export class ConnectionsFake {
   }
 
   handlers(recorder: Recorder): RequestHandler[] {
-    // Include the live notes provider for fixtures with a Granola account.
-    const services = this.rows.some((row) => row.provider === "granola")
-      ? [GRANOLA, ...PROVIDERS]
-      : PROVIDERS;
+    const services = [
+      ...[INBOX_ZERO, GRANOLA].filter((service) =>
+        this.rows.some((row) => row.provider === service.provider),
+      ),
+      ...PROVIDERS,
+    ];
     const find = (id: unknown) => this.rows.find((row) => row.id === id);
     const notFound = () =>
       HttpResponse.json(

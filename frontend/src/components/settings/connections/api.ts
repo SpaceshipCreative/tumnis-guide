@@ -173,6 +173,11 @@ export async function signInUrl(
 
 /** What to tell the user when a read or write failed. */
 export function problemText(error: unknown, fallback: string): string {
+  if (
+    error instanceof ConflictError &&
+    error.problem.code === "mailbox_connected"
+  )
+    return "This mailbox is already listed. Use its existing connection.";
   if (error instanceof ConflictError)
     return "That changed elsewhere; the list is up to date now.";
   if (error instanceof ApiError) return error.problem.detail ?? error.message;

@@ -240,11 +240,15 @@ Then, in the app:
 - **Focus.** The focus bar shows the one next step. Pick how hard Tumnis keeps you on it: quiet, nudge, coach or guardrail (guardrail notices detours and offers the way back). Press **Stuck** and the project's agent works on a first step: it splits off a small subtask or takes the step itself, and if nothing comes back in time you get the task's first action with a 10-minute timer.
 - **Review.** `/review` is the queue of what waits for you, such as agent results to accept. Accepting the result of a run started from **Stuck** marks that step done and keeps the task in progress; rejecting it reopens the step with your reason.
 - **Clients and follow-ups.** Open a project and choose **Clients** or **Inbox**. Choose **Add client** for a person (email) or company (domain). Use **Add follow-up** to turn a request or check-in into a task with a due date. The project header counts open follow-ups due today or overdue. Open a follow-up to work on it in the task drawer. Removing a client leaves existing tasks in place.
-- **Messages.** When a source has supplied messages, the project Inbox shows recent incoming mail and chat with matching sender addresses. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Live Inbox Zero sync is still deferred. Tumnis sends no replies.
+- **Messages.** When a source has supplied messages, the project Inbox shows recent incoming mail and chat with matching sender addresses. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Tumnis read status stays local. Reply in your mail client.
 - **Inbox and Activity.** The Inbox also shows task proposals. Activity shows what happened in the project. **Ask the agent** sends a question to the project's agent.
 - **Search.** The Search page (`/search`), or Ctrl+K (Cmd+K on a Mac) on any screen, finds tasks and projects.
 
 ## Connect sources
+
+### Test Inbox Zero mail
+
+After deploying Inbox Zero, follow the [read-only mailbox setup](docs/plan/p3-03-inbox-zero.md). In **Settings → Connections → Connect account**, choose **Inbox Zero**, enter the HTTPS origin and the exact mailbox address, and sign in. Start with one day. **Test connection** imports mail and enables scheduled sync on success. Open **Messages** to see incoming mail from linked project clients. A live account test is still pending.
 
 ### Test Granola meeting notes
 
@@ -331,7 +335,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 
 These are planned but not in this release:
 
-- **Inbox Zero, chat connectors, automated task matching and proposals, and Google Docs as a source** await tests with live services. Discord is the first planned chat provider. Today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)).
+- **Chat connectors, automated task matching and proposals, and Google Docs as a source** await tests with live services. Discord is the first planned chat provider. Today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)).
 - **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 
