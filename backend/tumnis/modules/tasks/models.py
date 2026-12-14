@@ -81,6 +81,21 @@ class Task(TenantBase, Base):
     client_contact: Mapped[str | None]
 
 
+class ClientExpectation(TenantBase, Base):
+    __tablename__ = "client_expectations"
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"))
+    contact: Mapped[str]
+    expected_response: Mapped[str]
+    requested_on: Mapped[date]
+    check_in_on: Mapped[date]
+    status: Mapped[str] = mapped_column(server_default="waiting")
+    task_id: Mapped[UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    context_item_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("context_items.id", ondelete="SET NULL")
+    )
+
+
 class TaskComment(TenantBase, Base):
     __tablename__ = "task_comments"
 

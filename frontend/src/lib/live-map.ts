@@ -44,6 +44,7 @@ export const LIVE_MAP: Record<
       "tasksGetBoard",
       "tasksListMessages",
       "tasksListClientMessages", // a link edit or a task changes the Inbox (P3-15)
+      "tasksListClientExpectations", // a task can disappear while its reminder stays
       "meetingsGetMeetingNote",
       "tasksListRecurrence",
       "searchSearch",
@@ -63,6 +64,7 @@ export const LIVE_MAP: Record<
   project: {
     details: [
       "projectsGetProject",
+      "tasksListClientExpectations",
       "projectsGetProjectContext",
       "tasksGetBoard",
       "tasksGetColumns",

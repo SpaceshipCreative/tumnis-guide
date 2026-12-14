@@ -514,6 +514,40 @@ async def list_client_messages(
     return await api.list_client_messages(session, project_id, cursor=page.cursor, limit=page.limit)
 
 
+@router.get("/projects/{project_id}/client-expectations")
+@route_policy(SESSION_LIST)
+async def list_client_expectations(
+    project_id: UUID, session: SessionDep, page: Annotated[PageParams, Depends(page_params)]
+) -> Page[api.ClientExpectationOut]:
+    return await api.list_client_expectations(
+        session, project_id, cursor=page.cursor, limit=page.limit
+    )
+
+
+@router.post("/projects/{project_id}/client-expectations", status_code=201)
+@route_policy(SESSION_WRITE)
+async def create_client_expectation(
+    project_id: UUID, body: api.ClientExpectationCreate, request: Request, session: SessionDep
+) -> api.ClientExpectationOut:
+    return await api.create_client_expectation(
+        session, principal_of(request).actor, project_id, body, now=_clock(request).now()
+    )
+
+
+@router.patch("/projects/{project_id}/client-expectations/{client_expectation_id}")
+@route_policy(SESSION_WRITE)
+async def change_client_expectation(
+    project_id: UUID,
+    client_expectation_id: UUID,
+    body: api.ClientExpectationChange,
+    request: Request,
+    session: SessionDep,
+) -> api.ClientExpectationOut:
+    return await api.change_client_expectation(
+        session, project_id, client_expectation_id, body, now=_clock(request).now()
+    )
+
+
 @router.post("/projects/{project_id}/follow-ups", status_code=201)
 @route_policy(SESSION_WRITE)
 async def create_follow_up(

@@ -39,6 +39,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    HttpUrl,
     RootModel,
     StringConstraints,
     field_validator,
@@ -83,6 +84,7 @@ from tumnis.modules.tasks import rules
 from tumnis.modules.tasks import rules_recurrence as rr
 from tumnis.modules.tasks.models import (
     BoardColumn,
+    ClientExpectation,
     DayClose,
     RecurrenceRule,
     Result,
@@ -93,6 +95,7 @@ from tumnis.modules.tasks.models import (
 )
 from tumnis.modules.tasks.payloads import (
     DOC_BODY_MAX_BYTES,
+    ClientExpectationChangedV1,
     ContextItemLinkedV1,
     HumanDecidedV1,
     PostedLink,
@@ -183,6 +186,7 @@ __all__ = [
 ]
 
 _tasks: Table = Task.__table__  # type: ignore[assignment]
+_expectations: Table = ClientExpectation.__table__  # type: ignore[assignment]
 _columns: Table = BoardColumn.__table__  # type: ignore[assignment]
 _comments: Table = TaskComment.__table__  # type: ignore[assignment]
 _links: Table = TaskContextItem.__table__  # type: ignore[assignment]
@@ -1155,6 +1159,14 @@ async def _check_meeting_action(
         raise ProblemError(409, "meeting_action_tracked", "This action already has a task.")
 
 
+async def _require_client(s: AsyncSession, project_id: UUID, contact: str) -> None:
+    links = await projects.project_links(s, project_id)
+    if not any(
+        link.kind in ("person", "domain") and link.value.lower() == contact for link in links
+    ):
+        raise NotFound("projects", project_id)
+
+
 async def create_follow_up(
     s: AsyncSession, actor: ActorRef, project_id: UUID, body: FollowUpIn, *, now: datetime
 ) -> TaskOut:
@@ -1167,11 +1179,7 @@ async def create_follow_up(
             raise ProblemError(422, "validation_error", "Choose one source for the follow-up.")
         await _check_meeting_action(s, project_id, contact, meeting)
     elif body.message_id is None:
-        links = await projects.project_links(s, project_id)
-        if not any(
-            link.kind in ("person", "domain") and link.value.lower() == contact for link in links
-        ):
-            raise NotFound("projects", project_id)
+        await _require_client(s, project_id, contact)
     else:
         messages = await integrations.client_messages(
             s, project_id, message_id=body.message_id, cursor=None, limit=1
@@ -1207,6 +1215,197 @@ async def create_follow_up(
             meeting_action_id=meeting.action_id if meeting else None,
         )
     return task
+
+
+# --- Waiting for client (P3-18) -------------------------------------------------------------
+
+
+class ClientExpectationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contact: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+    expected_response: Title
+    requested_on: date
+    check_in_on: date
+    task_id: UUID | None = None
+    source_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2048)] | None = (
+        None
+    )
+
+
+class ClientExpectationChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Version
+    action: rules.ExpectationAction
+    check_in_on: date | None = None
+
+
+class ClientExpectationOut(BaseModel):
+    id: UUID
+    version: int
+    project_id: UUID
+    contact: str
+    expected_response: str
+    requested_on: date
+    check_in_on: date
+    status: rules.ExpectationStatus
+    task_id: UUID | None
+    context_item_id: UUID | None = Field(exclude=True)
+    source_url: str | None = None
+
+
+async def _require_client_project(s: AsyncSession, project_id: UUID) -> None:
+    await _require_project(s, project_id)
+    if await projects.dormant_projects(s, [project_id]):
+        raise NotFound("projects", project_id)
+
+
+def _expectation_query(project_id: UUID) -> Select[Any]:
+    """A trashed or moved task leaves the request intact without a dead link."""
+    e, t = _expectations.c, _tasks.c
+    return (
+        select(*[c for c in e if c.name != "task_id"], t.id.label("task_id"))
+        .select_from(_expectations)
+        .outerjoin(_tasks, and_(t.id == e.task_id, t.project_id == e.project_id, _live(_tasks)))
+        .where(e.project_id == project_id, _live(_expectations))
+    )
+
+
+async def _expectation_sources(
+    s: AsyncSession, project_id: UUID, items: Sequence[ClientExpectationOut]
+) -> None:
+    ids = [item.context_item_id for item in items if item.context_item_id]
+    sources = await integrations.context_item_texts(s, ids, project_ids=[project_id])
+    urls = {item.id: item.provider_url for item in sources if item.target_type == "url"}
+    for item in items:
+        if item.context_item_id:
+            item.source_url = urls.get(item.context_item_id)
+
+
+async def list_client_expectations(
+    s: AsyncSession, project_id: UUID, *, cursor: str | None, limit: int
+) -> Page[ClientExpectationOut]:
+    await _require_client_project(s, project_id)
+    e = _expectations.c
+    page = await paginate(
+        s,
+        _expectation_query(project_id).where(e.status == "waiting"),
+        keys=[SortKey(e.check_in_on), SortKey(e.requested_on)],
+        id_col=e.id,
+        cursor=cursor,
+        limit=limit,
+        model=ClientExpectationOut,
+    )
+    await _expectation_sources(s, project_id, page.items)
+    return page
+
+
+async def _expectation_changed(
+    s: AsyncSession, project_id: UUID, expectation_id: UUID, now: datetime
+) -> ClientExpectationOut:
+    await emit(
+        s,
+        ClientExpectationChangedV1(project_id=project_id, expectation_id=expectation_id),
+        occurred_at=now,
+    )
+    mark_changed(s, PROJECT_ENTITY, project_id)
+    query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
+    item = ClientExpectationOut.model_validate((await s.execute(query)).mappings().one())
+    await _expectation_sources(s, project_id, [item])
+    return item
+
+
+async def create_client_expectation(
+    s: AsyncSession,
+    actor: ActorRef,
+    project_id: UUID,
+    body: ClientExpectationCreate,
+    *,
+    now: datetime,
+) -> ClientExpectationOut:
+    await _require_client_project(s, project_id)
+    contact = body.contact.lower()
+    await _require_client(s, project_id, contact)
+    if body.task_id is not None:
+        task = await _row(s, body.task_id, lock=True)
+        if task["project_id"] != project_id or task["client_contact"] != contact:
+            raise NotFound("tasks", body.task_id)
+    try:
+        rules.validate_client_dates(
+            body.requested_on, body.check_in_on, today=now.astimezone(await _zone(s)).date()
+        )
+    except ValueError as exc:
+        raise ProblemError(422, "validation_error", str(exc)) from None
+
+    context_id = None
+    if body.source_url is not None:
+        try:
+            url = HttpUrl(body.source_url)
+        except ValueError:
+            raise ProblemError(422, "validation_error", "Enter an HTTPS source link.") from None
+        if url.scheme != "https" or url.username or url.password:
+            raise ProblemError(422, "validation_error", "Use an HTTPS link without credentials.")
+        source = await integrations.link_context(
+            _context(),
+            owner_type="project",
+            owner_id=project_id,
+            target_type="url",
+            target_url=str(url),
+            added_by=actor,
+            session=s,
+        )
+        context_id = source.id
+    expectation_id = (
+        await s.execute(
+            _expectations.insert()
+            .values(
+                project_id=project_id,
+                contact=contact,
+                expected_response=body.expected_response,
+                requested_on=body.requested_on,
+                check_in_on=body.check_in_on,
+                task_id=body.task_id,
+                context_item_id=context_id,
+                created_by=actor,
+            )
+            .returning(_expectations.c.id)
+        )
+    ).scalar_one()
+    return await _expectation_changed(s, project_id, expectation_id, now)
+
+
+async def change_client_expectation(
+    s: AsyncSession,
+    project_id: UUID,
+    expectation_id: UUID,
+    body: ClientExpectationChange,
+    *,
+    now: datetime,
+) -> ClientExpectationOut:
+    await _require_client_project(s, project_id)
+    query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
+    row = (await s.execute(query.with_for_update(of=_expectations))).mappings().first()
+    if row is None:
+        raise NotFound("client_expectations", expectation_id)
+    current = ClientExpectationOut.model_validate(row)
+    if current.version != body.version:
+        await _expectation_sources(s, project_id, [current])
+        raise StaleVersion(current.model_dump(mode="json"))
+    try:
+        values = rules.client_expectation_change(
+            current.status,
+            body.action,
+            current.check_in_on,
+            body.check_in_on,
+            today=now.astimezone(await _zone(s)).date(),
+        )
+    except rules.ExpectationClosed as exc:
+        raise ProblemError(409, "expectation_closed", str(exc)) from None
+    except ValueError as exc:
+        raise ProblemError(422, "validation_error", str(exc)) from None
+    await update_versioned(s, _expectations, expectation_id, body.version, values)
+    return await _expectation_changed(s, project_id, expectation_id, now)
 
 
 async def _changed(

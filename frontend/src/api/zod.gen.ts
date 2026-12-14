@@ -146,6 +146,43 @@ export const zCallback = z.object({
 });
 
 /**
+ * ClientExpectationChange
+ */
+export const zClientExpectationChange = z.object({
+  action: z.enum(["check_later", "receive", "cancel"]),
+  check_in_on: z.iso.date().nullish(),
+  version: z.int().gte(0).lte(2147483647),
+});
+
+/**
+ * ClientExpectationCreate
+ */
+export const zClientExpectationCreate = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string().min(1).max(320),
+  expected_response: z.string().min(1).max(500),
+  requested_on: z.iso.date(),
+  source_url: z.string().max(2048).nullish(),
+  task_id: z.uuid().nullish(),
+});
+
+/**
+ * ClientExpectationOut
+ */
+export const zClientExpectationOut = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string(),
+  expected_response: z.string(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  requested_on: z.iso.date(),
+  source_url: z.string().nullish(),
+  status: z.enum(["waiting", "received", "cancelled"]),
+  task_id: z.uuid().nullable(),
+  version: z.int(),
+});
+
+/**
  * ClientMessage
  *
  * An inbound preview for the signed-in owner. No HTML or attachment data.
@@ -1046,6 +1083,14 @@ export const zOpenPause = z.object({
  */
 export const zPageAuditEntry = z.object({
   items: z.array(zAuditEntry),
+  next_cursor: z.string().nullable(),
+});
+
+/**
+ * Page[ClientExpectationOut]
+ */
+export const zPageClientExpectationOut = z.object({
+  items: z.array(zClientExpectationOut),
   next_cursor: z.string().nullable(),
 });
 
@@ -4468,6 +4513,43 @@ export const zKnowledgeGetBriefPath = z.object({
  * Successful Response
  */
 export const zKnowledgeGetBriefResponse = zDocumentDto;
+
+export const zTasksListClientExpectationsPath = z.object({
+  project_id: z.uuid(),
+});
+
+export const zTasksListClientExpectationsQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListClientExpectationsResponse = zPageClientExpectationOut;
+
+export const zTasksCreateClientExpectationBody = zClientExpectationCreate;
+
+export const zTasksCreateClientExpectationPath = z.object({
+  project_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksCreateClientExpectationResponse = zClientExpectationOut;
+
+export const zTasksChangeClientExpectationBody = zClientExpectationChange;
+
+export const zTasksChangeClientExpectationPath = z.object({
+  project_id: z.uuid(),
+  client_expectation_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksChangeClientExpectationResponse = zClientExpectationOut;
 
 export const zTasksListClientMessagesPath = z.object({
   project_id: z.uuid(),

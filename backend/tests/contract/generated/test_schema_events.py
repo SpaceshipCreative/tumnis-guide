@@ -49,6 +49,12 @@ CASES = [
     ),
     (
         "events",
+        "client_expectation.changed",
+        1,
+        "backend/tests/contract/fixtures/events/client_expectation.changed/v1.json",
+    ),
+    (
+        "events",
         "connection.auth_required",
         1,
         "backend/tests/contract/fixtures/events/connection.auth_required/v1.json",

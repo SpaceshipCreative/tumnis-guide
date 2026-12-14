@@ -173,7 +173,9 @@ import {
   settingsSetModule,
   speechGetClip,
   tasksAddComment,
+  tasksChangeClientExpectation,
   tasksChangeStatus,
+  tasksCreateClientExpectation,
   tasksCreateFollowUp,
   tasksCreateTask,
   tasksDecideReview,
@@ -186,6 +188,7 @@ import {
   tasksGetUnattended,
   tasksLinkContextItem,
   tasksLinkPullRequest,
+  tasksListClientExpectations,
   tasksListClientMessages,
   tasksListComments,
   tasksListInbox,
@@ -688,9 +691,15 @@ import type {
   TasksAddCommentData,
   TasksAddCommentError,
   TasksAddCommentResponse,
+  TasksChangeClientExpectationData,
+  TasksChangeClientExpectationError,
+  TasksChangeClientExpectationResponse,
   TasksChangeStatusData,
   TasksChangeStatusError,
   TasksChangeStatusResponse,
+  TasksCreateClientExpectationData,
+  TasksCreateClientExpectationError,
+  TasksCreateClientExpectationResponse,
   TasksCreateFollowUpData,
   TasksCreateFollowUpError,
   TasksCreateFollowUpResponse,
@@ -727,6 +736,9 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestError,
   TasksLinkPullRequestResponse,
+  TasksListClientExpectationsData,
+  TasksListClientExpectationsError,
+  TasksListClientExpectationsResponse,
   TasksListClientMessagesData,
   TasksListClientMessagesError,
   TasksListClientMessagesResponse,
@@ -4991,6 +5003,141 @@ export const knowledgeGetBriefOptions = (
     },
     queryKey: knowledgeGetBriefQueryKey(options),
   });
+
+export const tasksListClientExpectationsQueryKey = (
+  options: Options<TasksListClientExpectationsData>,
+) => createQueryKey("tasksListClientExpectations", options);
+
+/**
+ * List Client Expectations
+ */
+export const tasksListClientExpectationsOptions = (
+  options: Options<TasksListClientExpectationsData>,
+) =>
+  queryOptions<
+    TasksListClientExpectationsResponse,
+    TasksListClientExpectationsError,
+    TasksListClientExpectationsResponse,
+    ReturnType<typeof tasksListClientExpectationsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListClientExpectations({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListClientExpectationsQueryKey(options),
+  });
+
+export const tasksListClientExpectationsInfiniteQueryKey = (
+  options: Options<TasksListClientExpectationsData>,
+): QueryKey<Options<TasksListClientExpectationsData>> =>
+  createQueryKey("tasksListClientExpectations", options, true);
+
+/**
+ * List Client Expectations
+ */
+export const tasksListClientExpectationsInfiniteOptions = (
+  options: Options<TasksListClientExpectationsData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListClientExpectationsResponse,
+    TasksListClientExpectationsError,
+    InfiniteData<TasksListClientExpectationsResponse>,
+    QueryKey<Options<TasksListClientExpectationsData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListClientExpectationsData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListClientExpectationsData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListClientExpectations({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListClientExpectationsInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+/**
+ * Create Client Expectation
+ */
+export const tasksCreateClientExpectationMutation = (
+  options?: Partial<Options<TasksCreateClientExpectationData>>,
+): UseMutationOptions<
+  TasksCreateClientExpectationResponse,
+  TasksCreateClientExpectationError,
+  Options<TasksCreateClientExpectationData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksCreateClientExpectationResponse,
+    TasksCreateClientExpectationError,
+    Options<TasksCreateClientExpectationData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksCreateClientExpectation({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Change Client Expectation
+ */
+export const tasksChangeClientExpectationMutation = (
+  options?: Partial<Options<TasksChangeClientExpectationData>>,
+): UseMutationOptions<
+  TasksChangeClientExpectationResponse,
+  TasksChangeClientExpectationError,
+  Options<TasksChangeClientExpectationData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksChangeClientExpectationResponse,
+    TasksChangeClientExpectationError,
+    Options<TasksChangeClientExpectationData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksChangeClientExpectation({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
 
 export const tasksListClientMessagesQueryKey = (
   options: Options<TasksListClientMessagesData>,

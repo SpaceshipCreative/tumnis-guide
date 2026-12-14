@@ -493,9 +493,15 @@ import type {
   TasksAddCommentData,
   TasksAddCommentErrors,
   TasksAddCommentResponses,
+  TasksChangeClientExpectationData,
+  TasksChangeClientExpectationErrors,
+  TasksChangeClientExpectationResponses,
   TasksChangeStatusData,
   TasksChangeStatusErrors,
   TasksChangeStatusResponses,
+  TasksCreateClientExpectationData,
+  TasksCreateClientExpectationErrors,
+  TasksCreateClientExpectationResponses,
   TasksCreateFollowUpData,
   TasksCreateFollowUpErrors,
   TasksCreateFollowUpResponses,
@@ -532,6 +538,9 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestErrors,
   TasksLinkPullRequestResponses,
+  TasksListClientExpectationsData,
+  TasksListClientExpectationsErrors,
+  TasksListClientExpectationsResponses,
   TasksListClientMessagesData,
   TasksListClientMessagesErrors,
   TasksListClientMessagesResponses,
@@ -752,7 +761,9 @@ import {
   zSettingsSetModuleResponse,
   zSpeechGetClipResponse,
   zTasksAddCommentResponse,
+  zTasksChangeClientExpectationResponse,
   zTasksChangeStatusResponse,
+  zTasksCreateClientExpectationResponse,
   zTasksCreateFollowUpResponse,
   zTasksCreateTaskResponse,
   zTasksDecideReviewResponse,
@@ -765,6 +776,7 @@ import {
   zTasksGetUnattendedResponse,
   zTasksLinkContextItemResponse,
   zTasksLinkPullRequestResponse,
+  zTasksListClientExpectationsResponse,
   zTasksListClientMessagesResponse,
   zTasksListCommentsResponse,
   zTasksListInboxResponse,
@@ -3667,6 +3679,83 @@ export const knowledgeGetBrief = <ThrowOnError extends boolean = false>(
       await zKnowledgeGetBriefResponse.parseAsync(data),
     url: "/v1/projects/{project_id}/brief",
     ...options,
+  });
+
+/**
+ * List Client Expectations
+ */
+export const tasksListClientExpectations = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksListClientExpectationsData, ThrowOnError>,
+): RequestResult<
+  TasksListClientExpectationsResponses,
+  TasksListClientExpectationsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksListClientExpectationsResponses,
+    TasksListClientExpectationsErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListClientExpectationsResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations",
+    ...options,
+  });
+
+/**
+ * Create Client Expectation
+ */
+export const tasksCreateClientExpectation = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksCreateClientExpectationData, ThrowOnError>,
+): RequestResult<
+  TasksCreateClientExpectationResponses,
+  TasksCreateClientExpectationErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksCreateClientExpectationResponses,
+    TasksCreateClientExpectationErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksCreateClientExpectationResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Change Client Expectation
+ */
+export const tasksChangeClientExpectation = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksChangeClientExpectationData, ThrowOnError>,
+): RequestResult<
+  TasksChangeClientExpectationResponses,
+  TasksChangeClientExpectationErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).patch<
+    TasksChangeClientExpectationResponses,
+    TasksChangeClientExpectationErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksChangeClientExpectationResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations/{client_expectation_id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

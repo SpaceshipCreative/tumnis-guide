@@ -17,7 +17,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-18")
 @pytest.mark.req("FR-2.6", "FR-14.2", "REL-2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-18")
 async def test_project_requests_are_scoped_replayable_and_independent_of_task_and_mail(  # noqa: PLR0915
     session_client: SessionClient, db: DbUrls
 ) -> None:

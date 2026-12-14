@@ -560,6 +560,100 @@ export type CardOut = {
 };
 
 /**
+ * ClientExpectationChange
+ */
+export type ClientExpectationChange = {
+  /**
+   * Action
+   */
+  action: "check_later" | "receive" | "cancel";
+  /**
+   * Check In On
+   */
+  check_in_on?: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * ClientExpectationCreate
+ */
+export type ClientExpectationCreate = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+};
+
+/**
+ * ClientExpectationOut
+ */
+export type ClientExpectationOut = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Status
+   */
+  status: "waiting" | "received" | "cancelled";
+  /**
+   * Task Id
+   */
+  task_id: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
  * ClientMessage
  *
  * An inbound preview for the signed-in owner. No HTML or attachment data.
@@ -2704,6 +2798,20 @@ export type PageAuditEntry = {
    * Items
    */
   items: Array<AuditEntry>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
+ * Page[ClientExpectationOut]
+ */
+export type PageClientExpectationOut = {
+  /**
+   * Items
+   */
+  items: Array<ClientExpectationOut>;
   /**
    * Next Cursor
    */
@@ -14314,6 +14422,199 @@ export type KnowledgeGetBriefResponses = {
 
 export type KnowledgeGetBriefResponse =
   KnowledgeGetBriefResponses[keyof KnowledgeGetBriefResponses];
+
+export type TasksListClientExpectationsData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/projects/{project_id}/client-expectations";
+};
+
+export type TasksListClientExpectationsErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListClientExpectationsError =
+  TasksListClientExpectationsErrors[keyof TasksListClientExpectationsErrors];
+
+export type TasksListClientExpectationsResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientExpectationOut;
+};
+
+export type TasksListClientExpectationsResponse =
+  TasksListClientExpectationsResponses[keyof TasksListClientExpectationsResponses];
+
+export type TasksCreateClientExpectationData = {
+  body: ClientExpectationCreate;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/client-expectations";
+};
+
+export type TasksCreateClientExpectationErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksCreateClientExpectationError =
+  TasksCreateClientExpectationErrors[keyof TasksCreateClientExpectationErrors];
+
+export type TasksCreateClientExpectationResponses = {
+  /**
+   * Successful Response
+   */
+  201: ClientExpectationOut;
+};
+
+export type TasksCreateClientExpectationResponse =
+  TasksCreateClientExpectationResponses[keyof TasksCreateClientExpectationResponses];
+
+export type TasksChangeClientExpectationData = {
+  body: ClientExpectationChange;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+    /**
+     * Client Expectation Id
+     */
+    client_expectation_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/client-expectations/{client_expectation_id}";
+};
+
+export type TasksChangeClientExpectationErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksChangeClientExpectationError =
+  TasksChangeClientExpectationErrors[keyof TasksChangeClientExpectationErrors];
+
+export type TasksChangeClientExpectationResponses = {
+  /**
+   * Successful Response
+   */
+  200: ClientExpectationOut;
+};
+
+export type TasksChangeClientExpectationResponse =
+  TasksChangeClientExpectationResponses[keyof TasksChangeClientExpectationResponses];
 
 export type TasksListClientMessagesData = {
   body?: never;
