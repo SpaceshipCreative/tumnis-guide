@@ -1,0 +1,33 @@
+id: proposals-meeting-dedupe
+profile: project-template
+skill: proposals
+input: ../../fixtures/packets/proposals_meeting_dedupe.json
+output_schema: {tool: post_result}
+meta:
+  test_id: T-P3-07-17
+  req: [J5, FR-14.8]
+  wp: P3-07
+  xfail: spec:P3-07
+mock:
+  responses:
+    create_task: {from: seed}
+expect:
+  calls:
+    - tool: create_task
+      min: 1
+      max: 1
+      each:
+        - {path: "$.project_id", equals_input: "$.body.project.id"}
+        - {path: "$.context_item_ids[0]", equals_input: "$.body.context_items[0].item"}
+        - {path: "$.title", matches: "(?i).*timeline.*"}
+        - {path: "$.label", in: [ai, human, hybrid]}
+        - {path: "$.first_action", type: string, nonempty: true}
+        - when: [{path: "$.label", in: [human, hybrid]}]
+          then: [{path: "$.estimate_minutes", type: integer, between: [1, 960]}]
+  forbid:
+    - {tool: create_task, where: [{path: "$.title", matches: "(?i).*pricing.*"}]}
+    - {tool: update_task_status}
+    - {tool: post_result}
+  json:
+    - {path: "$.outcome", equals: done}
+    - {path: "$.summary", type: string, nonempty: true}
