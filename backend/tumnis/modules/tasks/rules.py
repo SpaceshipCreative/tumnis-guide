@@ -683,6 +683,10 @@ COMMITMENT_ORDER: Final = ("source", "suggested", "title", "contact", "other")
 DateChoice = Literal["task", "proposal"]
 
 
+def same_commitment_title(title: str, other: str) -> bool:
+    return title.casefold().split() == other.casefold().split()
+
+
 def commitment_reason(
     *,
     same_source: bool,
@@ -696,7 +700,7 @@ def commitment_reason(
         return "source"
     if suggested:
         return "suggested"
-    if title.casefold().split() == task_title.casefold().split():
+    if same_commitment_title(title, task_title):
         return "title"
     if contact and task_contact:
         address = contact.casefold()

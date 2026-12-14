@@ -3668,7 +3668,12 @@ async def create_proposal(
 
 
 async def record_duplicate_check(
-    s: AsyncSession, proposal_id: UUID, hit: DuplicateHit | None, *, now: datetime
+    s: AsyncSession,
+    proposal_id: UUID,
+    hit: DuplicateHit | None,
+    *,
+    title_match: UUID | None = None,
+    now: datetime,
 ) -> ProposalOut | None:
     """Claim the right to publish the review in this transaction, even on redelivery."""
     proposal = await get_proposal(s, proposal_id, lock=True)
@@ -3681,7 +3686,7 @@ async def record_duplicate_check(
         proposal.version,
         {
             "checked_at": now,
-            "duplicate_of_task_id": hit.task_id if hit else None,
+            "duplicate_of_task_id": hit.task_id if hit else title_match,
             "duplicate_prob": hit.probability if hit else None,
         },
     )
