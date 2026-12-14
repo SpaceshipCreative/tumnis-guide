@@ -36,6 +36,7 @@ import {
   type Request,
 } from "@playwright/test";
 
+import { retryDelay, retryRateLimited, withRetryAfter } from "../src/lib/retry";
 import { testFakes, type TestFakes } from "./testHooks";
 
 export { expect };
@@ -383,7 +384,21 @@ async function listAll(
     const query: Record<string, string> = cursor
       ? { ...params, cursor }
       : params;
-    const response = await request.get(path, { params: query });
+    // These reads share the browser's session bucket. Apply the same bounded
+    // policy as an app read, keeping the cursor until this page succeeds.
+    let response = await request.get(path, { params: query });
+    for (let attempt = 0; ; attempt++) {
+      const problem = { status: response.status() };
+      if (!retryRateLimited(attempt, problem)) break;
+      const error = withRetryAfter(
+        problem,
+        response.headers()["retry-after"] ?? null,
+      );
+      await new Promise((resolve) =>
+        setTimeout(resolve, retryDelay(attempt, error)),
+      );
+      response = await request.get(path, { params: query });
+    }
     if (!response.ok()) {
       throw new Error(`GET ${path} -> ${String(response.status())}`);
     }
@@ -412,6 +427,15 @@ export async function listTasks(
 ): Promise<TaskRow[]> {
   const rows = await listAll(request, "/v1/tasks", { project_id: projectId });
   return rows as unknown as TaskRow[];
+}
+
+/** Source keys share the same session quota as the task list. */
+export async function taskSourceKeys(
+  request: APIRequestContext,
+  taskId: string,
+): Promise<string[]> {
+  const items = await listAll(request, `/v1/tasks/${taskId}/context-items`, {});
+  return items.map((item) => item.source_key as string);
 }
 
 /** The id of the one project with this exact name. */
