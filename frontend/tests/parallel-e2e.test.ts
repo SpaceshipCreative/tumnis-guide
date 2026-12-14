@@ -30,3 +30,20 @@ test("[P3-07][Quality rule 4] T-P3-07-57 a supplied performance stack stays seri
   expect(config.workers).toBe(1);
   expect(config.webServer).toBeUndefined();
 });
+
+test("[P3-21][Quality rule 4] T-P3-21-61 budget multi-screen accessibility scans within the parallel run", async () => {
+  vi.stubEnv("CI", "true");
+  vi.stubEnv("GITHUB_JOB", "e2e");
+  vi.stubEnv("E2E_BASE_URL", "http://localhost:8080");
+  const { default: config } = await import("../playwright.config");
+  expect(config).toMatchObject({
+    timeout: 45_000,
+    globalTimeout: 420_000,
+    retries: 0,
+    use: {
+      actionTimeout: 10_000,
+      screenshot: "only-on-failure",
+      trace: { mode: "retain-on-failure", screenshots: false, snapshots: true },
+    },
+  });
+});
