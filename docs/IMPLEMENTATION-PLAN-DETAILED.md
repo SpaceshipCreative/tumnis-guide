@@ -530,6 +530,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Meeting follow-ups (P3-17) | `tasks_0013` adds `task_context_items.meeting_action_id`. Optional `MeetingDetails.follow_up` carries `MeetingFollowUp` with eligible contacts and `MeetingAction` records. `FollowUpIn.meeting` takes `MeetingActionRef`. `integrations.api.register_meeting_tasks` registers a batched task lookup. |
 | Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
 | Daily communication digest (P3-19) | Planning owns the session-only `GET /v1/communication-digest`, `CommunicationDigest` and `digest_calendar`. It uses `tasks.api.due_client_work` and `projects.api.client_directory`. `CommunicationSummary` and `DailyDigest` share `useCommunicationDigest` and `replyStatusLabels`. The digest and project Inbox reuse `ReminderDetails` and `DueDate`. The Messages search parameter `digest` accepts `all`, `promises` and `check-ins`. |
+| Pre-meeting briefs (P3-20) | Planning owns `meeting_candidates`, `MeetingBrief`, `MeetingMaterial` and the session-only `GET /v1/plan/meetings/{event_id}/brief`. The day calendar supports `include_event_ids`. The calendar strip and project week share `MeetingBriefButton` and `MeetingBriefDialog`. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -16132,13 +16133,30 @@ Return open client follow-ups and waiting requests through today for projects ou
 
 Use [workspace clock conversion](../backend/tumnis/core/clock.py), [router search parameters](https://tanstack.com/router/latest/docs/framework/react/guide/search-params) and [query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation).
 
-#### P3-20 to P3-21 · Communication backlog
+#### P3-20 · Pre-meeting briefs
+
+**Goal.** Prepare for one calendar occurrence from either Dashboard or the project week. Follow the [communication plan](plan/communication.md) and use the current workspace's saved sources. No external calls, generated prose, read flags or saved project assignments.
+
+**Interface.** The day calendar can opt into stable IDs with `include_event_ids=true`. The project week exposes IDs only for matched events. Request `GET /v1/plan/meetings/{event_id}/brief` on demand. Re-read the occurrence and current project links on every request. A live, human-linked project takes precedence. Otherwise consider all exact person and whole-domain matches. Only a single clear match can open automatically. With multiple matches offer those projects, and with no evidence offer eligible projects for manual selection. Return event metadata and names with `material=null` until the user supplies an eligible `project_id`. A cancelled occurrence or invalid selection gives 404.
+
+**Sources.** Planning reads its sibling modules through their public APIs. Include the dated project brief for a first meeting, recent approved actions, unanswered questions, recent incoming threads, open client follow-ups and outstanding requests, including upcoming work. Keep sources separate with dates and routes to their originals. Refresh an open brief on source changes, discard it on close, and hide old material on failure.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-20-01 | `planning/tests/unit/test_meeting_brief.py` | Aggregate attendance evidence, competing projects and verified links without using titles or guessing. |
+| T-P3-20-02 | `backend/tests/integration/test_meeting_brief.py` | Exercise two occurrences, choices, project boundaries, live source records, removal, rescheduling and cancellation. Regenerate the OpenAPI client. |
+| T-P3-20-03 | `frontend/e2e/meeting-brief.spec.ts` | On phone and laptop, open the calendar chooser, confirm a project, inspect its sources and return focus on dismissal. |
+
+Use [TanStack Query lifecycle options](https://tanstack.com/query/latest/docs/framework/react/reference/useQuery) and the existing [workspace clock](../backend/tumnis/core/clock.py).
+
+#### P3-21 · Communication backlog
 
 The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
 
 | WP | Deliverable | First acceptance scenario |
 | --- | --- | --- |
-| P3-20 | Sourced brief from a calendar event | An attendee shared by two projects cannot silently pull either project's private context. |
 | P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
 
 #### P3-08 · Calibration page and evaluation script
