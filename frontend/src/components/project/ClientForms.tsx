@@ -38,7 +38,7 @@ import type { Project, Task } from "./types";
 
 export type ClientLink = NonNullable<Project["links"]>[number];
 
-function InboxForm({
+export function InboxForm({
   title,
   action,
   busy,
@@ -47,6 +47,7 @@ function InboxForm({
   onSubmit,
   children,
   removing = false,
+  dismissLabel = "Cancel",
 }: {
   title: string;
   action: string;
@@ -56,6 +57,7 @@ function InboxForm({
   onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void;
   children: ReactNode;
   removing?: boolean;
+  dismissLabel?: string;
 }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -107,7 +109,7 @@ function InboxForm({
             disabled={busy}
             onClick={onClose}
           >
-            Cancel
+            {dismissLabel}
           </button>
           <button
             type="submit"

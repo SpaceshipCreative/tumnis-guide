@@ -5,7 +5,6 @@ test(
   "T-P3-18-03 waiting for a client survives reload and never completes my follow-up",
   { tag: ["@P3-18", "@FR-2.6", "@FR-14.2", "@UX-11"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const contact = "jo@example.org";
     const project = await postJson(page.request, "/v1/projects", {
       name: "Press launch",

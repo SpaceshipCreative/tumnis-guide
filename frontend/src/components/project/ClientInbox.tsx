@@ -15,6 +15,8 @@ import {
 } from "../common/ui";
 import { formatDay } from "../dashboard/format";
 import { ClientForm, type ClientLink, FollowUpForm } from "./ClientForms";
+import { ClientExpectations } from "./ClientExpectations";
+import type { ReminderEditor } from "./ReminderForm";
 import type { Project, Task } from "./types";
 
 type Editor =
@@ -43,6 +45,7 @@ function FollowUps({
   clients,
   onTask,
   onAdd,
+  onWait,
 }: {
   tasks: Task[] | undefined;
   failed: boolean;
@@ -50,6 +53,7 @@ function FollowUps({
   clients: ClientLink[];
   onTask: (taskId: string) => void;
   onAdd: () => void;
+  onWait: ((task: Task) => void) | undefined;
 }) {
   const [showDone, setShowDone] = useState(false);
   const names = new Map(
@@ -115,10 +119,13 @@ function FollowUps({
           ) : (
             <ul className="divide-y divide-border">
               {visible.map((task) => (
-                <li key={task.id}>
+                <li
+                  key={task.id}
+                  className="flex flex-wrap items-center gap-x-2"
+                >
                   <button
                     type="button"
-                    className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg py-2 text-left text-sm hover:bg-surface-muted"
+                    className="flex min-h-11 min-w-0 flex-1 basis-44 flex-wrap items-center justify-between gap-2 rounded-lg py-2 text-left text-sm hover:bg-surface-muted"
                     onClick={() => {
                       onTask(task.id);
                     }}
@@ -139,6 +146,21 @@ function FollowUps({
                       <DueDate day={task.due_on} today={today} />
                     )}
                   </button>
+                  {onWait &&
+                    task.status !== "done" &&
+                    task.client_contact &&
+                    names.has(task.client_contact) && (
+                      <button
+                        type="button"
+                        className={BUTTON_QUIET}
+                        aria-label={`Wait for client on ${task.title}`}
+                        onClick={() => {
+                          onWait(task);
+                        }}
+                      >
+                        Wait for client
+                      </button>
+                    )}
                 </li>
               ))}
             </ul>
@@ -165,6 +187,8 @@ export default function ClientInbox({
   onTask: (taskId: string) => void;
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [reminder, setReminder] = useState<ReminderEditor>();
+  const archived = project.archived_at ?? project.archive_state;
   const [all, setAll] = useState(false);
   const clients = (project.links ?? []).filter(
     (link) => link.kind === "person" || link.kind === "domain",
@@ -181,11 +205,28 @@ export default function ClientInbox({
           clients={clients}
           today={today}
           onTask={onTask}
+          onWait={
+            archived
+              ? undefined
+              : (task) => {
+                  setReminder({ kind: "add", task });
+                }
+          }
           onAdd={() => {
             setEditor({ kind: "follow" });
           }}
         />
       ) : null}
+      {!archived && (
+        <ClientExpectations
+          projectId={project.id}
+          clients={clients}
+          today={today}
+          onTask={onTask}
+          editor={reminder}
+          onEdit={setReminder}
+        />
+      )}
       <Card
         title="Clients"
         icon="user"

@@ -1309,7 +1309,7 @@ async def _expectation_changed(
         ClientExpectationChangedV1(project_id=project_id, expectation_id=expectation_id),
         occurred_at=now,
     )
-    mark_changed(s, PROJECT_ENTITY, project_id)
+    mark_changed(s, "client_expectation", project_id)
     query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
     item = ClientExpectationOut.model_validate((await s.execute(query)).mappings().one())
     await _expectation_sources(s, project_id, [item])

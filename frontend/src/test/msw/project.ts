@@ -498,6 +498,9 @@ export class ProjectFake {
       http.get(`/v1/projects/${pid}/inbox`, () =>
         HttpResponse.json({ items: [], next_cursor: null }),
       ),
+      http.get(`/v1/projects/${pid}/client-expectations`, () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
       http.get(`/v1/projects/${pid}/activity`, () =>
         HttpResponse.json({ items: [], next_cursor: null }),
       ),

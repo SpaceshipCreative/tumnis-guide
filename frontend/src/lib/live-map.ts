@@ -7,6 +7,7 @@ export type LiveEntity =
   | "project"
   | "message"
   | "meeting_note"
+  | "client_expectation"
   | "review_item"
   | "settings"
   | "api_key"
@@ -102,6 +103,11 @@ export const LIVE_MAP: Record<
   meeting_note: {
     details: [],
     lists: ["meetingsListMeetingNotes", "meetingsGetMeetingNote"],
+  },
+  // The change carries the project ID. Only that Inbox needs the new list.
+  client_expectation: {
+    details: ["tasksListClientExpectations"],
+    lists: [],
   },
   // The review badge (P0-18) and the review queue (P1-13).
   review_item: {
