@@ -17,7 +17,7 @@ const FILE_TYPES = {
     name: "Google Slides",
     mimeType: "application/vnd.google-apps.presentation",
   },
-};
+} as const;
 const MIME_TYPES = Object.values(FILE_TYPES).map((file) => file.mimeType);
 
 // Parse the pasted path before URL normalization. Do not fetch a user-supplied

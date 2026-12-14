@@ -749,7 +749,11 @@ export const zGoogleAuthorizeOut = z.object({
  */
 export const zGoogleFileIn = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
-  mimeType: z.string(),
+  mimeType: z.enum([
+    "application/vnd.google-apps.document",
+    "application/vnd.google-apps.spreadsheet",
+    "application/vnd.google-apps.presentation",
+  ]),
   name: z.string().min(1).max(1024),
 });
 
@@ -4621,7 +4625,7 @@ export const zKnowledgePickGoogleFilesBody = zGooglePicksIn;
 export const zKnowledgePickGoogleFilesResponse = zGoogleSourcesOut;
 
 export const zKnowledgeUnlinkGoogleSourcePath = z.object({
-  link_id: z.uuid(),
+  google_drive_link_id: z.uuid(),
 });
 
 /**

@@ -3277,7 +3277,7 @@ export const knowledgeUnlinkGoogleSource = <
   >({
     responseValidator: async (data) =>
       await zKnowledgeUnlinkGoogleSourceResponse.parseAsync(data),
-    url: "/v1/knowledge/sources/google/picks/{link_id}",
+    url: "/v1/knowledge/sources/google/picks/{google_drive_link_id}",
     ...options,
   });
 

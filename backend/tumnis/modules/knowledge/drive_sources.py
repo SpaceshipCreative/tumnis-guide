@@ -2,10 +2,10 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Table, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,17 +65,14 @@ class GoogleAuthorizeOut(BaseModel):
 
 
 class GoogleFileIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
     id: DriveID
     name: str = Field(min_length=1, max_length=1024)
-    mime_type: str = Field(alias="mimeType")
-
-    @field_validator("mime_type")
-    @classmethod
-    def workspace_file(cls, mime: str) -> str:
-        if rules.export_mime_for(mime) is None:
-            raise ValueError("Choose a Google Doc, Sheet or Slide presentation.")
-        return mime
+    mime_type: Literal[
+        "application/vnd.google-apps.document",
+        "application/vnd.google-apps.spreadsheet",
+        "application/vnd.google-apps.presentation",
+    ] = Field(alias="mimeType")
 
 
 class GooglePicksIn(BaseModel, extra="forbid"):

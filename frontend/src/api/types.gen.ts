@@ -2097,7 +2097,10 @@ export type GoogleFileIn = {
   /**
    * Mimetype
    */
-  mimeType: string;
+  mimeType:
+    | "application/vnd.google-apps.document"
+    | "application/vnd.google-apps.spreadsheet"
+    | "application/vnd.google-apps.presentation";
   /**
    * Name
    */
@@ -13843,12 +13846,12 @@ export type KnowledgeUnlinkGoogleSourceData = {
   body?: never;
   path: {
     /**
-     * Link Id
+     * Google Drive Link Id
      */
-    link_id: string;
+    google_drive_link_id: string;
   };
   query?: never;
-  url: "/v1/knowledge/sources/google/picks/{link_id}";
+  url: "/v1/knowledge/sources/google/picks/{google_drive_link_id}";
 };
 
 export type KnowledgeUnlinkGoogleSourceErrors = {

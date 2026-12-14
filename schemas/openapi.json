@@ -3798,6 +3798,11 @@
             "type": "string"
           },
           "mimeType": {
+            "enum": [
+              "application/vnd.google-apps.document",
+              "application/vnd.google-apps.spreadsheet",
+              "application/vnd.google-apps.presentation"
+            ],
             "title": "Mimetype",
             "type": "string"
           },
@@ -26702,17 +26707,17 @@
         ]
       }
     },
-    "/v1/knowledge/sources/google/picks/{link_id}": {
+    "/v1/knowledge/sources/google/picks/{google_drive_link_id}": {
       "delete": {
         "operationId": "knowledge_unlink_google_source",
         "parameters": [
           {
             "in": "path",
-            "name": "link_id",
+            "name": "google_drive_link_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Link Id",
+              "title": "Google Drive Link Id",
               "type": "string"
             }
           }

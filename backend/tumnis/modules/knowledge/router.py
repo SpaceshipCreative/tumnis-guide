@@ -993,8 +993,10 @@ async def link_google_folder(
     return await api.pick_google_files(ctx, session, body, mode=_net(request).mode)
 
 
-@router.delete(_GOOGLE + "/picks/{link_id}", status_code=204)
+@router.delete(_GOOGLE + "/picks/{google_drive_link_id}", status_code=204)
 @route_policy(_GOOGLE_WRITE)
-async def unlink_google_source(link_id: UUID, request: Request, session: SessionDep) -> Response:
-    await api.unlink_google_source(session, link_id, now=request.app.state.clock.now())
+async def unlink_google_source(
+    google_drive_link_id: UUID, request: Request, session: SessionDep
+) -> Response:
+    await api.unlink_google_source(session, google_drive_link_id, now=request.app.state.clock.now())
     return Response(status_code=204)
