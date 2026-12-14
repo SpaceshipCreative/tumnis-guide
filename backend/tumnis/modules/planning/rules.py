@@ -141,6 +141,19 @@ def event_matches_project(event: EventDTO, links: Sequence[ProjectLink]) -> bool
     return False
 
 
+def meeting_candidates(
+    attendees: Sequence[str],
+    projects: Mapping[UUID, Sequence[ProjectLink]],
+    verified: set[UUID],
+) -> set[UUID]:
+    """Only an unambiguous project may open automatically. A stale explicit link
+    must not silently switch the meeting to a different project via its attendees."""
+    if verified:
+        return verified.intersection(projects)
+    event = EventDTO(attendees=tuple(attendees))
+    return {pid for pid, links in projects.items() if event_matches_project(event, links)}
+
+
 def validate_manual_block(
     task: PlanTask,
     block: Interval,
