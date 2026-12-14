@@ -9,7 +9,6 @@ import pytest
 
 @pytest.mark.wp("P3-19")
 @pytest.mark.req("FR-1.1", "FR-2.6")
-@pytest.mark.xfail(strict=True, reason="spec:P3-19")
 def test_digest_rolls_at_local_midnight_on_short_long_and_nonworking_days() -> None:
     """T-P3-19-01"""
     calendar = import_module("tumnis.modules.planning.rules").digest_calendar

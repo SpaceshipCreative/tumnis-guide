@@ -53,6 +53,22 @@ def local_to_utc(day: date, local_time: time, tz: ZoneInfo) -> datetime:
     return datetime.combine(day, local_time.replace(tzinfo=None, fold=0), tzinfo=tz).astimezone(UTC)
 
 
+class DigestCalendar(BaseModel):
+    day: date
+    is_workday: bool
+    refresh_at: datetime
+
+
+def digest_calendar(now: datetime, tz: ZoneInfo, workdays: frozenset[int]) -> DigestCalendar:
+    """Days off are labelled, but promises still fall due on their original dates."""
+    day = now.astimezone(tz).date()
+    return DigestCalendar(
+        day=day,
+        is_workday=day.weekday() in workdays,
+        refresh_at=local_to_utc(day + timedelta(days=1), time.min, tz),
+    )
+
+
 # --- Plans (P1-12; P1-11 extends them) --------------------------------------------------------
 
 Label = Literal["human", "ai", "hybrid"]
