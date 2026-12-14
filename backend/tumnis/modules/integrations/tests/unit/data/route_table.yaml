@@ -1,0 +1,15 @@
+# Defaults are a live, incoming, confidently matched request.
+- {deleted: true, prior: context_only, route: skip}
+- {prior: proposal_run, route: duplicate_item}
+- {choice: null, route: review_project}
+- {choice: unknown, route: review_project}
+- {confidence: 0.849, route: review_project}
+- {archived: true, route: skip}
+- {outgoing: true, route: context_only}
+- {probability: null, route: review_actionable}
+- {confidence: 0.85, probability: 0.85, route: proposal_run}
+- {paused: true, route: review_actionable}
+- {probability: 0.15, route: context_only}
+- {probability: 0.151, route: review_actionable}
+- {probability: 0.849, route: review_actionable}
+- {probability: 0.1, paused: true, route: context_only}

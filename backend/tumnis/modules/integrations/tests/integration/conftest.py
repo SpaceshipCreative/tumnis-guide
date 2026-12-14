@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from tests.fixtures import Fakes, WorkspaceHandle
     from tumnis.core.clock import FixedClock
     from tumnis.modules.integrations.adapters.fake_oauth import FakeOAuthServer
+    from tumnis.modules.integrations.tests.integration import _triage
 
 
 @pytest.fixture(autouse=True)
@@ -57,3 +58,18 @@ def oauth_server(fakes: Fakes, clock: FixedClock) -> Iterator[FakeOAuthServer]:
     server: FakeOAuthServer = fakes.oauth_server
     with wired(clock, oauth=server):
         yield server
+
+
+@pytest.fixture
+def inbox(
+    app_db: DbUrls, workspace: WorkspaceHandle, clock: FixedClock, fakes: Fakes
+) -> Iterator[_triage.Inbox]:
+    from tumnis.modules.decisions import api as decisions  # noqa: PLC0415
+    from tumnis.modules.integrations.tests.integration import _triage  # noqa: PLC0415
+
+    try:
+        yield _triage.Inbox(
+            app_db, workspace, clock, fakes["decisions.jev"], fakes["decisions.vllm"]
+        )
+    finally:
+        decisions.use_providers(None)

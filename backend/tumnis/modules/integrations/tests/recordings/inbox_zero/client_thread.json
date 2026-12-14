@@ -1,4 +1,5 @@
 {
+  "meta": {"choice":"p01","actionable":0.96,"expected_route":"proposal_run"},
   "notes":"Scrubbed: invented account, names, addresses, content and identifiers. Synthetic read_thread response using Inbox Zero's MCP tool mapping.",
   "raw":{"external_id":"box:t1","record_type":"thread","fetched_at":"2026-03-09T12:00:00Z","payload":{
     "emailAccount":{"id":"box","email":"me@example.com","provider":"google"},
