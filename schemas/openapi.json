@@ -1508,6 +1508,53 @@
         "title": "CommentOut",
         "type": "object"
       },
+      "CommunicationDigest": {
+        "properties": {
+          "check_ins": {
+            "items": {
+              "$ref": "#/components/schemas/DueCheckIn"
+            },
+            "title": "Check Ins",
+            "type": "array"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "is_workday": {
+            "title": "Is Workday",
+            "type": "boolean"
+          },
+          "promises": {
+            "items": {
+              "$ref": "#/components/schemas/DuePromise"
+            },
+            "title": "Promises",
+            "type": "array"
+          },
+          "refresh_at": {
+            "format": "date-time",
+            "title": "Refresh At",
+            "type": "string"
+          },
+          "reply_status": {
+            "const": "unavailable",
+            "title": "Reply Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "is_workday",
+          "refresh_at",
+          "reply_status",
+          "promises",
+          "check_ins"
+        ],
+        "title": "CommunicationDigest",
+        "type": "object"
+      },
       "ConnectionCreate": {
         "properties": {
           "account_label": {
@@ -2657,6 +2704,138 @@
           "body_md"
         ],
         "title": "DocumentVersionOut",
+        "type": "object"
+      },
+      "DueCheckIn": {
+        "properties": {
+          "check_in_on": {
+            "format": "date",
+            "title": "Check In On",
+            "type": "string"
+          },
+          "contact": {
+            "title": "Contact",
+            "type": "string"
+          },
+          "contact_name": {
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "expected_response": {
+            "title": "Expected Response",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "requested_on": {
+            "format": "date",
+            "title": "Requested On",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "received",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "project_id",
+          "contact",
+          "expected_response",
+          "requested_on",
+          "check_in_on",
+          "status",
+          "task_id",
+          "project_name",
+          "contact_name"
+        ],
+        "title": "DueCheckIn",
+        "type": "object"
+      },
+      "DuePromise": {
+        "properties": {
+          "contact_name": {
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "project_name",
+          "contact_name",
+          "title",
+          "due_on"
+        ],
+        "title": "DuePromise",
         "type": "object"
       },
       "EstimateBody": {
@@ -16550,6 +16729,107 @@
         "summary": "Oauth Start",
         "tags": [
           "calendar"
+        ]
+      }
+    },
+    "/v1/communication-digest": {
+      "get": {
+        "operationId": "planning_get_communication_digest",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunicationDigest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad request (`idempotency_key_required`, `invalid_cursor`, ...)"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthenticated (`unauthenticated`, `session_expired`)"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict (`stale_version` with `current`)"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation error or `idempotency_mismatch`"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited (`Retry-After`)"
+          }
+        },
+        "summary": "Get Communication Digest",
+        "tags": [
+          "planning"
         ]
       }
     },

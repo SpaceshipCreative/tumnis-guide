@@ -512,6 +512,29 @@ async def project_names(s: AsyncSession, project_ids: Iterable[UUID]) -> dict[UU
     return {row.id: row.name for row in rows}
 
 
+class ProjectClients(BaseModel):
+    name: str
+    contacts: dict[str, str]
+
+
+async def client_directory(s: AsyncSession, project_ids: set[UUID]) -> dict[UUID, ProjectClients]:
+    """Live project and client names, scoped to each project even for shared addresses."""
+    current = project_ids - await dormant_projects(s, project_ids)
+    names = await project_names(s, current)
+    links = await _links_of(s, list(names))
+    return {
+        pid: ProjectClients(
+            name=name,
+            contacts={
+                link.value.lower(): link.name
+                for link in links[pid]
+                if link.kind in ("person", "domain") and link.name
+            },
+        )
+        for pid, name in names.items()
+    }
+
+
 async def tool_allowlist(s: AsyncSession, project_id: UUID) -> tuple[str, ...]:
     """The MCP servers the project's agent may have (SAF-2, P2-10): its policy's
     `tool_allowlist`, or the project template's servers while that list is empty."""

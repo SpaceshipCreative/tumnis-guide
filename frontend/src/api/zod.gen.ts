@@ -542,6 +542,48 @@ export const zDocumentVersionOut = z.object({
 });
 
 /**
+ * DueCheckIn
+ */
+export const zDueCheckIn = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string(),
+  contact_name: z.string(),
+  expected_response: z.string(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  requested_on: z.iso.date(),
+  source_url: z.string().nullish(),
+  status: z.enum(["waiting", "received", "cancelled"]),
+  task_id: z.uuid().nullable(),
+  version: z.int(),
+});
+
+/**
+ * DuePromise
+ */
+export const zDuePromise = z.object({
+  contact_name: z.string(),
+  due_on: z.iso.date(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  title: z.string(),
+});
+
+/**
+ * CommunicationDigest
+ */
+export const zCommunicationDigest = z.object({
+  check_ins: z.array(zDueCheckIn),
+  day: z.iso.date(),
+  is_workday: z.boolean(),
+  promises: z.array(zDuePromise),
+  refresh_at: z.iso.datetime(),
+  reply_status: z.literal("unavailable"),
+});
+
+/**
  * EstimateBody
  */
 export const zEstimateBody = z.object({
@@ -3605,6 +3647,11 @@ export const zCalendarOauthCallbackQuery = z.object({
  * Successful Response
  */
 export const zCalendarOauthStartResponse = zOAuthStartOut;
+
+/**
+ * Successful Response
+ */
+export const zPlanningGetCommunicationDigestResponse = zCommunicationDigest;
 
 /**
  * Response Connections List Connections

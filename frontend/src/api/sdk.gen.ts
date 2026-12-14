@@ -376,6 +376,9 @@ import type {
   PlanningGetAlternatesData,
   PlanningGetAlternatesErrors,
   PlanningGetAlternatesResponses,
+  PlanningGetCommunicationDigestData,
+  PlanningGetCommunicationDigestErrors,
+  PlanningGetCommunicationDigestResponses,
   PlanningGetDayCalendarData,
   PlanningGetDayCalendarErrors,
   PlanningGetDayCalendarResponses,
@@ -722,6 +725,7 @@ import {
   zPlanningAcceptAllResponse,
   zPlanningAcceptItemResponse,
   zPlanningGetAlternatesResponse,
+  zPlanningGetCommunicationDigestResponse,
   zPlanningGetDayCalendarResponse,
   zPlanningGetDaySummaryResponse,
   zPlanningGetMetricsSummaryResponse,
@@ -1419,6 +1423,29 @@ export const calendarOauthStart = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zCalendarOauthStartResponse.parseAsync(data),
     url: "/v1/calendar/oauth/start",
+    ...options,
+  });
+
+/**
+ * Get Communication Digest
+ */
+export const planningGetCommunicationDigest = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<PlanningGetCommunicationDigestData, ThrowOnError>,
+): RequestResult<
+  PlanningGetCommunicationDigestResponses,
+  PlanningGetCommunicationDigestErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    PlanningGetCommunicationDigestResponses,
+    PlanningGetCommunicationDigestErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zPlanningGetCommunicationDigestResponse.parseAsync(data),
+    url: "/v1/communication-digest",
     ...options,
   });
 

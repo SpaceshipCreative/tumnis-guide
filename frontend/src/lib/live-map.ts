@@ -54,6 +54,7 @@ export const LIVE_MAP: Record<
       "planningGetPlan", // an item's live status and blocked flag (P1-11)
       "planningGetAlternates",
       "planningGetDaySummary", // what shipped and what rolls over (P1-18)
+      "planningGetCommunicationDigest",
     ],
   },
   // A project's board, columns and agent context (P2-01) carry its id in their path:
@@ -83,6 +84,7 @@ export const LIVE_MAP: Record<
       "searchTypeaheadProjects",
       "coolifyListDeployStatus",
       "planningGetProjectWeek", // link edits change which events match (P1-12)
+      "planningGetCommunicationDigest",
       // P1-17: a project item's knowledge write marks its project changed (the Knowledge
       // rail); a workspace item's sends `knowledge` instead (below).
       "knowledgeListDocuments",
@@ -104,10 +106,10 @@ export const LIVE_MAP: Record<
     details: [],
     lists: ["meetingsListMeetingNotes", "meetingsGetMeetingNote"],
   },
-  // The change carries the project ID. Only that Inbox needs the new list.
+  // Refresh this project's Inbox and the workspace's daily check-ins.
   client_expectation: {
     details: ["tasksListClientExpectations"],
-    lists: [],
+    lists: ["planningGetCommunicationDigest"],
   },
   // The review badge (P0-18) and the review queue (P1-13).
   review_item: {
@@ -127,6 +129,7 @@ export const LIVE_MAP: Record<
       "settingsGetSection",
       "settingsListModules",
       "settingsGetWorkingHours",
+      "planningGetCommunicationDigest",
       "planningGetDayCalendar",
       "planningGetProjectWeek",
     ],

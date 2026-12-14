@@ -183,6 +183,12 @@ async def move_issue(
     )
 
 
+@root_router.get("/communication-digest")
+@route_policy(RoutePolicy(auth="session"))
+async def get_communication_digest(request: Request, ctx: Session) -> api.CommunicationDigest:
+    return await api.communication_digest(ctx, now=_clock(request).now())
+
+
 # --- Close the day and local metrics (P1-18) -------------------------------------------------
 
 

@@ -24,7 +24,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-19")
 @pytest.mark.req("FR-1.1", "FR-2.6", "FR-14.1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-19")
 async def test_digest_groups_current_work_once_without_guessing_reply_state(
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

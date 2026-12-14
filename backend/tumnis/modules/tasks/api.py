@@ -1261,22 +1261,23 @@ async def _require_client_project(s: AsyncSession, project_id: UUID) -> None:
         raise NotFound("projects", project_id)
 
 
-def _expectation_query(project_id: UUID) -> Select[Any]:
+def _expectation_query(project_id: UUID | None) -> Select[Any]:
     """A trashed or moved task leaves the request intact without a dead link."""
     e, t = _expectations.c, _tasks.c
-    return (
+    query = (
         select(*[c for c in e if c.name != "task_id"], t.id.label("task_id"))
         .select_from(_expectations)
         .outerjoin(_tasks, and_(t.id == e.task_id, t.project_id == e.project_id, _live(_tasks)))
-        .where(e.project_id == project_id, _live(_expectations))
+        .where(_live(_expectations))
     )
+    return query if project_id is None else query.where(e.project_id == project_id)
 
 
-async def _expectation_sources(
-    s: AsyncSession, project_id: UUID, items: Sequence[ClientExpectationOut]
-) -> None:
+async def _expectation_sources(s: AsyncSession, items: Sequence[ClientExpectationOut]) -> None:
     ids = [item.context_item_id for item in items if item.context_item_id]
-    sources = await integrations.context_item_texts(s, ids, project_ids=[project_id])
+    sources = await integrations.context_item_texts(
+        s, ids, project_ids={i.project_id for i in items}
+    )
     urls = {item.id: item.provider_url for item in sources if item.target_type == "url"}
     for item in items:
         if item.context_item_id:
@@ -1297,8 +1298,72 @@ async def list_client_expectations(
         limit=limit,
         model=ClientExpectationOut,
     )
-    await _expectation_sources(s, project_id, page.items)
+    await _expectation_sources(s, page.items)
     return page
+
+
+class DuePromise(BaseModel):
+    id: UUID
+    project_id: UUID
+    project_name: str
+    contact_name: str
+    title: str
+    due_on: date
+
+
+class DueCheckIn(ClientExpectationOut):
+    project_name: str
+    contact_name: str
+
+
+async def due_client_work(
+    s: AsyncSession, today: date
+) -> tuple[list[DuePromise], list[DueCheckIn]]:
+    """Read each obligation once. Within overdue and today, oldest requests come first."""
+    t, e = _tasks.c, _expectations.c
+    tasks = (
+        await s.execute(
+            select(t.id, t.project_id, t.title, t.client_contact, t.due_on)
+            .where(
+                _live(_tasks),
+                t.client_contact.is_not(None),
+                t.status != Status.DONE,
+                t.due_on <= today,
+            )
+            .order_by(t.due_on == today, t.created_at, t.id)
+        )
+    ).all()
+    waiting = (
+        _expectation_query(None)
+        .where(e.status == "waiting", e.check_in_on <= today)
+        .order_by(e.check_in_on == today, e.requested_on, e.id)
+    )
+    requests = (await s.execute(waiting)).mappings().all()
+    ids = {task.project_id for task in tasks} | {row["project_id"] for row in requests}
+    directory = await projects.client_directory(s, ids)
+    promises = [
+        DuePromise(
+            id=task.id,
+            project_id=task.project_id,
+            project_name=project.name,
+            contact_name=project.contacts.get(task.client_contact, task.client_contact),
+            title=task.title,
+            due_on=task.due_on,
+        )
+        for task in tasks
+        if (project := directory.get(task.project_id)) is not None
+    ]
+    check_ins = [
+        DueCheckIn(
+            **dict(row),
+            project_name=project.name,
+            contact_name=project.contacts.get(row["contact"], row["contact"]),
+        )
+        for row in requests
+        if (project := directory.get(row["project_id"])) is not None
+    ]
+    await _expectation_sources(s, check_ins)
+    return promises, check_ins
 
 
 async def _expectation_changed(
@@ -1312,7 +1377,7 @@ async def _expectation_changed(
     mark_changed(s, "client_expectation", project_id)
     query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
     item = ClientExpectationOut.model_validate((await s.execute(query)).mappings().one())
-    await _expectation_sources(s, project_id, [item])
+    await _expectation_sources(s, [item])
     return item
 
 
@@ -1390,7 +1455,7 @@ async def change_client_expectation(
         raise NotFound("client_expectations", expectation_id)
     current = ClientExpectationOut.model_validate(row)
     if current.version != body.version:
-        await _expectation_sources(s, project_id, [current])
+        await _expectation_sources(s, [current])
         raise StaleVersion(current.model_dump(mode="json"))
     try:
         values = rules.client_expectation_change(

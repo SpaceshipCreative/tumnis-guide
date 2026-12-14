@@ -808,6 +808,36 @@ export type CommentOut = {
 };
 
 /**
+ * CommunicationDigest
+ */
+export type CommunicationDigest = {
+  /**
+   * Check Ins
+   */
+  check_ins: Array<DueCheckIn>;
+  /**
+   * Day
+   */
+  day: string;
+  /**
+   * Is Workday
+   */
+  is_workday: boolean;
+  /**
+   * Promises
+   */
+  promises: Array<DuePromise>;
+  /**
+   * Refresh At
+   */
+  refresh_at: string;
+  /**
+   * Reply Status
+   */
+  reply_status: "unavailable";
+};
+
+/**
  * ConnectionCreate
  */
 export type ConnectionCreate = {
@@ -1481,6 +1511,90 @@ export type DocumentVersionOut = {
    * Version No
    */
   version_no: number;
+};
+
+/**
+ * DueCheckIn
+ */
+export type DueCheckIn = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Status
+   */
+  status: "waiting" | "received" | "cancelled";
+  /**
+   * Task Id
+   */
+  task_id: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * DuePromise
+ */
+export type DuePromise = {
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Due On
+   */
+  due_on: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Title
+   */
+  title: string;
 };
 
 /**
@@ -8635,6 +8749,61 @@ export type CalendarOauthStartResponses = {
 
 export type CalendarOauthStartResponse =
   CalendarOauthStartResponses[keyof CalendarOauthStartResponses];
+
+export type PlanningGetCommunicationDigestData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/v1/communication-digest";
+};
+
+export type PlanningGetCommunicationDigestErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type PlanningGetCommunicationDigestError =
+  PlanningGetCommunicationDigestErrors[keyof PlanningGetCommunicationDigestErrors];
+
+export type PlanningGetCommunicationDigestResponses = {
+  /**
+   * Successful Response
+   */
+  200: CommunicationDigest;
+};
+
+export type PlanningGetCommunicationDigestResponse =
+  PlanningGetCommunicationDigestResponses[keyof PlanningGetCommunicationDigestResponses];
 
 export type ConnectionsListConnectionsData = {
   body?: never;

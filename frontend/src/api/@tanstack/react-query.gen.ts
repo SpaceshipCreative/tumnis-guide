@@ -134,6 +134,7 @@ import {
   planningAcceptAll,
   planningAcceptItem,
   planningGetAlternates,
+  planningGetCommunicationDigest,
   planningGetDayCalendar,
   planningGetDaySummary,
   planningGetMetricsSummary,
@@ -574,6 +575,9 @@ import type {
   PlanningGetAlternatesData,
   PlanningGetAlternatesError,
   PlanningGetAlternatesResponse,
+  PlanningGetCommunicationDigestData,
+  PlanningGetCommunicationDigestError,
+  PlanningGetCommunicationDigestResponse,
   PlanningGetDayCalendarData,
   PlanningGetDayCalendarError,
   PlanningGetDayCalendarResponse,
@@ -1823,6 +1827,34 @@ export const calendarOauthStartOptions = (
       return data;
     },
     queryKey: calendarOauthStartQueryKey(options),
+  });
+
+export const planningGetCommunicationDigestQueryKey = (
+  options?: Options<PlanningGetCommunicationDigestData>,
+) => createQueryKey("planningGetCommunicationDigest", options);
+
+/**
+ * Get Communication Digest
+ */
+export const planningGetCommunicationDigestOptions = (
+  options?: Options<PlanningGetCommunicationDigestData>,
+) =>
+  queryOptions<
+    PlanningGetCommunicationDigestResponse,
+    PlanningGetCommunicationDigestError,
+    PlanningGetCommunicationDigestResponse,
+    ReturnType<typeof planningGetCommunicationDigestQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await planningGetCommunicationDigest({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: planningGetCommunicationDigestQueryKey(options),
   });
 
 export const connectionsListConnectionsQueryKey = (

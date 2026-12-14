@@ -60,6 +60,7 @@ from tumnis.modules.planning.rules import (
     PRIORITY_RANK,
     REFUSAL_WORDS,
     DaySummary,
+    DigestCalendar,
     EventDTO,
     FitOffer,
     Label,
@@ -78,6 +79,7 @@ from tumnis.modules.planning.rules import (
     Window,
     assign_blocks,
     batch_release_at,
+    digest_calendar,
     event_matches_project,
     fallback_key,
     free_left,
@@ -1644,6 +1646,26 @@ class DaySummaryOut(DaySummary, frozen=True):
 
 async def _zone(ctx: WorkspaceContext, session: AsyncSession | None = None) -> ZoneInfo:
     return ZoneInfo(await _timezone(ctx, session))
+
+
+class CommunicationDigest(DigestCalendar):
+    reply_status: Literal["unavailable"]
+    promises: list[tasks.DuePromise]
+    check_ins: list[tasks.DueCheckIn]
+
+
+async def communication_digest(ctx: WorkspaceContext, *, now: datetime) -> CommunicationDigest:
+    """A session's current obligations. Saved mail has no verified reply state yet."""
+    async with tenant_session(ctx) as s:
+        hours = await get_working_hours(ctx, session=s)
+        dates = digest_calendar(now, await _zone(ctx, s), frozenset(d.weekday for d in hours.days))
+        promises, check_ins = await tasks.due_client_work(s, dates.day)
+        return CommunicationDigest(
+            **dates.model_dump(),
+            reply_status="unavailable",
+            promises=promises,
+            check_ins=check_ins,
+        )
 
 
 def _local_bounds(start: date, end: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
