@@ -1,0 +1,56 @@
+{
+  "notes": "Scrubbed: synthetic Discord response. Names, IDs, dates, channel names, links and content are invented.",
+  "raw": {
+    "external_id": "222222222222222222:444444444444444444",
+    "record_type": "message",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "id": "444444444444444444",
+      "channel_id": "111111111111111111",
+      "conversation_id": "111111111111111111",
+      "guild_id": "222222222222222222",
+      "thread_id": null,
+      "channel_name": "studio",
+      "type": 0,
+      "timestamp": "2026-03-09T11:59:00Z",
+      "author": {
+        "id": "555555555555555555",
+        "username": "jo"
+      },
+      "content": "Can we review tomorrow?",
+      "mentions": [],
+      "edited_timestamp": "2026-03-09T12:00:00Z"
+    }
+  },
+  "expected": [
+    {
+      "schema_version": 1,
+      "record_type": "thread",
+      "external_id": "222222222222222222:444444444444444444",
+      "provider_url": "https://discord.com/channels/222222222222222222/111111111111111111/444444444444444444",
+      "fetched_at": "2026-03-09T12:00:00Z",
+      "subject": "studio",
+      "participants": [
+        "jo (555555555555555555)"
+      ],
+      "last_message_at": "2026-03-09T11:59:00Z"
+    },
+    {
+      "schema_version": 1,
+      "record_type": "message",
+      "external_id": "222222222222222222:444444444444444444",
+      "provider_url": "https://discord.com/channels/222222222222222222/111111111111111111/444444444444444444",
+      "fetched_at": "2026-03-09T12:00:00Z",
+      "thread_external_id": "222222222222222222:444444444444444444",
+      "sent_at": "2026-03-09T11:59:00Z",
+      "from_addr": "jo (555555555555555555)",
+      "to_addrs": [],
+      "subject": "studio",
+      "body_text": "Can we review tomorrow?",
+      "body_html_sanitized": null,
+      "labels": [
+        "discord:111111111111111111"
+      ]
+    }
+  ]
+}

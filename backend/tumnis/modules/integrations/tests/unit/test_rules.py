@@ -131,3 +131,27 @@ def test_status_transitions_table() -> None:
     assert next_sync_at(now, last, 5, 2) == now + timedelta(minutes=20)
     assert next_sync_at(now, last, 5, 5) == now + timedelta(minutes=60)
     assert next_sync_at(now, last, 5, 30) == now + timedelta(minutes=60)
+
+
+@pytest.mark.wp("P3-05")
+@pytest.mark.req("Integrations: Chat")
+@pytest.mark.xfail(strict=True, reason="spec:P3-05")
+def test_allowlist_matches_ids_not_names() -> None:
+    """T-P3-05-03"""
+    from datetime import UTC, datetime, timedelta  # noqa: PLC0415
+    from importlib import import_module  # noqa: PLC0415
+
+    rules = import_module("tumnis.modules.integrations.rules")
+    channel = "111111111111111111"
+    cfg = rules.ConnectionSettings(
+        allowlist=[channel], extra={"conversations": [{"name": "renamed", "id": channel}]}
+    )
+    assert rules.is_allowlisted(channel, cfg)
+    assert not rules.is_allowlisted("renamed", cfg)
+    assert not rules.is_allowlisted(channel + "0", cfg)
+    assert not rules.is_allowlisted(channel, rules.ConnectionSettings())
+    now = datetime(2026, 3, 9, tzinfo=UTC)
+    assert rules.thread_followup_open(now - timedelta(days=6, hours=23), now)
+    assert not rules.thread_followup_open(now - timedelta(days=7, seconds=1), now)
+    assert rules.sync_every("discord", cfg) == 5
+    assert "discord" in rules.PROVIDER_LIMITS
