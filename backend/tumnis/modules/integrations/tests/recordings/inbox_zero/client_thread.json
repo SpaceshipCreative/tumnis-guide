@@ -1,0 +1,14 @@
+{
+  "notes":"Scrubbed: invented account, names, addresses, content and identifiers. Synthetic read_thread response using Inbox Zero's MCP tool mapping.",
+  "raw":{"external_id":"box:t1","record_type":"thread","fetched_at":"2026-03-09T12:00:00Z","payload":{
+    "emailAccount":{"id":"box","email":"me@example.com","provider":"google"},
+    "threadId":"t1","truncated":false,
+    "messages":[{"threadId":"t1","messageId":"m1","date":"2026-03-09T11:55:00Z","from":"Jo <JO@example.org>","to":"me@example.com","subject":"Re: Fwd: Proof","content":"Send a proof?"}]
+  }},
+  "expected":[
+    {"schema_version":1,"record_type":"person","external_id":"jo@example.org","fetched_at":"2026-03-09T12:00:00Z","provider_url":null,"display_name":"Jo","primary_email":"jo@example.org","emails":["jo@example.org"],"domains":["example.org"]},
+    {"schema_version":1,"record_type":"person","external_id":"me@example.com","fetched_at":"2026-03-09T12:00:00Z","provider_url":null,"display_name":null,"primary_email":"me@example.com","emails":["me@example.com"],"domains":["example.com"]},
+    {"schema_version":1,"record_type":"thread","external_id":"box:t1","fetched_at":"2026-03-09T12:00:00Z","provider_url":null,"subject":"Proof","participants":["jo@example.org","me@example.com"],"last_message_at":"2026-03-09T11:55:00Z"},
+    {"schema_version":1,"record_type":"message","external_id":"box:m1","fetched_at":"2026-03-09T12:00:00Z","provider_url":null,"thread_external_id":"box:t1","sent_at":"2026-03-09T11:55:00Z","from_addr":"jo@example.org","to_addrs":["me@example.com"],"subject":"Re: Fwd: Proof","body_text":"Send a proof?","body_html_sanitized":null,"labels":[]}
+  ]
+}
