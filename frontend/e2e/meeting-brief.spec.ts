@@ -5,7 +5,6 @@ test(
   "T-P3-20-03 an unlinked calendar meeting waits for my choice and opens the exact follow-up",
   { tag: ["@P3-20", "@FR-1.3", "@FR-2.3", "@FR-2.6", "@FR-14.2"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const contact = "jo@example.org";
     const project = await postJson(page.request, "/v1/projects", {
       name: "Studio print",

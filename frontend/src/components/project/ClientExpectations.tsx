@@ -1,4 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { tasksListClientExpectationsInfiniteOptions } from "../../api/@tanstack/react-query.gen";
 import type { ClientExpectationOut } from "../../api/types.gen";
@@ -143,6 +145,26 @@ export function ClientExpectations({
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchOnMount: "always",
   });
+  // A meeting brief can link to a request beyond the first page. The router's
+  // initial hash scroll runs before those rows exist. Follow it once on load.
+  const hash = useLocation({ select: (location) => location.hash });
+  const followed = useRef<string | undefined>(undefined);
+  const { data, hasNextPage, fetchNextPage, isFetching, isError } = reminders;
+  useEffect(() => {
+    if (!/^request-[a-f\d-]{36}$/.test(hash)) {
+      followed.current = undefined;
+      return;
+    }
+    if (followed.current === hash || !data || isFetching || isError) return;
+    const target = document.getElementById(hash);
+    if (target) {
+      followed.current = hash;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    } else if (hasNextPage) {
+      void fetchNextPage();
+    }
+  }, [hash, data, isFetching, isError, hasNextPage, fetchNextPage]);
   const items = reminders.data?.pages.flatMap((page) => page.items) ?? [];
   if (!clients.length && !items.length && !reminders.isError && !editor)
     return null;
@@ -176,7 +198,9 @@ export function ClientExpectations({
             {items.map((item) => (
               <li
                 key={item.id}
-                className="flex min-w-0 flex-col gap-2 py-3 text-sm wrap-anywhere first:pt-0 last:pb-0"
+                id={`request-${item.id}`}
+                tabIndex={-1}
+                className="flex min-w-0 flex-col gap-2 py-3 text-sm wrap-anywhere first:pt-0 last:pb-0 target:bg-accent-soft"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <h3 className="font-semibold">{item.expected_response}</h3>

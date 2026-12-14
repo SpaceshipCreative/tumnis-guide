@@ -8,11 +8,15 @@ import { useQuery } from "@tanstack/react-query";
 import { planningGetDayCalendarOptions } from "../../api/@tanstack/react-query.gen";
 import type { DayCalendarOut } from "../../api/types.gen";
 import { Card } from "../common/Card";
+import { MeetingBriefButton } from "../messages/MeetingBriefButton";
 import { formatMinutes } from "./format";
 
 /** `GET /v1/plan/{day}/calendar`: the day's window, events and free blocks. */
 export const dayCalendarQuery = (day: string) =>
-  planningGetDayCalendarOptions({ path: { day } });
+  planningGetDayCalendarOptions({
+    path: { day },
+    query: { include_event_ids: true },
+  });
 
 export interface CalendarStripProps {
   /** The local day to show, `YYYY-MM-DD` in the workspace timezone. */
@@ -27,6 +31,14 @@ export function CalendarStrip({ day }: CalendarStripProps) {
     <Card
       title="Calendar and free blocks"
       icon="calendar"
+      action={
+        calendar.data && (
+          <MeetingBriefButton
+            events={calendar.data.events}
+            timezone={calendar.data.timezone}
+          />
+        )
+      }
       className="shrink-0"
       bodyClassName="flex min-w-0 flex-col gap-2 px-4 py-3"
     >
