@@ -36,6 +36,7 @@ import {
   type Request,
 } from "@playwright/test";
 
+import { retryDelay, retryRateLimited, withRetryAfter } from "../src/lib/retry";
 import { testFakes, type TestFakes } from "./testHooks";
 
 export { expect };
@@ -383,7 +384,21 @@ async function listAll(
     const query: Record<string, string> = cursor
       ? { ...params, cursor }
       : params;
-    const response = await request.get(path, { params: query });
+    // These reads share the browser's session bucket. Apply the same bounded
+    // policy as an app read, keeping the cursor until this page succeeds.
+    let response = await request.get(path, { params: query });
+    for (let attempt = 0; ; attempt++) {
+      const problem = { status: response.status() };
+      if (!retryRateLimited(attempt, problem)) break;
+      const error = withRetryAfter(
+        problem,
+        response.headers()["retry-after"] ?? null,
+      );
+      await new Promise((resolve) =>
+        setTimeout(resolve, retryDelay(attempt, error)),
+      );
+      response = await request.get(path, { params: query });
+    }
     if (!response.ok()) {
       throw new Error(`GET ${path} -> ${String(response.status())}`);
     }

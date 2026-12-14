@@ -46,35 +46,36 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Backend lint, types and boundaries
-        working-directory: backend
+      # The two projects share no build artifacts. Keep both exit statuses
+      # and run them together so the full lint suite fits its two-minute budget.
+      - name: Backend, frontend, CI scripts and profile versions
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          (
+            cd frontend
+            npm ci --no-audit --no-fund
+            npm run typecheck &
+            types=$!
+            npm run lint
+            wait "$types"
+          ) &
+          frontend=$!
+          cd backend
           uv sync
           uv run ruff check .
           uv run ruff format --check .
           uv run mypy tumnis
           uv run lint-imports
-      - name: CI scripts lint and types
-        working-directory: backend
-        run: |
           uv run ruff check --config pyproject.toml ../scripts/ci ../scripts/release
           uv run ruff format --config pyproject.toml --check ../scripts/ci ../scripts/release
           uv run mypy --strict ../scripts/ci ../scripts/release
-      - name: Profile VERSION bumps (P1-05)
-        working-directory: backend
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
           case "$BASE_SHA" in
             "" | 0000000000000000000000000000000000000000) echo "no base commit; skipped" ;;
             *) uv run python ../scripts/ci/profile_version_check.py --base "$BASE_SHA" --head "$GITHUB_SHA" ;;
           esac
-      - name: Frontend lint and types
-        working-directory: frontend
-        run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npx tsc --noEmit
+          wait "$frontend"
 
   unit:
     runs-on: ubuntu-latest

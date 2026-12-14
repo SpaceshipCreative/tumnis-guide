@@ -13,6 +13,7 @@ import {
 import type * as z from "zod";
 
 import type { Problem } from "../api/types.gen";
+import { readRetryAfter } from "./retry";
 
 export const CSRF_COOKIE = "__Host-tumnis_csrf";
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -102,6 +103,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem: Problem,
+    readonly retryAfterMs?: number,
   ) {
     super(problem.title);
     this.name = "ApiError";
@@ -186,7 +188,13 @@ async function writeResult<TOut>(
     throw new ApiError(401, await readProblem(response));
   }
   if (!response.ok) {
-    throw new ApiError(response.status, await readProblem(response));
+    throw new ApiError(
+      response.status,
+      await readProblem(response),
+      response.status === 429
+        ? readRetryAfter(response.headers.get("Retry-After"))
+        : undefined,
+    );
   }
   const json: unknown =
     response.status === 204 ? undefined : await response.json();
