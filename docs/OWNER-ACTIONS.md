@@ -68,7 +68,7 @@ Each of these was decided as a default while waiting on you. They're recorded an
 - The 409 `no_location` detail is misleading when the location's marker is missing.
 - The Obsidian "first sync has started" status never shows.
 - Phone project views have no tablist.
-- ADR-0014 (Discord as the first chat provider) is still to be written.
+- [ADR-0014](adr/0014-discord-chat.md) records Discord as the first chat provider. Verify [one live channel](plan/p3-05-discord.md) with a dedicated bot.
 - Check the Git write probe's wording rules against the homelab Git host.
 - Hosted mode offers the Git source only.
 - The `tumnis seed` CLI cache has no invalidation publisher.

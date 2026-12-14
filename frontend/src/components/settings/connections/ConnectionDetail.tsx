@@ -3,9 +3,9 @@
 // asks for a reason (audited) and says that what it synced stays until purged. Purge
 // content (P3-09) deletes what it synced, with a reason, and keeps the connection.
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import type { ConnectionOut } from "../../../api/types.gen";
+import type { ConnectionOut, ConnectionSettings } from "../../../api/types.gen";
 import { ConflictError, useWrite } from "../../../lib/fetch";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DANGER, ERROR, HINT, INPUT, LABEL, SECONDARY } from "../styles";
@@ -17,6 +17,7 @@ import {
   storeConnection,
   updateConnection,
 } from "./api";
+import { ChatAllowlist } from "./ChatAllowlist";
 import { PurgeDialog } from "./PurgeDialog";
 import { relativeTime } from "./status";
 
@@ -28,7 +29,9 @@ function nextSyncText(connection: ConnectionOut): string {
     connection.status === "auth_required" ||
     connection.status === "pending_auth"
   )
-    return "Syncing waits until you sign in.";
+    return connection.provider === "discord"
+      ? "Syncing is paused until you replace the bot token."
+      : "Syncing waits until you sign in.";
   if (
     (connection.provider === "granola" ||
       connection.provider === "inbox_zero") &&
@@ -59,6 +62,7 @@ export function ConnectionDetail({
 }) {
   const queryClient = useQueryClient();
   const ids = {
+    token: useId(),
     label: useId(),
     backfill: useId(),
     every: useId(),
@@ -68,6 +72,10 @@ export function ConnectionDetail({
   // settings), never the version of a later read, so an edit made elsewhere since the
   // form loaded answers 409 instead of being overwritten by the fields shown here.
   const [loaded, setLoaded] = useState(connection);
+  const [editing, setEditing] = useState(false);
+  const token = useRef<HTMLInputElement>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [chatSettings, setChatSettings] = useState<ConnectionSettings>();
   const [label, setLabel] = useState(connection.account_label);
   const [backfill, setBackfill] = useState(
     String(connection.settings.backfill_days ?? 30),
@@ -83,15 +91,32 @@ export function ConnectionDetail({
   const [purging, setPurging] = useState(false);
 
   const save = useWrite<
-    { body: Parameters<typeof updateConnection>[1]; idempotencyKey?: string },
+    {
+      body:
+        Omit<Parameters<typeof updateConnection>[1], "bot_token"> | "rotate";
+      idempotencyKey?: string;
+    },
     ConnectionOut
   >({
     mutationFn: ({ body, idempotencyKey }) =>
-      updateConnection(loaded, body, idempotencyKey),
-    onSuccess: (next) => {
-      setLoaded(next);
+      updateConnection(
+        loaded,
+        body === "rotate"
+          ? { bot_token: token.current?.value.trim() ?? "" }
+          : body,
+        idempotencyKey,
+      ),
+    onSuccess: (next, { body }) => {
       storeConnection(queryClient, next);
-      onMessage(`Saved ${next.account_label}.`);
+      if (body === "rotate") {
+        if (token.current) token.current.value = "";
+        setHasToken(false);
+        setLoaded(next);
+        onMessage("Bot token replaced. Use Sync now to check access.");
+      } else {
+        reload(next);
+        onMessage(`Saved ${next.account_label}.`);
+      }
     },
     onError: (failure) => {
       if (failure instanceof ConflictError) {
@@ -129,6 +154,8 @@ export function ConnectionDetail({
 
   function reload(next: ConnectionOut) {
     setLoaded(next);
+    setEditing(false);
+    setChatSettings(undefined);
     setLabel(next.account_label);
     setBackfill(String(next.settings.backfill_days ?? 30));
     setEvery(
@@ -138,7 +165,14 @@ export function ConnectionDetail({
     );
   }
 
-  const cap = connection.provider === "granola" ? 30 : MAX_BACKFILL_DAYS;
+  const discord = connection.provider === "discord";
+  // Discovery can finish while Details is open. Show the discovered channels
+  // right away, but keep the original version as soon as the user starts editing.
+  if (discord && !editing && connection.version > loaded.version) {
+    reload(connection);
+  }
+  const cap =
+    connection.provider === "granola" || discord ? 30 : MAX_BACKFILL_DAYS;
   const backfillDays = Number(backfill);
   const everyMin = every.trim() === "" ? null : Number(every);
   const valid =
@@ -154,8 +188,57 @@ export function ConnectionDetail({
   return (
     <div className="flex min-w-0 flex-col gap-3 border-t border-border pt-3">
       <p className={HINT}>{nextSyncText(connection)}</p>
+      {discord && (
+        <details
+          open={
+            connection.status === "auth_required" ||
+            connection.status === "pending_auth"
+          }
+        >
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-accent">
+            Manage bot token
+          </summary>
+          <form
+            className="flex min-w-0 flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!hasToken || save.isPending) return;
+              setError(null);
+              save.mutate({ body: "rotate" });
+            }}
+          >
+            <label className={LABEL} htmlFor={ids.token}>
+              New bot token
+            </label>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <input
+                ref={token}
+                id={ids.token}
+                type="password"
+                className={`${INPUT} flex-[1_1_12rem]`}
+                autoComplete="off"
+                spellCheck={false}
+                required
+                onChange={(event) => {
+                  setHasToken(!!event.target.value.trim());
+                }}
+              />
+              <button
+                type="submit"
+                className={SECONDARY}
+                disabled={!hasToken || save.isPending}
+              >
+                Replace token
+              </button>
+            </div>
+          </form>
+        </details>
+      )}
       <form
         className="flex min-w-0 flex-col gap-3"
+        onChange={() => {
+          setEditing(true);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           if (!valid) {
@@ -167,7 +250,7 @@ export function ConnectionDetail({
             body: {
               account_label: label.trim(),
               settings: {
-                ...loaded.settings,
+                ...(chatSettings ?? loaded.settings),
                 backfill_days: backfillDays,
                 sync_every_min: everyMin,
               },
@@ -175,6 +258,16 @@ export function ConnectionDetail({
           });
         }}
       >
+        {discord && (
+          <ChatAllowlist
+            settings={loaded.settings}
+            draft={chatSettings}
+            onChange={(next) => {
+              setEditing(true);
+              setChatSettings(next);
+            }}
+          />
+        )}
         <label htmlFor={ids.label} className={LABEL}>
           Name
         </label>

@@ -178,6 +178,7 @@ export default function ClientInbox({
   const clients = (project.links ?? []).filter(
     (link) => link.kind === "person" || link.kind === "domain",
   );
+  const hasChat = project.links?.some((link) => link.kind === "chat_channel");
   const close = () => {
     setEditor(null);
   };
@@ -297,7 +298,7 @@ export default function ClientInbox({
           </button>
         )}
       </Card>
-      {clients.length > 0 && (
+      {(clients.length > 0 || hasChat) && (
         <ClientMessages
           projectId={project.id}
           clients={clients}

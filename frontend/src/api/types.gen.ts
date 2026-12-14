@@ -935,6 +935,10 @@ export type ConnectionCreate = {
    */
   account_label: string;
   /**
+   * Bot Token
+   */
+  bot_token?: null;
+  /**
    * Consent Acknowledged
    */
   consent_acknowledged?: boolean;
@@ -996,6 +1000,10 @@ export type ConnectionPatch = {
    * Account Label
    */
   account_label?: string | null;
+  /**
+   * Bot Token
+   */
+  bot_token?: null;
   settings?: ConnectionSettings | null;
   /**
    * Version
@@ -4234,7 +4242,7 @@ export type ProjectLinkIn = {
   /**
    * Kind
    */
-  kind: "person" | "domain" | "repo" | "coolify_app";
+  kind: "person" | "domain" | "repo" | "coolify_app" | "chat_channel";
   /**
    * Name
    */
@@ -4578,7 +4586,7 @@ export type ProviderOut = {
   /**
    * Auth
    */
-  auth: "oauth" | "none";
+  auth: "oauth" | "none" | "bot_token";
   /**
    * Backfill Cap Days
    */
@@ -7695,6 +7703,48 @@ export type TumnisModulesProjectsRouterVersionIn = {
   version: number;
 };
 
+/**
+ * ConnectionCreate
+ */
+export type ConnectionCreateWritable = {
+  /**
+   * Account Label
+   */
+  account_label: string;
+  /**
+   * Bot Token
+   */
+  bot_token?: string | null;
+  /**
+   * Consent Acknowledged
+   */
+  consent_acknowledged?: boolean;
+  /**
+   * Provider
+   */
+  provider: string;
+  settings?: ConnectionSettings;
+};
+
+/**
+ * ConnectionPatch
+ */
+export type ConnectionPatchWritable = {
+  /**
+   * Account Label
+   */
+  account_label?: string | null;
+  /**
+   * Bot Token
+   */
+  bot_token?: string | null;
+  settings?: ConnectionSettings | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
 export type HealthLiveData = {
   body?: never;
   path?: never;
@@ -9314,7 +9364,7 @@ export type ConnectionsListConnectionsResponse =
   ConnectionsListConnectionsResponses[keyof ConnectionsListConnectionsResponses];
 
 export type ConnectionsCreateConnectionData = {
-  body: ConnectionCreate;
+  body: ConnectionCreateWritable;
   path?: never;
   query?: never;
   url: "/v1/connections";
@@ -9608,7 +9658,7 @@ export type ConnectionsGetConnectionResponse =
   ConnectionsGetConnectionResponses[keyof ConnectionsGetConnectionResponses];
 
 export type ConnectionsUpdateConnectionData = {
-  body: ConnectionPatch;
+  body: ConnectionPatchWritable;
   path: {
     /**
      * Connection Id

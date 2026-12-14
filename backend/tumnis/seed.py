@@ -91,6 +91,7 @@ class UserSeed(_Record):
 
 class ProjectSeed(_Record):
     name: str
+    chat_channels: tuple[str, ...] = ()
     client: str | None = None
     goal: str | None = None
     deadline: date | None = None
@@ -178,6 +179,7 @@ class _TaskYaml(_Yaml):
 class _ProjectYaml(_Yaml):
     key: str
     name: str
+    chat_channels: tuple[str, ...] = ()
     client: str | None = None
     goal: str | None = None
     deadline: DayOffset | None = None
@@ -497,6 +499,7 @@ async def load_seed(
             project_rec = ProjectSeed(
                 key=project.key,
                 name=project.name,
+                chat_channels=project.chat_channels,
                 client=project.client,
                 goal=project.goal,
                 deadline=_day(day0, project.deadline),

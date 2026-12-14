@@ -81,7 +81,6 @@ async def _ingest(db: DbUrls, workspace: WorkspaceHandle, *, extras: bool = Fals
 
 
 @pytest.mark.req("FR-2.7", "Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_project_link_only_accepts_channel_ids(session_client: SessionClient) -> None:
     """T-P3-05-26"""
     client = session_client
@@ -97,7 +96,6 @@ async def test_project_link_only_accepts_channel_ids(session_client: SessionClie
 
 
 @pytest.mark.req("FR-2.6", "FR-14.2", "Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_only_linked_discord_channels_are_in_messages_and_shared_once(
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:
@@ -141,7 +139,6 @@ async def test_only_linked_discord_channels_are_in_messages_and_shared_once(
 
 
 @pytest.mark.req("FR-11.4", "FR-14.8", "Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_linked_private_channel_routes_to_its_project_locally(
     inbox: Inbox, dbos: DBOS
 ) -> None:
@@ -165,7 +162,6 @@ async def test_linked_private_channel_routes_to_its_project_locally(
 
 
 @pytest.mark.req("FR-2.7", "Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_acceptance_acme_site_links_the_recorded_studio_channel(
     db: DbUrls, clock: FixedClock, master_key_file: MasterKeyFile, pepper_file: PepperFile
 ) -> None:

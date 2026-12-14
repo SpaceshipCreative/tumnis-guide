@@ -76,7 +76,9 @@ export function Connections({
       checking ||
       query.state.data?.some(
         (row) =>
-          (row.provider === "granola" || row.provider === "inbox_zero") &&
+          (row.provider === "granola" ||
+            row.provider === "inbox_zero" ||
+            row.provider === "discord") &&
           (row.status === "syncing" ||
             (row.id === returned.id &&
               waitingForAuth &&
@@ -120,6 +122,9 @@ export function Connections({
         (current.status === "degraded" && current.next_sync_at != null))
     ) {
       setMessage(null);
+      if (current.provider === "discord" && checking.last_success_at == null) {
+        setOpenId(current.id);
+      }
       setChecking(undefined);
       return;
     }
@@ -192,9 +197,10 @@ export function Connections({
         <ConnectWizard
           openUrl={openUrl}
           pollMs={pollMs}
-          onClose={(done) => {
+          onClose={(done, discovering) => {
             setWizard(false);
             if (done) setMessage(done);
+            if (discovering) setChecking(discovering);
           }}
         />
       )}
@@ -224,11 +230,19 @@ function ConnectionCard({
   const queryClient = useQueryClient();
   const granola = connection.provider === "granola";
   const inbox = connection.provider === "inbox_zero";
+  const discord = connection.provider === "discord";
+  const selected = connection.settings.allowlist?.length ?? 0;
+  const guild = connection.settings.extra?.guild_id;
   const canTest = granola || inbox;
   const mailbox = connection.settings.extra?.mailbox;
   const server = connection.settings.extra?.server_url;
-  const chip =
-    canTest && connection.status === "degraded"
+  const needsToken =
+    discord &&
+    (connection.status === "auth_required" ||
+      connection.status === "pending_auth");
+  const chip = needsToken
+    ? { label: "Token needed", tone: "danger" as const }
+    : canTest && connection.status === "degraded"
       ? { label: "Check failed", tone: "warning" as const }
       : STATUS_CHIP[connection.status];
   const detailId = `connection-${connection.id}-detail`;
@@ -245,6 +259,13 @@ function ConnectionCard({
             ? "Testing Inbox Zero and importing mail…"
             : "Testing Granola MCP and importing notes…",
         );
+      } else if (discord) {
+        onCheck(next);
+        onMessage(
+          selected
+            ? "Syncing selected Discord conversations…"
+            : "Finding Discord channels…",
+        );
       } else onMessage(`Syncing ${connection.account_label}.`);
     },
     onError: (error) => {
@@ -253,7 +274,9 @@ function ConnectionCard({
   });
 
   let action;
-  if (connection.status === "auth_required") {
+  if (needsToken) {
+    action = null;
+  } else if (connection.status === "auth_required") {
     action = (
       <button
         type="button"
@@ -283,7 +306,7 @@ function ConnectionCard({
         disabled={
           syncNow.isPending ||
           checking ||
-          (canTest && connection.status === "syncing")
+          ((canTest || discord) && connection.status === "syncing")
         }
         onClick={() => {
           onMessage(null);
@@ -294,7 +317,9 @@ function ConnectionCard({
           ? checking || connection.status === "syncing"
             ? "Checking…"
             : "Test connection"
-          : "Sync now"}
+          : discord && (checking || connection.status === "syncing")
+            ? "Syncing…"
+            : "Sync now"}
       </button>
     );
   }
@@ -307,6 +332,19 @@ function ConnectionCard({
         </p>
         <span className={badge(chip.tone)}>{chip.label}</span>
       </div>
+      {discord && (
+        <div className="flex min-w-0 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
+          <p className="font-medium">Discord · Read-only</p>
+          {typeof guild === "string" && <p className={HINT}>Server {guild}</p>}
+          <p className={HINT}>
+            {needsToken
+              ? "Open Details to replace the bot token."
+              : selected
+                ? `${selected.toString()} selected. Link the channel IDs in your project’s Connections to see new messages in its Inbox.`
+                : "Choose channels in Details before importing messages."}
+          </p>
+        </div>
+      )}
       {inbox && (
         <div className="flex min-w-0 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
           <p className="font-medium">Inbox Zero · Read-only MCP</p>
@@ -331,6 +369,7 @@ function ConnectionCard({
         </div>
       )}
       {connection.status_detail &&
+        !needsToken &&
         !checking &&
         connection.status !== "syncing" && (
           <p
@@ -345,7 +384,7 @@ function ConnectionCard({
       <p className={HINT}>{lastSyncedText(connection.last_success_at)}</p>
       <div className="flex flex-wrap gap-2">
         {action}
-        {inbox && connection.last_success_at && (
+        {(inbox || (discord && selected > 0)) && connection.last_success_at && (
           <a className={SECONDARY} href="/messages">
             Messages
           </a>

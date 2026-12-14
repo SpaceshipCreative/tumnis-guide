@@ -10,6 +10,7 @@ P3-02: `integrations.oauth` is the OAuth port of MCP providers (`oauth.py` over 
 """
 
 from tumnis.core.adapters.registry import register_adapter
+from tumnis.modules.integrations.adapters.chat_discord import Discord, DiscordFake
 from tumnis.modules.integrations.adapters.fake import ScriptedConnector
 from tumnis.modules.integrations.adapters.fake_granola import GranolaFake
 from tumnis.modules.integrations.adapters.fake_inbox_zero import InboxZeroFake
@@ -21,6 +22,7 @@ from tumnis.modules.integrations.adapters.oauth import McpOAuthClient
 from tumnis.modules.integrations.api import ProviderSpec, register_connector, register_provider
 from tumnis.modules.integrations.oauth_port import ADAPTER as OAUTH_ADAPTER
 from tumnis.modules.integrations.oauth_port import OAuthPort
+from tumnis.modules.integrations.rules import DISCORD_BACKFILL_DAYS
 
 register_connector("scripted", "email", real=ScriptedConnector, fake=ScriptedConnector)
 register_connector("fake", "email", real=FakeSource, fake=FakeSource)
@@ -45,3 +47,18 @@ register_provider(
 register_connector("inbox_zero", "email", real=InboxZero, fake=InboxZeroFake)
 # Each self-hosted server is selected at connection creation.
 register_provider(ProviderSpec("inbox_zero", "email", "Inbox Zero"))
+register_connector("discord", "chat", real=Discord, fake=DiscordFake)
+register_provider(
+    ProviderSpec(
+        "discord",
+        "chat",
+        "Discord",
+        auth="bot_token",
+        backfill_cap_days=DISCORD_BACKFILL_DAYS,
+        consent_notice=(
+            "Only connect conversations you have permission to import. Tumnis stores messages "
+            "from selected channels, their public threads and selected bot DMs on your server. "
+            "Project agents can use these messages to suggest tasks."
+        ),
+    )
+)

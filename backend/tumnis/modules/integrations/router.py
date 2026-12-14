@@ -131,6 +131,7 @@ async def create_connection(
             body.provider,
             body.settings,
             account_label=body.account_label,
+            bot_token=body.bot_token,
             consent_acknowledged=body.consent_acknowledged,
             now=_clock(request).now(),
             session=session,
@@ -187,9 +188,15 @@ async def get_connection(connection_id: UUID, ctx: Session) -> api.ConnectionOut
 @router.patch("/connections/{connection_id}", tags=["connections"])
 @route_policy(WRITE)
 async def update_connection(
-    connection_id: UUID, body: api.ConnectionPatch, ctx: Session, session: SessionDep
+    connection_id: UUID,
+    body: api.ConnectionPatch,
+    request: Request,
+    ctx: Session,
+    session: SessionDep,
 ) -> api.ConnectionOut:
-    return await api.update_connection(ctx, connection_id, body, session=session)
+    return await api.update_connection(
+        ctx, connection_id, body, session=session, now=_clock(request).now()
+    )
 
 
 @router.delete("/connections/{connection_id}", status_code=204, tags=["connections"])

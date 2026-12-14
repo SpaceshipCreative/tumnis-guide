@@ -29,7 +29,15 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid5
 
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
-from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    AnyUrl,
+    AwareDatetime,
+    BaseModel,
+    Field,
+    SecretStr,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -134,6 +142,13 @@ class SyncPage(BaseModel):
     deleted: list[str] = Field(default_factory=list)  # external ids the provider reports as gone
     next_cursor: dict[str, Any] | None
     has_more: bool
+
+
+class DiscordPage(SyncPage):
+    """Worker-only page. Channel metadata is separate from ingested messages."""
+
+    selection: rules.ConnectionSettings = Field(exclude=True)
+    conversations: list[dict[str, str]] | None = None
 
 
 # --- Canonical records owned by integrations ------------------------------------------------
@@ -357,6 +372,10 @@ async def _message_query(
 ) -> tuple[Select[Any], dict[str, UUID | None]]:
     """One eligibility check for the badge, both lists, opening and changing read state."""
     addresses, companies = await _client_owners(s)
+    channels = rules.client_owners(
+        (link.project_id, f"discord:{link.value}")
+        for link in await projects.links_of_kind(s, "chat_channel")
+    )
 
     def included(owners: dict[str, UUID | None]) -> list[str]:
         return [key for key, owner in owners.items() if project_id is None or owner == project_id]
@@ -367,22 +386,31 @@ async def _message_query(
     exact = sender.in_(included(addresses))
     # A specific address always wins, even if that address is shared by projects.
     by_domain = and_(sender.not_in(list(addresses)), domain.in_(included(companies)))
+    # The Discord mapper reserves the first label for the channel (a thread's
+    # parent for replies). A mail label or an email-like nickname cannot match it.
+    discord = _connections.c.provider == "discord"
+    channel = m.labels[1]
+    chat_match = and_(discord, _connections.c.kind == "chat", channel.in_(included(channels)))
+    mail_match = and_(
+        ~discord,
+        sender.op("~")(r"^[^@[:space:]]+@[^@[:space:]]+$"),
+        or_(exact, by_domain),
+    )
     label = func.unnest(m.labels).column_valued("label")
     excluded = select(1).where(func.lower(label).in_(rules.NON_INCOMING)).exists()
     query = (
-        select(m.id, case((exact, sender), else_=domain).label("contact"))
+        select(m.id, case((discord, channel), (exact, sender), else_=domain).label("contact"))
         .select_from(_TABLES["message"])
         .join(_connections, m.connection_id == _connections.c.id)
         .where(
             m.deleted_at.is_(None),
             _connections.c.deleted_at.is_(None),
             _connections.c.kind.in_(("email", "chat")),
-            sender.op("~")(r"^[^@[:space:]]+@[^@[:space:]]+$"),
-            or_(exact, by_domain),
+            or_(chat_match, mail_match),
             ~excluded,
         )
     )
-    return query, companies | addresses
+    return query, companies | addresses | channels
 
 
 def _has_read() -> ColumnElement[bool]:
@@ -933,6 +961,53 @@ def _refresh_communication(s: AsyncSession, record_type: str, connection_id: UUI
         mark_changed(s, "meeting_note", connection_id)
 
 
+async def _empty_discord_threads(
+    s: AsyncSession, connection_id: UUID, deleted: list[str]
+) -> list[str]:
+    """A thread can share its ID with its root. Keep it while any reply survives."""
+    t, m = _TABLES["thread"].c, _TABLES["message"].c
+    affected = select(m.thread_id).where(
+        m.connection_id == connection_id, m.external_id.in_(deleted)
+    )
+    surviving = select(m.id).where(
+        m.connection_id == connection_id,
+        m.thread_id == t.id,
+        m.deleted_at.is_(None),
+        m.external_id.not_in(deleted),
+    )
+    return list(
+        await s.scalars(
+            select(t.external_id).where(
+                t.connection_id == connection_id, t.id.in_(affected), ~surviving.exists()
+            )
+        )
+    )
+
+
+async def _deleted_ids(
+    s: AsyncSession, cid: UUID, provider: str, kind: str, targets: list[str]
+) -> list[str]:
+    if not targets:
+        return []
+    if provider == "discord":
+        if kind == "thread":
+            return await _empty_discord_threads(s, cid, targets)
+        return targets if kind == "message" else []
+    if provider != "inbox_zero" or kind == "thread":
+        return targets
+    if kind != "message":
+        return []
+    # Inbox Zero tombstones threads. Message IDs can match thread IDs,
+    # so only remove messages that belong to the deleted threads.
+    t, m = _TABLES["thread"].c, _TABLES["message"].c
+    threads = select(t.id).where(t.connection_id == cid, t.external_id.in_(targets))
+    return list(
+        await s.scalars(
+            select(m.external_id).where(m.connection_id == cid, m.thread_id.in_(threads))
+        )
+    )
+
+
 async def ingest_page(
     ctx: WorkspaceContext,
     connection_id: UUID,
@@ -985,24 +1060,11 @@ async def ingest_page(
                 _refresh_communication(s, record_type, connection_id)
         deleted = 0
         for record_type in _OWN_ORDER:
-            targets = page.deleted
-            if connector.provider == "inbox_zero" and targets:
-                # The mailbox page's unit is a thread. A message id may also
-                # be a thread id, so delete children by their relationship only.
-                if record_type == "message":
-                    t, m = _TABLES["thread"].c, _TABLES["message"].c
-                    threads = select(t.id).where(
-                        t.connection_id == connection_id, t.external_id.in_(targets)
-                    )
-                    targets = list(
-                        await s.scalars(
-                            select(m.external_id).where(
-                                m.connection_id == connection_id, m.thread_id.in_(threads)
-                            )
-                        )
-                    )
-                elif record_type != "thread":
-                    continue
+            targets = await _deleted_ids(
+                s, connection_id, connector.provider, record_type, page.deleted
+            )
+            if not targets:
+                continue
             removed = await soft_delete_records(s, _TABLES[record_type], connection_id, targets)
             deleted += removed
             if removed:
@@ -1713,7 +1775,7 @@ class UnknownProvider(ValueError):  # noqa: N818  # reads as the condition it re
         self.provider = provider
 
 
-AuthKind = Literal["oauth", "none"]
+AuthKind = Literal["oauth", "none", "bot_token"]
 
 
 @dataclass(frozen=True)
@@ -1798,6 +1860,7 @@ class ConnectionOut(BaseModel):
 
 
 class ConnectionCreate(BaseModel):
+    bot_token: SecretStr | None = Field(default=None, repr=False)
     provider: Annotated[str, StringConstraints(min_length=1, max_length=60)]
     account_label: AccountLabel
     settings: ConnectionSettings = Field(default_factory=ConnectionSettings)
@@ -1805,6 +1868,7 @@ class ConnectionCreate(BaseModel):
 
 
 class ConnectionPatch(BaseModel):
+    bot_token: SecretStr | None = Field(default=None, repr=False)
     account_label: AccountLabel | None = None
     settings: ConnectionSettings | None = None
     version: Version
@@ -1871,6 +1935,10 @@ GRANOLA_NOTICE_VERSION: Final = rules.GRANOLA_NOTICE_VERSION
 
 
 def _check_consent(row: Any) -> None:
+    if row.provider == "discord":
+        raise ProblemError(
+            422, "bot_token_required", "Replace the bot token in connection settings."
+        )
     if row.provider == "granola" and (
         row.consent_ack_at is None or row.consent_version != GRANOLA_NOTICE_VERSION
     ):
@@ -1898,12 +1966,36 @@ async def consent(s: AsyncSession, connection_id: UUID, *, now: datetime) -> Con
     return _connection_out(await _row(s, connection_id))
 
 
+def _discord_guild(settings: ConnectionSettings, previous: ConnectionSettings | None = None) -> str:
+    try:
+        return rules.discord_guild(settings, previous)
+    except ValueError as exc:
+        raise ProblemError(422, "invalid_discord", str(exc)) from None
+
+
+async def _set_discord_token(
+    s: AsyncSession, ctx: WorkspaceContext, cid: UUID, token: SecretStr | None, now: datetime
+) -> None:
+    value = token.get_secret_value().strip() if token else ""
+    if not value or not value.isascii() or not value.isprintable() or " " in value:
+        raise ProblemError(422, "invalid_bot_token", "Enter the dedicated Discord bot token.")
+    await put_credentials(ctx, cid, {"bot_token": value}, session=s)
+    await audit.record(
+        s,
+        "connector.connected",
+        target=("connection", cid),
+        details={"provider": "discord", "kind": "chat"},
+        occurred_at=now,
+    )
+
+
 async def create_connection(
     ctx: WorkspaceContext,
     provider: str,
     settings: ConnectionSettings,
     *,
     account_label: str,
+    bot_token: SecretStr | None = None,
     consent_acknowledged: bool = False,
     now: datetime | None = None,
     session: AsyncSession | None = None,
@@ -1917,6 +2009,11 @@ async def create_connection(
         raise ConsentRequired(f"{spec.label} needs its consent notice acknowledged")
     connection_id = uuid7()
     account = str(connection_id)
+    discord = provider == "discord"
+    if not discord and bot_token is not None:
+        raise ProblemError(422, "unexpected_token", "This service does not accept a bot token.")
+    if discord:
+        account = str(uuid5(ctx.workspace_id, _discord_guild(settings)))
     if provider == "inbox_zero":
         target = mailbox.selected(settings.extra)
         settings = settings.model_copy(update={"extra": target})
@@ -1931,16 +2028,32 @@ async def create_connection(
                 account=account,
                 account_label=account_label,
                 settings=settings.model_dump(mode="json"),
-                status=ConnectionStatus.pending_auth.value,
+                status=ConnectionStatus.ok.value
+                if discord
+                else ConnectionStatus.pending_auth.value,
             )
             .on_conflict_do_nothing(index_elements=["workspace_id", "provider", "account"])
             .returning(_connections.c.id)
         )
         if created is None:
+            if discord:
+                raise ProblemError(
+                    409, "server_connected", "This Discord server is already connected."
+                )
             raise ProblemError(
                 409,
                 "mailbox_connected",
                 "This mailbox is already listed. Use its existing connection.",
+            )
+        if discord:
+            at = now or SystemClock().now()
+            await _set_discord_token(s, ctx, connection_id, bot_token, at)
+            await audit.record(
+                s,
+                "connector.consent_acknowledged",
+                target=("connection", connection_id),
+                details={"provider": provider, "notice_version": 1},
+                occurred_at=at,
             )
         if provider == "granola" and consent_acknowledged:
             return await consent(s, connection_id, now=now or SystemClock().now())
@@ -1973,6 +2086,7 @@ async def update_connection(
     connection_id: UUID,
     patch: ConnectionPatch,
     *,
+    now: datetime | None = None,
     session: AsyncSession | None = None,
 ) -> ConnectionOut:
     """Renames the account or changes its settings at the version read (StaleVersion
@@ -1986,6 +2100,19 @@ async def update_connection(
         current = await _row(s, connection_id)
         if current.version != patch.version:
             raise StaleVersion(current=_connection_out(current).model_dump(mode="json"))
+        if patch.bot_token is not None:
+            if current.provider != "discord":
+                raise ProblemError(
+                    422, "unexpected_token", "This service does not accept a bot token."
+                )
+            values.update(
+                status="ok", status_detail=None, next_sync_at=None, failures=0, last_error=None
+            )
+        if current.provider == "discord" and patch.settings is not None:
+            previous = ConnectionSettings.model_validate(current.settings)
+            _discord_guild(patch.settings, previous)
+            if previous.allowlist != patch.settings.allowlist:
+                values["next_sync_at"] = None
         if current.provider == "inbox_zero" and patch.settings is not None:
             target = mailbox.selected(patch.settings.extra)
             if target != current.settings["extra"]:
@@ -2003,6 +2130,10 @@ async def update_connection(
             raise StaleVersion(
                 current=_connection_out(await _row(s, connection_id)).model_dump(mode="json")
             ) from None
+        if patch.bot_token is not None:
+            await _set_discord_token(
+                s, ctx, connection_id, patch.bot_token, now or SystemClock().now()
+            )
         return _connection_out(await _row(s, connection_id))
 
 
@@ -2024,7 +2155,9 @@ async def disconnect(
             .where(_connections.c.id == connection_id)
             .values(
                 credentials_enc=None,
-                account=str(connection_id) if row.provider == "inbox_zero" else row.account,
+                account=str(connection_id)
+                if row.provider in {"inbox_zero", "discord"}
+                else row.account,
                 key_version=None,
                 status=ConnectionStatus.disabled.value,
                 status_detail=None,
@@ -2283,6 +2416,30 @@ async def persist_page(
     `items.ingested{connection_id, item_ids}` when records changed. The cursor of a last
     page (no more) is kept as the connector's resume point; with none, the scope starts
     from its last success next time. Logs nothing of the payloads (SEC-6)."""
+    if connector.provider == "discord":
+        # Serialize the last permission check with edits and disconnects. This also
+        # protects deletions, whose external IDs alone cannot identify their channel.
+        row = await _row(session, connection_id, lock=True)
+        current = ConnectionSettings.model_validate(row.settings)
+        if (
+            row.provider != "discord"
+            or not isinstance(page, DiscordPage)
+            or page.selection != current
+            or any(
+                item.payload.get("conversation_id") not in current.allowlist for item in page.items
+            )
+        ):
+            return ItemsIngestedOut(item_ids=[], more=False)
+        if (
+            page.conversations is not None
+            and current.extra.get("conversations") != page.conversations
+        ):
+            current.extra["conversations"] = page.conversations
+            await session.execute(
+                update(_connections)
+                .where(_connections.c.id == connection_id)
+                .values(settings=current.model_dump(mode="json"))
+            )
     result = await ingest_page(ctx, connection_id, connector, page, session=session)
     following = page.next_cursor if (page.has_more or page.next_cursor) else None
     await save_sync_cursor(
@@ -2396,6 +2553,7 @@ async def finish_sync(
     now: datetime,
     jitter_s: float = 0,
     reason: str | None = None,
+    retry_after_s: float | None = None,
 ) -> ConnectionOut:
     """A sync ended: the status the table gives (`rules.status_after`), the sentence
     Settings shows, the failures in a row and the next sync (backoff after a failure).
@@ -2418,10 +2576,22 @@ async def finish_sync(
                 None
                 if status == ConnectionStatus.auth_required
                 else rules.next_sync_at(
-                    now, now if success else row.last_success_at, every, failures, jitter_s
+                    now,
+                    now if success else row.last_success_at,
+                    every,
+                    failures,
+                    jitter_s,
+                    retry_after_s=retry_after_s,
                 )
             ),
         }
+        if row.provider == "discord":
+            if outcome == SyncOutcome.transient_error:
+                values["last_error"] = values["status_detail"] = (
+                    reason or "Discord is busy. Tumnis will retry automatically."
+                )
+            elif outcome == SyncOutcome.auth_error:
+                values["status_detail"] = "Replace the Discord bot token to resume sync."
         if row.provider in {"granola", "inbox_zero"} and outcome == SyncOutcome.transient_error:
             explanation = reason or "Check the connection and try again"
             values["last_error"] = values["status_detail"] = (

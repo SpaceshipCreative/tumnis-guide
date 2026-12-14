@@ -1738,6 +1738,19 @@
             "title": "Account Label",
             "type": "string"
           },
+          "bot_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Token"
+          },
           "consent_acknowledged": {
             "default": false,
             "title": "Consent Acknowledged",
@@ -1864,6 +1877,19 @@
               }
             ],
             "title": "Account Label"
+          },
+          "bot_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Token"
           },
           "settings": {
             "anyOf": [
@@ -7918,7 +7944,8 @@
               "person",
               "domain",
               "repo",
-              "coolify_app"
+              "coolify_app",
+              "chat_channel"
             ],
             "title": "Kind",
             "type": "string"
@@ -8684,7 +8711,8 @@
           "auth": {
             "enum": [
               "oauth",
-              "none"
+              "none",
+              "bot_token"
             ],
             "title": "Auth",
             "type": "string"
