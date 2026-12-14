@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
-import { expect, listTasks, projectIdByName } from "./fixtures";
+import { expect, listTasks, projectIdByName, taskSourceKeys } from "./fixtures";
 import { ACME } from "./phase1";
 
 interface Scenario {
@@ -53,19 +53,9 @@ export async function addedTasks(page: Page, scenario: Scenario) {
   return Promise.all(
     tasks
       .filter((task) => !scenario.before.has(task.id))
-      .map(async (task) => {
-        const response = await page.request.get(
-          `/v1/tasks/${task.id}/context-items`,
-        );
-        if (!response.ok())
-          throw new Error(`Task sources returned ${String(response.status())}`);
-        const sources = (await response.json()) as {
-          items: { source_key: string }[];
-        };
-        return {
-          ...task,
-          sources: sources.items.map((source) => source.source_key),
-        };
-      }),
+      .map(async (task) => ({
+        ...task,
+        sources: await taskSourceKeys(page.request, task.id),
+      })),
   );
 }

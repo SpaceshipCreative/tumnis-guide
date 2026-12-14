@@ -19,6 +19,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // A flaky test is a broken test (operating rule 12).
   retries: 0,
+  // Concurrent phone and laptop accessibility scans each cover 16 views.
+  // Allow for that work without extending action, assertion or suite limits.
+  ...(parallel ? { timeout: 45_000 } : {}),
   // A stalled stack fails the run before CI's e2e job budget (10 minutes, about 1.5 of
   // them setup) cancels it, so the failure steps still upload the stack logs (SEED).
   globalTimeout: process.env.CI ? 7 * 60_000 : 0,
@@ -29,7 +32,12 @@ export default defineConfig({
   reporter: [["list"], ["junit", { outputFile: "test-results/junit.xml" }]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:8080",
-    trace: "retain-on-failure",
+    // Keep action/DOM and network traces. On the shared runner take a failure
+    // screenshot instead of encoding two continuous browser films.
+    trace: parallel
+      ? { mode: "retain-on-failure", screenshots: false, snapshots: true }
+      : "retain-on-failure",
+    screenshot: parallel ? "only-on-failure" : "off",
     // An action waiting on UI that is not there yet fails the test instead of timing it
     // out, so an acceptance spec marked test.fail() fails as expected (P0-22).
     actionTimeout: 10_000,

@@ -178,6 +178,7 @@ __all__ = [
     "TargetRef",
     "UnknownReviewKind",
     "add_review_item",
+    "close_open_items",
     "close_triage_carrier",
     "create_triage_carrier",
     "decide_review_item",
