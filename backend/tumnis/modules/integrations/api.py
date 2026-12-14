@@ -32,8 +32,10 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAu
 from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import (
     ColumnElement,
+    Select,
     Table,
     and_,
+    case,
     delete,
     func,
     or_,
@@ -56,10 +58,13 @@ from tumnis.core.canonical import (
     soft_delete_records,
     upsert_records,
 )
-from tumnis.core.clock import Clock
+from tumnis.core.clock import Clock, SystemClock
+from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
+from tumnis.core.live import mark_changed
 from tumnis.core.metrics import CONNECTOR_ITEMS, CONNECTOR_SYNC_AGE
 from tumnis.core.outbox import emit
+from tumnis.core.pagination import Page, SortKey, paginate
 from tumnis.core.ratelimit import SlidingWindows
 from tumnis.core.schemas import versioned
 from tumnis.core.settings_store import (
@@ -72,12 +77,13 @@ from tumnis.core.settings_store import (
 from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
 from tumnis.core.types import ActorRef
 from tumnis.core.versioning import NotFound, StaleVersion, Version, update_versioned
-from tumnis.modules.integrations import retention, rules
+from tumnis.modules.integrations import mailbox, retention, rules, triage
 from tumnis.modules.integrations.models import (
     Artifact,
     Connection,
     ContextItem,
     Message,
+    MessageRead,
     Note,
     OAuthPending,
     Person,
@@ -96,6 +102,7 @@ from tumnis.modules.integrations.payloads import (
     ArtifactUpdatedV1,
     ConnectionAuthRequiredV1,
     ItemsIngestedV1,
+    MessageReadChangedV1,
     PurgeRequestedV1,
 )
 from tumnis.modules.projects import api as projects
@@ -297,6 +304,370 @@ _TABLES: dict[str, Table] = {
 }
 
 
+class ClientMessage(BaseModel):
+    """An inbound preview for the signed-in owner. No HTML or attachment data."""
+
+    id: UUID
+    contact: str
+    from_addr: str
+    subject: str | None
+    preview: str | None
+    received_at: datetime
+    provider_url: str | None
+    task_id: UUID | None = None
+    project_id: UUID | None = None
+    project_name: str | None = None
+    is_read: bool = False
+
+
+class UnreadCount(BaseModel):
+    count: int
+
+
+class MessageBody(BaseModel):
+    body_text: str | None
+
+
+class ReadState(BaseModel):
+    is_read: bool
+
+
+_reads: Table = MessageRead.__table__  # type: ignore[assignment]
+
+
+def _read_by_me(message_id: UUID | ColumnElement[Any]) -> ColumnElement[bool]:
+    return and_(_reads.c.message_id == message_id, _reads.c.created_by == func.app.current_actor())
+
+
+async def _client_owners(
+    s: AsyncSession,
+) -> tuple[dict[str, UUID | None], dict[str, UUID | None]]:
+    people = await projects.links_of_kind(s, "person")
+    domains = await projects.links_of_kind(s, "domain")
+    addresses = rules.client_owners((p.project_id, p.value) for p in people)
+    companies = rules.client_owners((d.project_id, d.value) for d in domains)
+    return addresses, companies
+
+
+async def _message_query(
+    s: AsyncSession, project_id: UUID | None = None
+) -> tuple[Select[Any], dict[str, UUID | None]]:
+    """One eligibility check for the badge, both lists, opening and changing read state."""
+    addresses, companies = await _client_owners(s)
+
+    def included(owners: dict[str, UUID | None]) -> list[str]:
+        return [key for key, owner in owners.items() if project_id is None or owner == project_id]
+
+    m = _TABLES["message"].c
+    sender = func.lower(func.btrim(m.from_addr))
+    domain = func.split_part(sender, "@", 2)
+    exact = sender.in_(included(addresses))
+    # A specific address always wins, even if that address is shared by projects.
+    by_domain = and_(sender.not_in(list(addresses)), domain.in_(included(companies)))
+    label = func.unnest(m.labels).column_valued("label")
+    excluded = select(1).where(func.lower(label).in_(rules.NON_INCOMING)).exists()
+    query = (
+        select(m.id, case((exact, sender), else_=domain).label("contact"))
+        .select_from(_TABLES["message"])
+        .join(_connections, m.connection_id == _connections.c.id)
+        .where(
+            m.deleted_at.is_(None),
+            _connections.c.deleted_at.is_(None),
+            _connections.c.kind.in_(("email", "chat")),
+            sender.op("~")(r"^[^@[:space:]]+@[^@[:space:]]+$"),
+            or_(exact, by_domain),
+            ~excluded,
+        )
+    )
+    return query, companies | addresses
+
+
+def _has_read() -> ColumnElement[bool]:
+    return select(1).where(_read_by_me(_TABLES["message"].c.id)).exists()
+
+
+async def unread_count(s: AsyncSession) -> UnreadCount:
+    query, _ = await _message_query(s)
+    count = await s.scalar(query.with_only_columns(func.count()).where(~_has_read()))
+    return UnreadCount(count=count or 0)
+
+
+async def get_message(s: AsyncSession, message_id: UUID) -> MessageBody:
+    query, _ = await _message_query(s)
+    m = _TABLES["message"].c
+    row = (await s.execute(query.add_columns(m.body_text).where(m.id == message_id))).one_or_none()
+    if row is None:
+        raise NotFound("messages", message_id)
+    return MessageBody(body_text=row.body_text)
+
+
+async def set_message_read(
+    s: AsyncSession, message_id: UUID, state: ReadState, *, now: datetime
+) -> ReadState:
+    query, _ = await _message_query(s)
+    if not await s.scalar(query.where(_TABLES["message"].c.id == message_id)):
+        raise NotFound("messages", message_id)
+    if state.is_read:
+        changed = await s.scalar(
+            pg_insert(_reads)
+            .values(message_id=message_id)
+            .on_conflict_do_nothing()
+            .returning(_reads.c.id)
+        )
+    else:
+        changed = await s.scalar(
+            delete(_reads).where(_read_by_me(message_id)).returning(_reads.c.id)
+        )
+    if changed is not None:
+        await emit(s, MessageReadChangedV1(message_id=message_id), occurred_at=now)
+        mark_changed(s, "message", message_id)
+    return state
+
+
+async def client_messages(
+    s: AsyncSession,
+    project_id: UUID | None,
+    *,
+    cursor: str | None,
+    limit: int,
+    message_id: UUID | None = None,
+    unread_only: bool = False,
+) -> Page[ClientMessage]:
+    query, owners = await _message_query(s, project_id)
+    m = _TABLES["message"].c
+    received = func.coalesce(m.sent_at, m.fetched_at)
+    query = query.add_columns(
+        m.from_addr,
+        m.subject,
+        m.provider_url,
+        received.label("received_at"),
+        func.left(m.body_text, 280).label("preview"),
+        _has_read().label("is_read"),
+    )
+    if unread_only:
+        query = query.where(~_has_read())
+    if message_id is not None:
+        query = query.where(m.id == message_id)
+    page = await paginate(
+        s,
+        query,
+        keys=[SortKey(received)],
+        id_col=m.id,
+        cursor=cursor,
+        limit=limit,
+        model=ClientMessage,
+        descending=True,
+    )
+    for message in page.items:
+        message.project_id = owners[message.contact]
+    if project_id is None:
+        names = await projects.project_names(s, (m.project_id for m in page.items if m.project_id))
+        for message in page.items:
+            if message.project_id:
+                message.project_name = names.get(message.project_id)
+    return page
+
+
+async def recent_client_threads(s: AsyncSession, project_id: UUID) -> list[ClientMessage]:
+    """Five latest distinct conversations. The same sender rules as the project Inbox
+    exclude ambiguous mail. A message without a parent thread stands alone."""
+    query, _ = await _message_query(s, project_id)
+    m, t = _TABLES["message"].c, _TABLES["thread"].c
+    received = func.coalesce(m.sent_at, m.fetched_at)
+    newest = func.row_number().over(
+        partition_by=func.coalesce(m.thread_id, m.id), order_by=(received.desc(), m.id.desc())
+    )
+    candidates = (
+        query.add_columns(
+            m.from_addr,
+            m.subject,
+            m.provider_url,
+            received.label("received_at"),
+            func.left(m.body_text, 280).label("preview"),
+            _has_read().label("is_read"),
+            newest.label("position"),
+        )
+        .where(
+            _connections.c.status.in_(("ok", "syncing")),
+            or_(m.thread_id.is_(None), m.thread_id.in_(select(t.id).where(t.deleted_at.is_(None)))),
+        )
+        .subquery()
+    )
+    rows = await s.execute(
+        select(candidates)
+        .where(candidates.c.position == 1)
+        .order_by(candidates.c.received_at.desc(), candidates.c.id.desc())
+        .limit(5)
+    )
+    return [ClientMessage.model_validate(row) for row in rows.mappings()]
+
+
+async def event_projects(s: AsyncSession, event_ids: Sequence[UUID]) -> dict[UUID, set[UUID]]:
+    """Explicit project links made by a signed-in person, scoped to an occurrence."""
+    c = _context.c
+    rows = await s.execute(
+        select(c.target_id, c.owner_id).where(
+            c.target_type == "event",
+            c.target_id.in_(event_ids),
+            c.owner_type == "project",
+            c.deleted_at.is_(None),
+            c.target_purged_at.is_(None),
+            c.added_by.startswith("user:"),
+            c.added_by == c.created_by,
+        )
+    )
+    result: dict[UUID, set[UUID]] = {}
+    for row in rows:
+        result.setdefault(row.target_id, set()).add(row.owner_id)
+    return result
+
+
+async def calendar_available(s: AsyncSession, connection_id: UUID) -> bool:
+    c = _connections.c
+    return (
+        await s.scalar(
+            select(c.id).where(
+                c.id == connection_id,
+                c.kind == "calendar",
+                c.deleted_at.is_(None),
+                c.status.in_(("ok", "syncing")),
+            )
+        )
+        is not None
+    )
+
+
+class MeetingPreview(BaseModel):
+    id: UUID
+    title: str | None
+    occurred_at: datetime
+    provider: str
+    action_count: int
+    project_id: UUID | None = None
+    project_name: str | None = None
+    # Used to suggest a project. The list response never includes the attendee list.
+    attendees: list[str] = Field(exclude=True)
+
+
+class MeetingAction(BaseModel):
+    id: UUID
+    title: str
+    task_id: UUID | None = None
+
+
+class MeetingFollowUp(BaseModel):
+    project_id: UUID
+    contacts: list[str]
+    actions: list[MeetingAction]
+
+
+class MeetingDetails(BaseModel):
+    attendees: list[str]
+    action_items: list[str]
+    body_text: str | None
+    provider_url: str | None
+    follow_up: MeetingFollowUp | None = None
+
+
+MeetingTasks = Callable[[AsyncSession, UUID, Sequence[UUID]], Awaitable[dict[UUID, UUID]]]
+_meeting_tasks: list[MeetingTasks] = []
+
+
+def register_meeting_tasks(lookup: MeetingTasks) -> None:
+    """Let tasks resolve the live links for an entire meeting in one query."""
+    _meeting_tasks[:] = [lookup]
+
+
+def _live_notes() -> Select[Any]:
+    n = _TABLES["note"].c
+    return (
+        select(n.id)
+        .join(_connections, n.connection_id == _connections.c.id)
+        .where(n.deleted_at.is_(None), _connections.c.deleted_at.is_(None))
+    )
+
+
+async def list_meeting_notes(
+    s: AsyncSession, *, cursor: str | None, limit: int
+) -> Page[MeetingPreview]:
+    """Page through saved canonical notes without asking a provider for more data."""
+    n = _TABLES["note"].c
+    occurred = func.coalesce(n.start_at, n.fetched_at)
+    page = await paginate(
+        s,
+        _live_notes().add_columns(
+            n.title,
+            n.attendees,
+            _connections.c.provider,
+            occurred.label("occurred_at"),
+            func.jsonb_array_length(n.action_items).label("action_count"),
+        ),
+        keys=[SortKey(occurred)],
+        id_col=n.id,
+        cursor=cursor,
+        limit=limit,
+        model=MeetingPreview,
+        descending=True,
+    )
+    if not page.items:
+        return page
+    addresses, domains = await _client_owners(s)
+    for note in page.items:
+        note.project_id = rules.meeting_project(note.attendees, addresses, domains)
+    names = await projects.project_names(
+        s, (note.project_id for note in page.items if note.project_id)
+    )
+    for note in page.items:
+        if note.project_id:
+            note.project_name = names.get(note.project_id)
+    return page
+
+
+async def get_meeting_note(s: AsyncSession, note_id: UUID, *, lock: bool = False) -> MeetingDetails:
+    n = _TABLES["note"].c
+    query = _live_notes().add_columns(n.attendees, n.body_text, n.action_items, n.provider_url)
+    if lock:
+        # Serialize competing confirmations before looking up the existing task links.
+        query = query.with_for_update(of=_TABLES["note"])
+    row = (await s.execute(query.where(n.id == note_id))).mappings().one_or_none()
+    if row is None:
+        raise NotFound("notes", note_id)
+    details = MeetingDetails.model_validate(row)
+    actions = rules.meeting_actions(note_id, details.action_items)
+    if actions and _meeting_tasks:
+        project_id, contacts = rules.meeting_clients(details.attendees, *await _client_owners(s))
+        if project_id is not None:
+            links = await _meeting_tasks[0](s, project_id, list(actions))
+            details.follow_up = MeetingFollowUp(
+                project_id=project_id,
+                contacts=contacts,
+                actions=[
+                    MeetingAction(id=key, title=title, task_id=links.get(key))
+                    for key, title in actions.items()
+                ],
+            )
+    return details
+
+
+async def message_task_owners(
+    s: AsyncSession, message_ids: Sequence[UUID]
+) -> list[tuple[UUID, UUID]]:
+    """Fetch the task owners of one page of messages together, newest first."""
+    c = _context.c
+    rows = await s.execute(
+        select(c.target_id, c.owner_id)
+        .where(
+            c.target_type == "message",
+            c.owner_type == "task",
+            c.target_id.in_(message_ids),
+            c.deleted_at.is_(None),
+            c.target_purged_at.is_(None),
+        )
+        .order_by(c.id.desc())
+    )
+    return [(row.target_id, row.owner_id) for row in rows]
+
+
 async def connection_source(session: AsyncSession, connection_id: UUID) -> str:
     """The `source` value records from this connection carry ("email:inbox_zero");
     NotFound when the connection is not in the workspace."""
@@ -401,7 +772,96 @@ _OWN_ORDER: tuple[str, ...] = ("person", "thread", "message", "note", "artifact"
 _PEOPLE_KEY: tuple[str, ...] = ("workspace_id", "primary_email")
 
 
-def _columns(rec: CanonicalRecord, thread_ids: Mapping[str, UUID]) -> dict[str, Any]:
+# Calendar already depends on integrations. It supplies this projection at wiring
+# time, just as tasks supplies the lookup for meeting actions.
+EventLite = rules.EventLite
+CalendarReader = Callable[
+    [AsyncSession, datetime, datetime, UUID | None], Awaitable[list[EventLite]]
+]
+_calendar_readers: list[CalendarReader] = []
+
+
+def register_calendar_events(reader: CalendarReader) -> None:
+    _calendar_readers[:] = [reader]
+
+
+async def _note_links(s: AsyncSession, records: Sequence[CanonicalRecord]) -> dict[str, UUID]:
+    notes = [rec for rec in records if isinstance(rec, NoteRecord) and rec.start_at]
+    starts = [note.start_at for note in notes if note.start_at]
+    if not starts or not _calendar_readers:
+        return {}
+    margin = timedelta(minutes=15)
+    events = await _calendar_readers[0](
+        s,
+        min(starts) - margin,
+        max([*starts, *(n.end_at for n in notes if n.end_at)]) + margin,
+        None,
+    )
+    result = {}
+    for n in notes:
+        if n.start_at is None:
+            continue
+        exact = [e for e in events if n.event_external_id and e.external_id == n.event_external_id]
+        if n.event_external_id:
+            chosen = exact[0].id if len(exact) == 1 else None
+        else:
+            times = rules.NoteTimes(n.start_at, n.end_at or n.start_at, tuple(n.attendees))
+            chosen = rules.link_note_to_event(times, events)
+        if chosen:
+            result[n.external_id] = chosen
+    return result
+
+
+async def _granola_accounts(s: AsyncSession) -> list[UUID]:
+    c = _connections.c
+    return list(
+        await s.scalars(
+            select(c.id).where(
+                c.provider == "granola",
+                c.deleted_at.is_(None),
+                c.consent_ack_at.is_not(None),
+                c.consent_version == GRANOLA_NOTICE_VERSION,
+                c.test_pending.is_not(True),
+                c.status == "ok",
+            )
+        )
+    )
+
+
+async def granola_candidates(
+    ctx: WorkspaceContext, calendar: UUID, start: datetime, end: datetime
+) -> list[EventLite]:
+    async with tenant_session(ctx) as s:
+        if not _calendar_readers or not await _granola_accounts(s):
+            return []
+        own = (await connection_accounts(s, [calendar])).get(calendar, "").lower()
+        return [
+            e
+            for e in await _calendar_readers[0](s, start, end, calendar)
+            if any(a.strip().lower() not in {"", own} for a in e.attendees)
+        ]
+
+
+async def missing_meeting_notes(ctx: WorkspaceContext, event_id: UUID, end: datetime) -> list[str]:
+    """An event may have been cancelled or moved while the worker was asleep."""
+    async with tenant_session(ctx) as s:
+        if not _calendar_readers:
+            return []
+        events = await _calendar_readers[0](s, end - timedelta(minutes=1), end, None)
+        if not any(e.id == event_id and e.end == end for e in events):
+            return []
+        n = _TABLES["note"].c
+        present: set[UUID] = set(
+            await s.scalars(
+                select(n.connection_id).where(n.event_id == event_id, n.deleted_at.is_(None))
+            )
+        )
+        return [str(c) for c in await _granola_accounts(s) if c not in present]
+
+
+def _columns(
+    rec: CanonicalRecord, thread_ids: Mapping[str, UUID], note_links: Mapping[str, UUID]
+) -> dict[str, Any]:
     """The table-specific columns of an integrations-owned record."""
     match rec:
         case PersonRecord():
@@ -437,6 +897,7 @@ def _columns(rec: CanonicalRecord, thread_ids: Mapping[str, UUID]) -> dict[str, 
                 "body_text": rec.body_text,
                 "action_items": rec.action_items,
                 "event_external_id": rec.event_external_id,
+                "event_id": note_links.get(rec.external_id),
             }
         case ArtifactRecord():
             return {"kind": rec.kind, "url": rec.url, "state": rec.state, "checks": rec.checks}
@@ -460,6 +921,13 @@ async def _thread_ids(
         )
     )
     return dict(rows.all())
+
+
+def _refresh_communication(s: AsyncSession, record_type: str, connection_id: UUID) -> None:
+    if record_type == "message":
+        mark_changed(s, "message", connection_id)
+    elif record_type == "note":
+        mark_changed(s, "meeting_note", connection_id)
 
 
 async def ingest_page(
@@ -494,21 +962,48 @@ async def ingest_page(
                 continue
             records = [rec for rec, _ in pairs]
             thread_ids = await _thread_ids(s, connection_id, records)
-            stats += await upsert_records(
+            links = (
+                await _note_links(s, records)
+                if record_type == "note" and connector.provider == "granola"
+                else {}
+            )
+            changes = await upsert_records(
                 s,
                 _TABLES[record_type],
                 connection_id,
                 records,
                 {rec.external_id: raw_ids[key] for rec, key in pairs},
-                partial(_columns, thread_ids=thread_ids),
+                partial(_columns, thread_ids=thread_ids, note_links=links),
                 source=source,
                 conflict=_PEOPLE_KEY if record_type == "person" else CANONICAL_KEY,
             )
+            stats += changes
+            if changes.changed_ids:
+                _refresh_communication(s, record_type, connection_id)
         deleted = 0
         for record_type in _OWN_ORDER:
-            deleted += await soft_delete_records(
-                s, _TABLES[record_type], connection_id, page.deleted
-            )
+            targets = page.deleted
+            if connector.provider == "inbox_zero" and targets:
+                # The mailbox page's unit is a thread. A message id may also
+                # be a thread id, so delete children by their relationship only.
+                if record_type == "message":
+                    t, m = _TABLES["thread"].c, _TABLES["message"].c
+                    threads = select(t.id).where(
+                        t.connection_id == connection_id, t.external_id.in_(targets)
+                    )
+                    targets = list(
+                        await s.scalars(
+                            select(m.external_id).where(
+                                m.connection_id == connection_id, m.thread_id.in_(threads)
+                            )
+                        )
+                    )
+                elif record_type != "thread":
+                    continue
+            removed = await soft_delete_records(s, _TABLES[record_type], connection_id, targets)
+            deleted += removed
+            if removed:
+                _refresh_communication(s, record_type, connection_id)
     return IngestResult(
         raw_stored=len(raw_ids),
         inserted=stats.inserted,
@@ -1361,6 +1856,37 @@ async def _row(s: AsyncSession, connection_id: UUID, *, lock: bool = False) -> A
     return row
 
 
+GRANOLA_NOTICE_VERSION: Final = rules.GRANOLA_NOTICE_VERSION
+
+
+def _check_consent(row: Any) -> None:
+    if row.provider == "granola" and (
+        row.consent_ack_at is None or row.consent_version != GRANOLA_NOTICE_VERSION
+    ):
+        raise ConsentRequired("Review the Granola recording notice before signing in.")
+
+
+async def consent(s: AsyncSession, connection_id: UUID, *, now: datetime) -> ConnectionOut:
+    row = await _row(s, connection_id, lock=True)
+    if row.provider != "granola" or row.status == "disabled":
+        raise NotFound("connections", connection_id)
+    if row.consent_ack_at is None or row.consent_version != GRANOLA_NOTICE_VERSION:
+        await s.execute(
+            update(_connections)
+            .where(_connections.c.id == connection_id)
+            .values(consent_ack_at=now, consent_version=GRANOLA_NOTICE_VERSION)
+        )
+        # The immutable audit row records who accepted this specific notice.
+        await audit.record(
+            s,
+            "connector.consent_acknowledged",
+            target=("connection", connection_id),
+            details={"provider": row.provider, "notice_version": GRANOLA_NOTICE_VERSION},
+            occurred_at=now,
+        )
+    return _connection_out(await _row(s, connection_id))
+
+
 async def create_connection(
     ctx: WorkspaceContext,
     provider: str,
@@ -1374,24 +1900,39 @@ async def create_connection(
     """A new connection of `provider`, `pending_auth` until its OAuth completes. Its
     `account` is a placeholder (its own id) until the provider names the account (an
     assumption P3-01 checks: docs/plan/p3-02-provider-assumptions.md). UnknownProvider for
-    an unregistered provider; ConsentRequired when its notice was not acknowledged."""
+    an unregistered provider. A pending connection cannot sign in before consent."""
     spec = provider_spec(provider)
-    if spec.consent_notice and not consent_acknowledged:
+    if provider != "granola" and spec.consent_notice and not consent_acknowledged:
         raise ConsentRequired(f"{spec.label} needs its consent notice acknowledged")
     connection_id = uuid7()
+    account = str(connection_id)
+    if provider == "inbox_zero":
+        target = mailbox.selected(settings.extra)
+        settings = settings.model_copy(update={"extra": target})
+        account = str(uuid5(ctx.workspace_id, target["server_url"] + "#" + target["mailbox"]))
     async with session_for(ctx, session) as s:
-        await s.execute(
-            pg_insert(_connections).values(
+        created = await s.scalar(
+            pg_insert(_connections)
+            .values(
                 id=connection_id,
                 kind=spec.kind,
                 provider=provider,
-                account=str(connection_id),
+                account=account,
                 account_label=account_label,
                 settings=settings.model_dump(mode="json"),
                 status=ConnectionStatus.pending_auth.value,
-                consent_ack_at=(now or func.now()) if consent_acknowledged else None,
             )
+            .on_conflict_do_nothing(index_elements=["workspace_id", "provider", "account"])
+            .returning(_connections.c.id)
         )
+        if created is None:
+            raise ProblemError(
+                409,
+                "mailbox_connected",
+                "This mailbox is already listed. Use its existing connection.",
+            )
+        if provider == "granola" and consent_acknowledged:
+            return await consent(s, connection_id, now=now or SystemClock().now())
         return _connection_out(await _row(s, connection_id))
 
 
@@ -1434,6 +1975,15 @@ async def update_connection(
         current = await _row(s, connection_id)
         if current.version != patch.version:
             raise StaleVersion(current=_connection_out(current).model_dump(mode="json"))
+        if current.provider == "inbox_zero" and patch.settings is not None:
+            target = mailbox.selected(patch.settings.extra)
+            if target != current.settings["extra"]:
+                raise ProblemError(
+                    422,
+                    "invalid_inbox_zero",
+                    "Create a new connection to change mailbox or server.",
+                )
+            values["settings"]["extra"] = target
         if not values:
             return _connection_out(current)
         try:
@@ -1463,6 +2013,7 @@ async def disconnect(
             .where(_connections.c.id == connection_id)
             .values(
                 credentials_enc=None,
+                account=str(connection_id) if row.provider == "inbox_zero" else row.account,
                 key_version=None,
                 status=ConnectionStatus.disabled.value,
                 status_detail=None,
@@ -1470,6 +2021,9 @@ async def disconnect(
                 deleted_at=now,
             )
         )
+        if row.kind in ("email", "chat"):
+            mark_changed(s, "message", connection_id)
+        mark_changed(s, "meeting_note", connection_id)
         await audit.record(
             s,
             "connector.disconnected",
@@ -1628,6 +2182,8 @@ async def access_token(
             )
         except OAuthRefused as exc:
             raise ReauthRequired(row.provider, exc.error) from None
+        if row.provider == "inbox_zero" and not mailbox.permits_monitoring(fresh.scope):
+            raise ReauthRequired(row.provider, "Unexpected permission grant")
         if fresh.refresh_token is None:  # RFC 6749 section 6: the old one stays valid
             fresh = fresh.model_copy(update={"refresh_token": refresh_token})
         async with tenant_session(ctx) as s:
@@ -1674,13 +2230,23 @@ async def fetch_page(
     (`rules.PROVIDER_LIMITS`) has room: a caller over the limit waits (never fails) until
     the oldest request in the window leaves it. The admission and the request happen with
     no await between them, so the window counts request starts."""
+    await wait_for_slot(ctx, connection_id, clock, sleep)
+    return await connector.sync(cursor)
+
+
+async def wait_for_slot(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    clock: Clock,
+    sleep: Callable[[float], Awaitable[None]],
+) -> None:
+    """Apply the same limit to each individual MCP operation within a page."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id)
     limit = rules.provider_limit(row.provider)
     key = provider_limit_key(row.provider, row.account)
     while (wait := _windows.admit(key, limit.requests, limit.period_s, clock.now())) is not None:
         await sleep(wait)
-    return await connector.sync(cursor)
 
 
 class ItemsIngestedOut(BaseModel):
@@ -1759,6 +2325,8 @@ async def begin_sync(
     (out of retries, DBOS ERROR). Either way it takes the lease over."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id, lock=True)
+        if row.provider == "granola" and row.consent_version != GRANOLA_NOTICE_VERSION:
+            return SyncStart(status="skipped", provider=row.provider)
         if _status(row.status) not in _SYNCABLE:
             return SyncStart(status="skipped", provider=row.provider)
         settings = ConnectionSettings.model_validate(row.settings or {})
@@ -1816,6 +2384,7 @@ async def finish_sync(
     *,
     now: datetime,
     jitter_s: float = 0,
+    reason: str | None = None,
 ) -> ConnectionOut:
     """A sync ended: the status the table gives (`rules.status_after`), the sentence
     Settings shows, the failures in a row and the next sync (backoff after a failure).
@@ -1842,8 +2411,27 @@ async def finish_sync(
                 )
             ),
         }
+        if row.provider in {"granola", "inbox_zero"} and outcome == SyncOutcome.transient_error:
+            explanation = reason or "Check the connection and try again"
+            values["last_error"] = values["status_detail"] = (
+                f"{provider_spec(row.provider).label} MCP check failed. {explanation}."
+            )
         if success:
             values |= {"last_success_at": now, "last_sync_at": now}
+            if row.provider in {"granola", "inbox_zero"}:
+                notes = row.provider == "granola"
+                table = _TABLES["note" if notes else "message"]
+                count = await s.scalar(
+                    select(func.count())
+                    .select_from(table)
+                    .where(table.c.connection_id == connection_id, table.c.deleted_at.is_(None))
+                )
+                noun = "meeting note" if notes else "message"
+                label = provider_spec(row.provider).label
+                values["test_pending"] = False
+                values["status_detail"] = (
+                    f"{label} MCP verified. {count} saved {noun}{'' if count == 1 else 's'}."
+                )
         await s.execute(
             update(_connections).where(_connections.c.id == connection_id).values(**values)
         )
@@ -1871,6 +2459,11 @@ async def due_connections(ctx: WorkspaceContext, *, now: datetime) -> list[UUID]
             .where(
                 _connections.c.deleted_at.is_(None),
                 _framework(),
+                _connections.c.test_pending.is_not(True),
+                or_(
+                    _connections.c.provider != "granola",
+                    _connections.c.consent_version == GRANOLA_NOTICE_VERSION,
+                ),
                 _connections.c.status.in_([status.value for status in _SYNCABLE]),
                 or_(_connections.c.next_sync_at.is_(None), _connections.c.next_sync_at <= now),
             )
@@ -1906,12 +2499,20 @@ async def prepare_oauth(
     stored, is refused (AdapterRejected) before anything is registered or kept."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id)
+    _check_consent(row)
     spec = provider_spec(row.provider)
-    if spec.server_url is None:
+    resource = (
+        mailbox.selected(row.settings["extra"])["server_url"]
+        if row.provider == "inbox_zero"
+        else spec.server_url
+    )
+    if resource is None:
         raise ValueError(f"{spec.provider} has no MCP server to sign in at")
     storage = ConnectionTokenStorage(ctx, connection_id, clock=_NoClock())
     stored = await oauth_server_of(ctx, connection_id)
-    server = stored or await oauth.discover(spec.server_url)
+    server = stored or await oauth.discover(resource)
+    if row.provider == "inbox_zero":
+        server = mailbox.read_server(server, resource)
     require_https(server.authorization_endpoint, "authorize")  # a stored one too (SEC-9)
     if stored is None:
         await store_oauth_server(ctx, connection_id, server)
@@ -2060,6 +2661,11 @@ async def complete_oauth(
     except OAuthRefused:
         await consume_oauth_grant(ctx, pending_id)
         return ConnectionStatus.pending_auth
+    if (
+        await get_connection(ctx, connection_id)
+    ).provider == "inbox_zero" and not mailbox.permits_monitoring(tokens.scope):
+        await consume_oauth_grant(ctx, pending_id)
+        return ConnectionStatus.pending_auth
     now = clock.now()
     async with tenant_session(WorkspaceContext(ctx.workspace_id, ActorRef(actor))) as s:
         row = await _row(s, connection_id, lock=True)
@@ -2075,7 +2681,17 @@ async def complete_oauth(
             .where(_connections.c.id == connection_id)
             .values(
                 status=ConnectionStatus.ok.value,
-                status_detail=None,
+                test_pending=row.provider in {"granola", "inbox_zero"},
+                status_detail={
+                    "granola": (
+                        "Signed in. Test the connection to import your first "
+                        "notes and start syncing."
+                    ),
+                    "inbox_zero": (
+                        "Signed in. Test the connection to verify the "
+                        "mailbox, import mail and start syncing."
+                    ),
+                }.get(row.provider),
                 failures=0,
                 next_sync_at=None,
             )
@@ -2118,7 +2734,10 @@ async def start_oauth(
     """Enqueues `connect_oauth` for the connection (signing in, or again after
     `auth_required`) with the callback URL and the user who started it (the actor of
     `connector.connected`); the UI polls `authorize_url` for the sign-in page."""
-    connection = await get_connection(ctx, connection_id)
+    async with tenant_session(ctx) as s:
+        row = await _row(s, connection_id)
+        _check_consent(row)
+        connection = _connection_out(row)
     if connection.status == ConnectionStatus.disabled:
         raise NotFound("connections", connection_id)
     workflow_id = f"connect-oauth:{connection_id}:{uuid7()}"
@@ -2702,3 +3321,59 @@ async def seed_link(workspace_id: UUID, task_id: UUID, rec: LinkSeed) -> UUID:
 
 
 register_seed_writer("link", seed_link)
+
+
+# Worker callbacks point down the dependency graph (ADR-0001).
+TriageKind = triage.Kind
+TriageTarget = triage.TriageTarget
+Assessment = triage.Assessment
+Questions = triage.Questions
+triage_targets = triage.triage_targets
+process_triage = triage.process_triage
+register_assessor = triage.register_assessor
+TriageReview = triage.Review
+review_triage = triage.review_triage
+register_triage_pause = triage.register_triage_pause
+register_triage_review = triage.register_triage_review
+
+
+async def _triage_link(
+    s: AsyncSession, ctx: WorkspaceContext, project_id: UUID, kind: TriageKind, item_id: UUID
+) -> UUID:
+    link = await link_context(
+        ctx,
+        owner_type="project",
+        owner_id=project_id,
+        target_type=kind,
+        target_id=item_id,
+        added_by="system",
+        session=s,
+    )
+    return link.id
+
+
+triage.register_link(_triage_link)
+
+
+class ProposalDraft(BaseModel):
+    id: UUID
+    title: str = Field(min_length=1)
+    first_action: str | None = None
+
+
+class DuplicateHit(BaseModel):
+    task_id: UUID
+    probability: float
+
+
+DuplicateCheck = Callable[[ProposalDraft, UUID], Awaitable[list[DuplicateHit]]]
+_duplicate_check: list[DuplicateCheck] = []
+
+
+def register_duplicate_check(check: DuplicateCheck) -> None:
+    _duplicate_check[:] = [check]
+
+
+async def check_duplicates(proposal: ProposalDraft, project_id: UUID) -> list[DuplicateHit]:
+    """Worker-only. The decisions module owns the search and provider calls."""
+    return await _duplicate_check[0](proposal, project_id)

@@ -8,15 +8,73 @@ backfill window (Data flow rule 3), the sync cadence with failure backoff, and e
 provider's request limit.
 """
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final, Literal
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field, model_validator
 
+GRANOLA_NOTICE_VERSION: Final = 1
+
 RecordOwner = Literal["integrations", "calendar", "knowledge"]
+
+
+def client_owners(links: Iterable[tuple[UUID, str]]) -> dict[str, UUID | None]:
+    """Keep shared senders in the workspace feed without guessing their project."""
+    owners: dict[str, UUID | None] = {}
+    for project_id, value in links:
+        key = value.strip().lower()
+        if owners.setdefault(key, project_id) != project_id:
+            owners[key] = None
+    return owners
+
+
+def meeting_project(
+    attendees: Iterable[str],
+    addresses: Mapping[str, UUID | None],
+    domains: Mapping[str, UUID | None],
+) -> UUID | None:
+    """Suggest a project only when every matched attendee points to the same one."""
+    return meeting_clients(attendees, addresses, domains)[0]
+
+
+def meeting_clients(
+    attendees: Iterable[str],
+    addresses: Mapping[str, UUID | None],
+    domains: Mapping[str, UUID | None],
+) -> tuple[UUID | None, list[str]]:
+    """Return only the linked people and companies present in a single-project meeting."""
+    matched: dict[str, UUID | None] = {}
+    for attendee in attendees:
+        sender = attendee.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+", sender):
+            continue
+        domain = sender.split("@")[1]
+        if sender in addresses:
+            matched[sender] = addresses[sender]
+        elif domain in domains:
+            matched[domain] = domains[domain]
+    owners = set(matched.values())
+    if len(owners) != 1 or None in owners:
+        return None, []
+    return owners.pop(), list(matched)
+
+
+def meeting_actions(note_id: UUID, actions: Iterable[str]) -> dict[UUID, str]:
+    """Keep action IDs stable across reordering, whitespace edits and task renames."""
+    result: dict[UUID, str] = {}
+    for action in actions:
+        title = " ".join(action.split())
+        if title:
+            result[uuid5(note_id, title)] = title
+    return result
+
+
+NON_INCOMING: Final = ("sent", "draft", "drafts", "outbox", "spam", "trash")
 
 RECORD_OWNERS: Final[dict[str, RecordOwner]] = {
     "person": "integrations",
@@ -202,3 +260,249 @@ def purge_candidates(item: IngestedLite, cutoff: datetime | None, project_archiv
     if cutoff is None or project_archived or item.linked_to_open_task:
         return False
     return item.at < cutoff
+
+
+# Granola (P3-04). Read suggestions from the summary, never from a transcript or
+# a person's private annotations. Keep attribution and dates in the original text.
+@dataclass(frozen=True)
+class ActionItem:
+    text: str
+    owner: str | None
+    due_hint: str | None
+
+
+_ACTION_HEADING = re.compile(r"action items|next steps|to-?dos?|follow[- ]?ups?", re.I)
+_BULLET = re.compile(r"^(\s*)(?:[-*+•]|\d+[.)])\s+(?:\[ \]\s*)?(.+)$")
+_OWNER = re.compile(r"^(?:@([\w.-]+)|([\w.-]+):\s|\(([^)]+)\))")
+_DUE = re.compile(r"\b(?:by|due)\s+[^;\n]+", re.I)
+
+
+def extract_action_items(markdown: str) -> list[ActionItem]:
+    active = False
+    lines: list[str] = []
+    parent: int | None = None
+    skip_children = False
+    for line in markdown.expandtabs(4).splitlines():
+        heading = line.strip(" *#:\t")
+        if _ACTION_HEADING.fullmatch(heading):
+            active, parent = True, None
+        elif line.lstrip().startswith(("#", "**")):
+            active = False
+        elif active and (match := _BULLET.match(line)):
+            indent, text = len(match[1]), match[2].strip()
+            if parent is not None and indent > parent:
+                if not skip_children:
+                    lines[-1] += "; " + text
+            else:
+                skip_children = text.lower().startswith("[x]")
+                if not skip_children:
+                    lines.append(text)
+                parent = indent
+    items = []
+    for text in lines:
+        owner, due = _OWNER.match(text), _DUE.search(text)
+        name = next(filter(None, owner.groups())) if owner else None
+        items.append(ActionItem(text, name, due[0] if due else None))
+    return items
+
+
+@dataclass(frozen=True)
+class NoteTimes:
+    start: datetime
+    end: datetime
+    attendees: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class EventLite:
+    id: UUID
+    external_id: str
+    start: datetime
+    end: datetime
+    attendees: tuple[str, ...]
+
+
+def link_note_to_event(
+    note: NoteTimes, events: Iterable[EventLite], *, slack_min: int = 15, min_jaccard: float = 0.5
+) -> UUID | None:
+    """No attendees or indistinguishable meetings means no automatic link."""
+    people = {p.strip().lower() for p in note.attendees if p.strip()}
+    slack = timedelta(minutes=slack_min)
+    matches: dict[UUID, tuple[float, timedelta]] = {}
+    for event in events:
+        if event.start >= note.end + slack or event.end <= note.start - slack:
+            continue
+        guests = {p.strip().lower() for p in event.attendees if p.strip()}
+        if not (people & guests):
+            continue
+        score = len(people & guests) / len(people | guests)
+        if score >= min_jaccard:
+            matches[event.id] = (score, -abs(event.start - note.start))
+    best = max(matches.values(), default=None)
+    winners = [k for k, value in matches.items() if value == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def granola_window_start(
+    now: datetime, plan: Literal["basic", "paid", "unknown"], backfill_days: int
+) -> datetime:
+    days = backfill_days if plan == "paid" else min(backfill_days, 30)
+    return now - timedelta(days=days)
+
+
+POST_MEETING_OFFSETS: Final = tuple(timedelta(minutes=i) for i in (5, 15, 45, 120))
+
+
+def post_meeting_schedule(
+    event_end: datetime, offsets: Iterable[timedelta] = POST_MEETING_OFFSETS
+) -> list[datetime]:
+    return [event_end + offset for offset in offsets]
+
+
+def mail_subject(subject: str) -> str:
+    """Keep the full subject on the message, normalizing just its thread title."""
+    return re.sub(r"^(?:(?:re|fw|fwd):\s*)+", "", subject.strip(), flags=re.IGNORECASE)
+
+
+def mail_labels(labels: list[str], sender: str | None, mailbox: str) -> list[str]:
+    # Inbox Zero's compact read_thread result can omit folder metadata.
+    if sender == mailbox.lower() and "sent" not in {label.lower() for label in labels}:
+        return [*labels, "SENT"]
+    return labels
+
+
+def mail_search_start(start: datetime, newest: datetime) -> datetime:
+    """Re-read recent mail for late indexing, bounded by the initial backfill."""
+    return max(start, newest - timedelta(minutes=10))
+
+
+# Communication triage (P3-06). Both bands come from the provider's effective
+# threshold. A calibrated no band may be narrower than the symmetric default.
+class TriageRoute(StrEnum):
+    proposal_run = "proposal_run"
+    context_only = "context_only"
+    review_project = "review_project"
+    review_actionable = "review_actionable"
+    duplicate_item = "duplicate_item"
+    skip = "skip"
+
+
+@dataclass(frozen=True)
+class ProjectMatch:
+    choice: str
+    confidence: float
+
+
+@dataclass(frozen=True)
+class TriageInputs:
+    already_triaged_route: TriageRoute | None
+    deleted: bool
+    match: ProjectMatch | None
+    match_threshold: float
+    project_archived: bool
+    project_paused: bool
+    actionable: float | None
+    actionable_threshold: float
+    from_self_only: bool
+    no_threshold: float | None = None
+
+
+def route_item(i: TriageInputs) -> TriageRoute:  # noqa: PLR0911  # first applicable row wins
+    if i.deleted:
+        return TriageRoute.skip
+    if i.already_triaged_route is not None:
+        return TriageRoute.duplicate_item
+    if i.match is None or i.match.choice == "unknown" or i.match.confidence < i.match_threshold:
+        return TriageRoute.review_project
+    if i.project_archived:
+        return TriageRoute.skip
+    if i.from_self_only:
+        return TriageRoute.context_only
+    if i.actionable is None:
+        return TriageRoute.review_actionable
+    if i.actionable >= i.actionable_threshold:
+        return TriageRoute.review_actionable if i.project_paused else TriageRoute.proposal_run
+    no = i.no_threshold if i.no_threshold is not None else 1 - i.actionable_threshold
+    return TriageRoute.context_only if i.actionable <= no else TriageRoute.review_actionable
+
+
+@dataclass(frozen=True)
+class CanonicalItem:
+    kind: str
+    sender_email: str | None = None
+    sender_name: str | None = None
+    subject: str | None = None
+    thread_subject: str | None = None
+    participants: tuple[str, ...] = ()
+    body: str = ""
+
+
+@dataclass(frozen=True)
+class ProjectLite:
+    id: UUID
+    name: str
+    local_only: bool
+    domains: tuple[str, ...] = ()
+    people: tuple[str, ...] = ()
+    client: str | None = None
+    goal: str | None = None
+    archived: bool = False
+
+    def option(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"name": self.name[:120]}
+        if self.client:
+            data["client"] = self.client[:120]
+        if self.goal:
+            data["goal"] = self.goal[:200]
+        if self.domains:
+            data["domains"] = list(self.domains[:10])
+        if self.people:
+            data["people"] = list(self.people[:10])
+        return data
+
+
+def actionability_inputs(item: CanonicalItem) -> dict[str, Any]:
+    result = {"kind": item.kind, "body_head": item.body[:2000]}
+    if item.sender_email:
+        result["sender_email"] = item.sender_email[:254]
+    if item.subject:
+        result["subject"] = item.subject[:300]
+    return result
+
+
+def match_inputs(item: CanonicalItem) -> dict[str, Any]:
+    result = actionability_inputs(item)
+    if item.sender_name:
+        result["sender_name"] = item.sender_name[:200]
+    if item.thread_subject:
+        result["thread_subject"] = item.thread_subject[:300]
+    result["participants"] = [p[:254] for p in item.participants[:20]]
+    return result
+
+
+def _linked(item: CanonicalItem, project: ProjectLite) -> bool:
+    for address in (item.sender_email or "", *item.participants):
+        email = address.strip().casefold()
+        if email and email in project.people:
+            return True
+        if "@" in email and email.rsplit("@", 1)[1] in project.domains:
+            return True
+    return False
+
+
+def local_only_hint(item: CanonicalItem, projects: Iterable[ProjectLite]) -> UUID | None:
+    """Inspect every address before capping the provider's participant list."""
+    return next((p.id for p in projects if p.local_only and _linked(item, p)), None)
+
+
+MAX_MATCH_OPTIONS: Final = 254
+
+
+def match_options(
+    item: CanonicalItem, projects: list[ProjectLite], *, local: bool
+) -> list[ProjectLite]:
+    """Keep even the names of private projects out of hosted Choice options."""
+    options = [p for p in projects if not p.archived and (local or not p.local_only)]
+    if len(options) > MAX_MATCH_OPTIONS:  # the last Choice option is reserved for unknown
+        return sorted(options, key=lambda p: not _linked(item, p))[:50]
+    return options

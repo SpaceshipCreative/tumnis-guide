@@ -1,5 +1,5 @@
 """integrations SQLAlchemy tables owned by this module (mirrors of revisions
-integrations_0001 to integrations_0006)."""
+integrations_0001 to integrations_0010)."""
 
 from datetime import datetime
 from typing import Any
@@ -33,6 +33,8 @@ class Connection(TenantBase, Base):
     last_success_at: Mapped[datetime | None]
     next_sync_at: Mapped[datetime | None]
     consent_ack_at: Mapped[datetime | None]
+    consent_version: Mapped[int | None]
+    test_pending: Mapped[bool | None]
     failures: Mapped[int] = mapped_column(server_default=text("0"))
 
 
@@ -103,6 +105,13 @@ class Message(CanonicalColumns, TenantBase, Base):
     labels: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
 
 
+class MessageRead(TenantBase, Base):
+    """Membership records a read by created_by, independently of provider labels."""
+
+    __tablename__ = "message_reads"
+    message_id: Mapped[UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+
+
 class Note(CanonicalColumns, TenantBase, Base):
     __tablename__ = "notes"
 
@@ -113,6 +122,7 @@ class Note(CanonicalColumns, TenantBase, Base):
     body_text: Mapped[str | None]
     action_items: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     event_external_id: Mapped[str | None]
+    event_id: Mapped[UUID | None]
 
 
 class Artifact(CanonicalColumns, TenantBase, Base):
@@ -152,3 +162,26 @@ class Purge(TenantBase, Base):
     batches: Mapped[int] = mapped_column(server_default=text("0"))
     status: Mapped[str] = mapped_column(server_default=text("'queued'"))
     finished_at: Mapped[datetime | None]
+
+
+class TriageItem(TenantBase, Base):
+    """The result for one source version. No body or cleartext Message-ID."""
+
+    __tablename__ = "triage_items"
+
+    item_type: Mapped[str]
+    item_id: Mapped[UUID]
+    content_version: Mapped[str]
+    message_key: Mapped[bytes | None]
+    duplicate_of: Mapped[UUID | None]
+    project_id: Mapped[UUID | None]
+    route: Mapped[str]
+    match_conf: Mapped[float | None]
+    actionable_prob: Mapped[float | None]
+    actionable_yes: Mapped[float | None]
+    actionable_no: Mapped[float | None]
+    outgoing: Mapped[bool]
+    provider: Mapped[str]
+    decided_at: Mapped[datetime]
+    reviewed_by: Mapped[str | None]
+    action_decision_id: Mapped[UUID | None]

@@ -98,6 +98,15 @@ export const zBlockOut = z.object({
 });
 
 /**
+ * BriefSource
+ */
+export const zBriefSource = z.object({
+  body_md: z.string().nullable(),
+  id: z.uuid(),
+  updated_at: z.iso.datetime(),
+});
+
+/**
  * CalendarOut
  */
 export const zCalendarOut = z.object({
@@ -143,6 +152,73 @@ export const zCallback = z.object({
     .regex(/^tmt_[a-z2-7]{12}_[A-Za-z0-9_-]{43}$/)
     .nullish(),
   token_valid_until: z.literal("run_end").optional().default("run_end"),
+});
+
+/**
+ * ClientExpectationChange
+ */
+export const zClientExpectationChange = z.object({
+  action: z.enum(["check_later", "receive", "cancel"]),
+  check_in_on: z.iso.date().nullish(),
+  version: z.int().gte(0).lte(2147483647),
+});
+
+/**
+ * ClientExpectationCreate
+ */
+export const zClientExpectationCreate = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string().min(1).max(320),
+  expected_response: z.string().min(1).max(500),
+  requested_on: z.iso.date(),
+  source_url: z.string().max(2048).nullish(),
+  task_id: z.uuid().nullish(),
+});
+
+/**
+ * ClientExpectationOut
+ */
+export const zClientExpectationOut = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string(),
+  expected_response: z.string(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  requested_on: z.iso.date(),
+  source_url: z.string().nullish(),
+  status: z.enum(["waiting", "received", "cancelled"]),
+  task_id: z.uuid().nullable(),
+  version: z.int(),
+});
+
+/**
+ * ClientMessage
+ *
+ * An inbound preview for the signed-in owner. No HTML or attachment data.
+ */
+export const zClientMessage = z.object({
+  contact: z.string(),
+  from_addr: z.string(),
+  id: z.uuid(),
+  is_read: z.boolean().optional().default(false),
+  preview: z.string().nullable(),
+  project_id: z.uuid().nullish(),
+  project_name: z.string().nullish(),
+  provider_url: z.string().nullable(),
+  received_at: z.iso.datetime(),
+  subject: z.string().nullable(),
+  task_id: z.uuid().nullish(),
+});
+
+/**
+ * ClientPromise
+ */
+export const zClientPromise = z.object({
+  contact: z.string(),
+  created_at: z.iso.datetime(),
+  due_on: z.iso.date().nullable(),
+  id: z.uuid(),
+  title: z.string(),
 });
 
 /**
@@ -256,6 +332,7 @@ export const zDayEventOut = z.object({
   account: z.string(),
   busy: z.boolean(),
   end: z.iso.datetime(),
+  id: z.uuid().nullish(),
   start: z.iso.datetime(),
   title: z.string().nullable(),
 });
@@ -483,6 +560,48 @@ export const zDocumentVersionOut = z.object({
   id: z.uuid(),
   size: z.int(),
   version_no: z.int(),
+});
+
+/**
+ * DueCheckIn
+ */
+export const zDueCheckIn = z.object({
+  check_in_on: z.iso.date(),
+  contact: z.string(),
+  contact_name: z.string(),
+  expected_response: z.string(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  requested_on: z.iso.date(),
+  source_url: z.string().nullish(),
+  status: z.enum(["waiting", "received", "cancelled"]),
+  task_id: z.uuid().nullable(),
+  version: z.int(),
+});
+
+/**
+ * DuePromise
+ */
+export const zDuePromise = z.object({
+  contact_name: z.string(),
+  due_on: z.iso.date(),
+  id: z.uuid(),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  title: z.string(),
+});
+
+/**
+ * CommunicationDigest
+ */
+export const zCommunicationDigest = z.object({
+  check_ins: z.array(zDueCheckIn),
+  day: z.iso.date(),
+  is_workday: z.boolean(),
+  promises: z.array(zDuePromise),
+  refresh_at: z.iso.datetime(),
+  reply_status: z.literal("unavailable"),
 });
 
 /**
@@ -839,6 +958,82 @@ export const zMcpServerInfo = z.object({
 });
 
 /**
+ * MeetingAction
+ */
+export const zMeetingAction = z.object({
+  id: z.uuid(),
+  task_id: z.uuid().nullish(),
+  title: z.string(),
+});
+
+/**
+ * MeetingActionRef
+ */
+export const zMeetingActionRef = z.object({
+  action_id: z.uuid(),
+  note_id: z.uuid(),
+});
+
+/**
+ * FollowUpIn
+ */
+export const zFollowUpIn = z.object({
+  contact: z.string().min(1).max(320),
+  due_on: z.iso.date(),
+  meeting: zMeetingActionRef.nullish(),
+  message_id: z.uuid().nullish(),
+  title: z.string().min(1).max(500),
+});
+
+/**
+ * MeetingFollowUp
+ */
+export const zMeetingFollowUp = z.object({
+  actions: z.array(zMeetingAction),
+  contacts: z.array(z.string()),
+  project_id: z.uuid(),
+});
+
+/**
+ * MeetingDetails
+ */
+export const zMeetingDetails = z.object({
+  action_items: z.array(z.string()),
+  attendees: z.array(z.string()),
+  body_text: z.string().nullable(),
+  follow_up: zMeetingFollowUp.nullish(),
+  provider_url: z.string().nullable(),
+});
+
+/**
+ * MeetingPreview
+ */
+export const zMeetingPreview = z.object({
+  action_count: z.int(),
+  id: z.uuid(),
+  occurred_at: z.iso.datetime(),
+  project_id: z.uuid().nullish(),
+  project_name: z.string().nullish(),
+  provider: z.string(),
+  title: z.string().nullable(),
+});
+
+/**
+ * MeetingProject
+ */
+export const zMeetingProject = z.object({
+  id: z.uuid(),
+  name: z.string(),
+});
+
+/**
+ * MessageBody
+ */
+export const zMessageBody = z.object({
+  body_text: z.string().nullable(),
+});
+
+/**
  * MetricOut
  *
  * One PRD success metric: its value over the range (null while there is no data), its
@@ -963,6 +1158,22 @@ export const zPageAuditEntry = z.object({
 });
 
 /**
+ * Page[ClientExpectationOut]
+ */
+export const zPageClientExpectationOut = z.object({
+  items: z.array(zClientExpectationOut),
+  next_cursor: z.string().nullable(),
+});
+
+/**
+ * Page[ClientMessage]
+ */
+export const zPageClientMessage = z.object({
+  items: z.array(zClientMessage),
+  next_cursor: z.string().nullable(),
+});
+
+/**
  * Page[CommentOut]
  */
 export const zPageCommentOut = z.object({
@@ -999,6 +1210,14 @@ export const zPageKeyOut = z.object({
  */
 export const zPageKnowledgeHit = z.object({
   items: z.array(zKnowledgeHit),
+  next_cursor: z.string().nullable(),
+});
+
+/**
+ * Page[MeetingPreview]
+ */
+export const zPageMeetingPreview = z.object({
+  items: z.array(zMeetingPreview),
   next_cursor: z.string().nullable(),
 });
 
@@ -1300,6 +1519,7 @@ export const zProjectFolderOut = z.object({
  */
 export const zProjectLinkIn = z.object({
   kind: z.enum(["person", "domain", "repo", "coolify_app"]),
+  name: z.string().min(1).max(120).nullish(),
   value: z.string().min(1).max(320),
 });
 
@@ -1534,6 +1754,13 @@ export const zQuota = z.object({
 });
 
 /**
+ * ReadState
+ */
+export const zReadState = z.object({
+  is_read: z.boolean(),
+});
+
+/**
  * RecurrenceIn
  *
  * `PUT /v1/tasks/{id}/recurrence`: a preset or a 5-field cron (never both), the
@@ -1727,6 +1954,46 @@ export const zReturnIn = z.object({
  */
 export const zReviewCountOut = z.object({
   count: z.int(),
+});
+
+/**
+ * ReviewExcerpt
+ */
+export const zReviewExcerpt = z.object({
+  at: z.iso.datetime(),
+  id: z.uuid(),
+  run_id: z.uuid(),
+  task_id: z.uuid(),
+  text: z.string(),
+});
+
+/**
+ * MeetingMaterial
+ */
+export const zMeetingMaterial = z.object({
+  brief: zBriefSource.nullable(),
+  decisions: z.array(zReviewExcerpt),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  promises: z.array(zClientPromise),
+  questions: z.array(zReviewExcerpt),
+  requests: z.array(zClientExpectationOut),
+  threads: z.array(zClientMessage),
+});
+
+/**
+ * MeetingBrief
+ */
+export const zMeetingBrief = z.object({
+  attendees: z.array(z.string()),
+  choices: z.array(zMeetingProject),
+  end: z.iso.datetime(),
+  event_id: z.uuid(),
+  material: zMeetingMaterial.nullable(),
+  provider_url: z.string().nullable(),
+  start: z.iso.datetime(),
+  timezone: z.string(),
+  title: z.string().nullable(),
 });
 
 /**
@@ -2423,6 +2690,7 @@ export const zTaskOut = z.object({
   assigned_agent_id: z.uuid().nullable(),
   board_rank: z.string(),
   change_id: z.uuid().nullable(),
+  client_contact: z.string().nullable(),
   column_id: z.uuid().nullable(),
   completed_at: z.iso.datetime().nullable(),
   created_at: z.iso.datetime(),
@@ -2625,6 +2893,7 @@ export const zTaskWithLayoutOut = z.object({
   assigned_agent_id: z.uuid().nullable(),
   board_rank: z.string(),
   change_id: z.uuid().nullable(),
+  client_contact: z.string().nullable(),
   column_id: z.uuid().nullable(),
   completed_at: z.iso.datetime().nullable(),
   created_at: z.iso.datetime(),
@@ -2930,6 +3199,13 @@ export const zUndoIn = z.object({
 });
 
 /**
+ * UnreadCount
+ */
+export const zUnreadCount = z.object({
+  count: z.int(),
+});
+
+/**
  * UploadAccepted
  */
 export const zUploadAccepted = z.object({
@@ -3098,6 +3374,7 @@ export const zWebhookOut = z.object({
 export const zWeekEventOut = z.object({
   busy: z.boolean(),
   end: z.iso.datetime(),
+  id: z.uuid().nullish(),
   matched: z.boolean(),
   start: z.iso.datetime(),
   title: z.string().nullable(),
@@ -3442,6 +3719,11 @@ export const zCalendarOauthCallbackQuery = z.object({
 export const zCalendarOauthStartResponse = zOAuthStartOut;
 
 /**
+ * Successful Response
+ */
+export const zPlanningGetCommunicationDigestResponse = zCommunicationDigest;
+
+/**
  * Response Connections List Connections
  *
  * Successful Response
@@ -3499,6 +3781,15 @@ export const zConnectionsUpdateConnectionPath = z.object({
  * Successful Response
  */
 export const zConnectionsUpdateConnectionResponse = zConnectionOut;
+
+export const zConnectionsConsentPath = z.object({
+  connection_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zConnectionsConsentResponse = zConnectionOut;
 
 export const zConnectionsStartOauthPath = z.object({
   connection_id: z.uuid(),
@@ -4062,6 +4353,61 @@ export const zKnowledgeSearchQuery = z.object({
  */
 export const zKnowledgeSearchResponse = zPageKnowledgeHit;
 
+export const zMeetingsListMeetingNotesQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zMeetingsListMeetingNotesResponse = zPageMeetingPreview;
+
+export const zMeetingsGetMeetingNotePath = z.object({
+  note_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMeetingsGetMeetingNoteResponse = zMeetingDetails;
+
+export const zTasksListMessagesQuery = z.object({
+  unread_only: z.boolean().optional().default(false),
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListMessagesResponse = zPageClientMessage;
+
+/**
+ * Successful Response
+ */
+export const zMessagesGetUnreadCountResponse = zUnreadCount;
+
+export const zMessagesGetMessagePath = z.object({
+  message_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMessagesGetMessageResponse = zMessageBody;
+
+export const zMessagesSetMessageReadBody = zReadState;
+
+export const zMessagesSetMessageReadPath = z.object({
+  message_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMessagesSetMessageReadResponse = zReadState;
+
 /**
  * Successful Response
  */
@@ -4076,6 +4422,19 @@ export const zPlanningGetMetricsSummaryQuery = z.object({
  * Successful Response
  */
 export const zPlanningGetMetricsSummaryResponse = zMetricsSummaryOut;
+
+export const zPlanningGetMeetingBriefPath = z.object({
+  event_id: z.uuid(),
+});
+
+export const zPlanningGetMeetingBriefQuery = z.object({
+  project_id: z.uuid().nullish(),
+});
+
+/**
+ * Successful Response
+ */
+export const zPlanningGetMeetingBriefResponse = zMeetingBrief;
 
 export const zPlanningReplanBody = zReplanIn;
 
@@ -4130,6 +4489,10 @@ export const zPlanningGetAlternatesResponse = z.array(zAlternateOut);
 
 export const zPlanningGetDayCalendarPath = z.object({
   day: z.iso.date(),
+});
+
+export const zPlanningGetDayCalendarQuery = z.object({
+  include_event_ids: z.boolean().optional().default(false),
 });
 
 /**
@@ -4294,6 +4657,57 @@ export const zKnowledgeGetBriefPath = z.object({
  */
 export const zKnowledgeGetBriefResponse = zDocumentDto;
 
+export const zTasksListClientExpectationsPath = z.object({
+  project_id: z.uuid(),
+});
+
+export const zTasksListClientExpectationsQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListClientExpectationsResponse = zPageClientExpectationOut;
+
+export const zTasksCreateClientExpectationBody = zClientExpectationCreate;
+
+export const zTasksCreateClientExpectationPath = z.object({
+  project_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksCreateClientExpectationResponse = zClientExpectationOut;
+
+export const zTasksChangeClientExpectationBody = zClientExpectationChange;
+
+export const zTasksChangeClientExpectationPath = z.object({
+  project_id: z.uuid(),
+  client_expectation_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksChangeClientExpectationResponse = zClientExpectationOut;
+
+export const zTasksListClientMessagesPath = z.object({
+  project_id: z.uuid(),
+});
+
+export const zTasksListClientMessagesQuery = z.object({
+  cursor: z.string().max(2048).nullish(),
+  limit: z.int().gte(1).lte(200).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksListClientMessagesResponse = zPageClientMessage;
+
 export const zTasksGetColumnsPath = z.object({
   project_id: z.uuid(),
 });
@@ -4326,6 +4740,17 @@ export const zProjectsGetProjectContextQuery = z.object({
  * Successful Response
  */
 export const zProjectsGetProjectContextResponse = zProjectContextOut;
+
+export const zTasksCreateFollowUpBody = zFollowUpIn;
+
+export const zTasksCreateFollowUpPath = z.object({
+  project_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksCreateFollowUpResponse = zTaskOut;
 
 export const zTasksListInboxPath = z.object({
   project_id: z.uuid(),

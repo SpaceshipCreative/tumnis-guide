@@ -322,6 +322,7 @@ export class ProjectFake {
           tainted: false,
           source: "user",
           unattended_queued_at: null,
+          client_contact: null,
           version: 1,
           created_at: now,
           updated_at: now,
@@ -495,6 +496,9 @@ export class ProjectFake {
       ),
       // The Inbox and Activity views (P2-17): empty until a test says otherwise.
       http.get(`/v1/projects/${pid}/inbox`, () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+      http.get(`/v1/projects/${pid}/client-expectations`, () =>
         HttpResponse.json({ items: [], next_cursor: null }),
       ),
       http.get(`/v1/projects/${pid}/activity`, () =>

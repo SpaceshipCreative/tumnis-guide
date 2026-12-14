@@ -162,6 +162,9 @@ import type {
   CalendarSyncNowData,
   CalendarSyncNowErrors,
   CalendarSyncNowResponses,
+  ConnectionsConsentData,
+  ConnectionsConsentErrors,
+  ConnectionsConsentResponses,
   ConnectionsCreateConnectionData,
   ConnectionsCreateConnectionErrors,
   ConnectionsCreateConnectionResponses,
@@ -343,6 +346,21 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderErrors,
   KnowledgeUseExistingFolderResponses,
+  MeetingsGetMeetingNoteData,
+  MeetingsGetMeetingNoteErrors,
+  MeetingsGetMeetingNoteResponses,
+  MeetingsListMeetingNotesData,
+  MeetingsListMeetingNotesErrors,
+  MeetingsListMeetingNotesResponses,
+  MessagesGetMessageData,
+  MessagesGetMessageErrors,
+  MessagesGetMessageResponses,
+  MessagesGetUnreadCountData,
+  MessagesGetUnreadCountErrors,
+  MessagesGetUnreadCountResponses,
+  MessagesSetMessageReadData,
+  MessagesSetMessageReadErrors,
+  MessagesSetMessageReadResponses,
   NotificationsGetVapidPublicKeyData,
   NotificationsGetVapidPublicKeyErrors,
   NotificationsGetVapidPublicKeyResponses,
@@ -361,12 +379,18 @@ import type {
   PlanningGetAlternatesData,
   PlanningGetAlternatesErrors,
   PlanningGetAlternatesResponses,
+  PlanningGetCommunicationDigestData,
+  PlanningGetCommunicationDigestErrors,
+  PlanningGetCommunicationDigestResponses,
   PlanningGetDayCalendarData,
   PlanningGetDayCalendarErrors,
   PlanningGetDayCalendarResponses,
   PlanningGetDaySummaryData,
   PlanningGetDaySummaryErrors,
   PlanningGetDaySummaryResponses,
+  PlanningGetMeetingBriefData,
+  PlanningGetMeetingBriefErrors,
+  PlanningGetMeetingBriefResponses,
   PlanningGetMetricsSummaryData,
   PlanningGetMetricsSummaryErrors,
   PlanningGetMetricsSummaryResponses,
@@ -478,9 +502,18 @@ import type {
   TasksAddCommentData,
   TasksAddCommentErrors,
   TasksAddCommentResponses,
+  TasksChangeClientExpectationData,
+  TasksChangeClientExpectationErrors,
+  TasksChangeClientExpectationResponses,
   TasksChangeStatusData,
   TasksChangeStatusErrors,
   TasksChangeStatusResponses,
+  TasksCreateClientExpectationData,
+  TasksCreateClientExpectationErrors,
+  TasksCreateClientExpectationResponses,
+  TasksCreateFollowUpData,
+  TasksCreateFollowUpErrors,
+  TasksCreateFollowUpResponses,
   TasksCreateTaskData,
   TasksCreateTaskErrors,
   TasksCreateTaskResponses,
@@ -514,6 +547,12 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestErrors,
   TasksLinkPullRequestResponses,
+  TasksListClientExpectationsData,
+  TasksListClientExpectationsErrors,
+  TasksListClientExpectationsResponses,
+  TasksListClientMessagesData,
+  TasksListClientMessagesErrors,
+  TasksListClientMessagesResponses,
   TasksListCommentsData,
   TasksListCommentsErrors,
   TasksListCommentsResponses,
@@ -523,6 +562,9 @@ import type {
   TasksListJustAddedData,
   TasksListJustAddedErrors,
   TasksListJustAddedResponses,
+  TasksListMessagesData,
+  TasksListMessagesErrors,
+  TasksListMessagesResponses,
   TasksListPullRequestsData,
   TasksListPullRequestsErrors,
   TasksListPullRequestsResponses,
@@ -619,6 +661,7 @@ import {
   zCalendarOauthStartResponse,
   zCalendarSelectCalendarsResponse,
   zCalendarSyncNowResponse,
+  zConnectionsConsentResponse,
   zConnectionsCreateConnectionResponse,
   zConnectionsDisconnectResponse,
   zConnectionsGetConnectionResponse,
@@ -678,14 +721,21 @@ import {
   zKnowledgeUpdateDocumentResponse,
   zKnowledgeUploadDocumentResponse,
   zKnowledgeUseExistingFolderResponse,
+  zMeetingsGetMeetingNoteResponse,
+  zMeetingsListMeetingNotesResponse,
+  zMessagesGetMessageResponse,
+  zMessagesGetUnreadCountResponse,
+  zMessagesSetMessageReadResponse,
   zNotificationsGetVapidPublicKeyResponse,
   zNotificationsSubscribeResponse,
   zNotificationsUnsubscribeResponse,
   zPlanningAcceptAllResponse,
   zPlanningAcceptItemResponse,
   zPlanningGetAlternatesResponse,
+  zPlanningGetCommunicationDigestResponse,
   zPlanningGetDayCalendarResponse,
   zPlanningGetDaySummaryResponse,
+  zPlanningGetMeetingBriefResponse,
   zPlanningGetMetricsSummaryResponse,
   zPlanningGetPlanResponse,
   zPlanningGetProjectWeekResponse,
@@ -723,7 +773,10 @@ import {
   zSettingsSetModuleResponse,
   zSpeechGetClipResponse,
   zTasksAddCommentResponse,
+  zTasksChangeClientExpectationResponse,
   zTasksChangeStatusResponse,
+  zTasksCreateClientExpectationResponse,
+  zTasksCreateFollowUpResponse,
   zTasksCreateTaskResponse,
   zTasksDecideReviewResponse,
   zTasksDeleteRecurrenceResponse,
@@ -735,9 +788,12 @@ import {
   zTasksGetUnattendedResponse,
   zTasksLinkContextItemResponse,
   zTasksLinkPullRequestResponse,
+  zTasksListClientExpectationsResponse,
+  zTasksListClientMessagesResponse,
   zTasksListCommentsResponse,
   zTasksListInboxResponse,
   zTasksListJustAddedResponse,
+  zTasksListMessagesResponse,
   zTasksListPullRequestsResponse,
   zTasksListRecurrenceResponse,
   zTasksListReviewKindsResponse,
@@ -1379,6 +1435,29 @@ export const calendarOauthStart = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Get Communication Digest
+ */
+export const planningGetCommunicationDigest = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<PlanningGetCommunicationDigestData, ThrowOnError>,
+): RequestResult<
+  PlanningGetCommunicationDigestResponses,
+  PlanningGetCommunicationDigestErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    PlanningGetCommunicationDigestResponses,
+    PlanningGetCommunicationDigestErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zPlanningGetCommunicationDigestResponse.parseAsync(data),
+    url: "/v1/communication-digest",
+    ...options,
+  });
+
+/**
  * List Connections
  */
 export const connectionsListConnections = <
@@ -1534,6 +1613,27 @@ export const connectionsUpdateConnection = <
       "Content-Type": "application/json",
       ...options.headers,
     },
+  });
+
+/**
+ * Consent
+ */
+export const connectionsConsent = <ThrowOnError extends boolean = false>(
+  options: Options<ConnectionsConsentData, ThrowOnError>,
+): RequestResult<
+  ConnectionsConsentResponses,
+  ConnectionsConsentErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    ConnectionsConsentResponses,
+    ConnectionsConsentErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zConnectionsConsentResponse.parseAsync(data),
+    url: "/v1/connections/{connection_id}/consent",
+    ...options,
   });
 
 /**
@@ -2994,6 +3094,136 @@ export const knowledgeSearch = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotes = <ThrowOnError extends boolean = false>(
+  options?: Options<MeetingsListMeetingNotesData, ThrowOnError>,
+): RequestResult<
+  MeetingsListMeetingNotesResponses,
+  MeetingsListMeetingNotesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    MeetingsListMeetingNotesResponses,
+    MeetingsListMeetingNotesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMeetingsListMeetingNotesResponse.parseAsync(data),
+    url: "/v1/meeting-notes",
+    ...options,
+  });
+
+/**
+ * Get Meeting Note
+ */
+export const meetingsGetMeetingNote = <ThrowOnError extends boolean = false>(
+  options: Options<MeetingsGetMeetingNoteData, ThrowOnError>,
+): RequestResult<
+  MeetingsGetMeetingNoteResponses,
+  MeetingsGetMeetingNoteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    MeetingsGetMeetingNoteResponses,
+    MeetingsGetMeetingNoteErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMeetingsGetMeetingNoteResponse.parseAsync(data),
+    url: "/v1/meeting-notes/{note_id}",
+    ...options,
+  });
+
+/**
+ * List Messages
+ */
+export const tasksListMessages = <ThrowOnError extends boolean = false>(
+  options?: Options<TasksListMessagesData, ThrowOnError>,
+): RequestResult<
+  TasksListMessagesResponses,
+  TasksListMessagesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    TasksListMessagesResponses,
+    TasksListMessagesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListMessagesResponse.parseAsync(data),
+    url: "/v1/messages",
+    ...options,
+  });
+
+/**
+ * Get Unread Count
+ */
+export const messagesGetUnreadCount = <ThrowOnError extends boolean = false>(
+  options?: Options<MessagesGetUnreadCountData, ThrowOnError>,
+): RequestResult<
+  MessagesGetUnreadCountResponses,
+  MessagesGetUnreadCountErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    MessagesGetUnreadCountResponses,
+    MessagesGetUnreadCountErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesGetUnreadCountResponse.parseAsync(data),
+    url: "/v1/messages/unread-count",
+    ...options,
+  });
+
+/**
+ * Get Message
+ */
+export const messagesGetMessage = <ThrowOnError extends boolean = false>(
+  options: Options<MessagesGetMessageData, ThrowOnError>,
+): RequestResult<
+  MessagesGetMessageResponses,
+  MessagesGetMessageErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    MessagesGetMessageResponses,
+    MessagesGetMessageErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesGetMessageResponse.parseAsync(data),
+    url: "/v1/messages/{message_id}",
+    ...options,
+  });
+
+/**
+ * Set Message Read
+ */
+export const messagesSetMessageRead = <ThrowOnError extends boolean = false>(
+  options: Options<MessagesSetMessageReadData, ThrowOnError>,
+): RequestResult<
+  MessagesSetMessageReadResponses,
+  MessagesSetMessageReadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    MessagesSetMessageReadResponses,
+    MessagesSetMessageReadErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zMessagesSetMessageReadResponse.parseAsync(data),
+    url: "/v1/messages/{message_id}/read",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * Record App Open
  */
 export const planningRecordAppOpen = <ThrowOnError extends boolean = false>(
@@ -3032,6 +3262,27 @@ export const planningGetMetricsSummary = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zPlanningGetMetricsSummaryResponse.parseAsync(data),
     url: "/v1/metrics/summary",
+    ...options,
+  });
+
+/**
+ * Get Meeting Brief
+ */
+export const planningGetMeetingBrief = <ThrowOnError extends boolean = false>(
+  options: Options<PlanningGetMeetingBriefData, ThrowOnError>,
+): RequestResult<
+  PlanningGetMeetingBriefResponses,
+  PlanningGetMeetingBriefErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    PlanningGetMeetingBriefResponses,
+    PlanningGetMeetingBriefErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zPlanningGetMeetingBriefResponse.parseAsync(data),
+    url: "/v1/plan/meetings/{event_id}/brief",
     ...options,
   });
 
@@ -3508,6 +3759,104 @@ export const knowledgeGetBrief = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List Client Expectations
+ */
+export const tasksListClientExpectations = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksListClientExpectationsData, ThrowOnError>,
+): RequestResult<
+  TasksListClientExpectationsResponses,
+  TasksListClientExpectationsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksListClientExpectationsResponses,
+    TasksListClientExpectationsErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListClientExpectationsResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations",
+    ...options,
+  });
+
+/**
+ * Create Client Expectation
+ */
+export const tasksCreateClientExpectation = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksCreateClientExpectationData, ThrowOnError>,
+): RequestResult<
+  TasksCreateClientExpectationResponses,
+  TasksCreateClientExpectationErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksCreateClientExpectationResponses,
+    TasksCreateClientExpectationErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksCreateClientExpectationResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Change Client Expectation
+ */
+export const tasksChangeClientExpectation = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<TasksChangeClientExpectationData, ThrowOnError>,
+): RequestResult<
+  TasksChangeClientExpectationResponses,
+  TasksChangeClientExpectationErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).patch<
+    TasksChangeClientExpectationResponses,
+    TasksChangeClientExpectationErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksChangeClientExpectationResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-expectations/{client_expectation_id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * List Client Messages
+ */
+export const tasksListClientMessages = <ThrowOnError extends boolean = false>(
+  options: Options<TasksListClientMessagesData, ThrowOnError>,
+): RequestResult<
+  TasksListClientMessagesResponses,
+  TasksListClientMessagesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksListClientMessagesResponses,
+    TasksListClientMessagesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksListClientMessagesResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/client-messages",
+    ...options,
+  });
+
+/**
  * Get Columns
  */
 export const tasksGetColumns = <ThrowOnError extends boolean = false>(
@@ -3578,6 +3927,31 @@ export const projectsGetProjectContext = <ThrowOnError extends boolean = false>(
       await zProjectsGetProjectContextResponse.parseAsync(data),
     url: "/v1/projects/{project_id}/context",
     ...options,
+  });
+
+/**
+ * Create Follow Up
+ */
+export const tasksCreateFollowUp = <ThrowOnError extends boolean = false>(
+  options: Options<TasksCreateFollowUpData, ThrowOnError>,
+): RequestResult<
+  TasksCreateFollowUpResponses,
+  TasksCreateFollowUpErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksCreateFollowUpResponses,
+    TasksCreateFollowUpErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksCreateFollowUpResponse.parseAsync(data),
+    url: "/v1/projects/{project_id}/follow-ups",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**

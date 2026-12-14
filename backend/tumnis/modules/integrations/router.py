@@ -30,6 +30,7 @@ from tumnis.core.audit_router import require_session
 from tumnis.core.clock import Clock
 from tumnis.core.errors import ProblemError
 from tumnis.core.idempotency import SessionDep
+from tumnis.core.pagination import Page, PageParams, page_params
 from tumnis.core.routing import RoutePolicy, public_base_url, route_policy, v1_router
 from tumnis.core.tenancy import WorkspaceContext
 from tumnis.modules.integrations import api
@@ -52,6 +53,40 @@ def _clock(request: Request) -> Clock:
 
 def _base_url(request: Request) -> str:
     return public_base_url(request)
+
+
+@router.get("/meeting-notes", tags=["meetings"])
+@route_policy(RoutePolicy(auth="session", paginated=True))
+async def list_meeting_notes(
+    session: SessionDep, page: Annotated[PageParams, Depends(page_params)]
+) -> Page[api.MeetingPreview]:
+    return await api.list_meeting_notes(session, cursor=page.cursor, limit=page.limit)
+
+
+@router.get("/meeting-notes/{note_id}", tags=["meetings"])
+@route_policy(READ)
+async def get_meeting_note(note_id: UUID, session: SessionDep) -> api.MeetingDetails:
+    return await api.get_meeting_note(session, note_id)
+
+
+@router.get("/messages/unread-count", tags=["messages"])
+@route_policy(READ)
+async def get_unread_count(session: SessionDep) -> api.UnreadCount:
+    return await api.unread_count(session)
+
+
+@router.get("/messages/{message_id}", tags=["messages"])
+@route_policy(READ)
+async def get_message(message_id: UUID, session: SessionDep) -> api.MessageBody:
+    return await api.get_message(session, message_id)
+
+
+@router.post("/messages/{message_id}/read", tags=["messages"])
+@route_policy(WRITE)
+async def set_message_read(
+    message_id: UUID, body: api.ReadState, request: Request, session: SessionDep
+) -> api.ReadState:
+    return await api.set_message_read(session, message_id, body, now=_clock(request).now())
 
 
 @router.post("/purges", status_code=202, tags=["purges"])
@@ -173,6 +208,12 @@ async def disconnect(
     return Response(status_code=204)
 
 
+@router.post("/connections/{connection_id}/consent", tags=["connections"])
+@route_policy(WRITE)
+async def consent(connection_id: UUID, request: Request, session: SessionDep) -> api.ConnectionOut:
+    return await api.consent(session, connection_id, now=_clock(request).now())
+
+
 @router.post("/connections/{connection_id}/oauth/start", status_code=202, tags=["connections"])
 @route_policy(
     RoutePolicy(
@@ -184,7 +225,10 @@ async def disconnect(
 async def start_oauth(
     connection_id: UUID, request: Request, ctx: Session
 ) -> api.ConnectionsOAuthStart:
-    return await api.start_oauth(ctx, connection_id, base_url=_base_url(request))
+    try:
+        return await api.start_oauth(ctx, connection_id, base_url=_base_url(request))
+    except api.ConsentRequired as exc:
+        raise ProblemError(422, "consent_required", str(exc)) from None
 
 
 @router.get("/connections/{connection_id}/oauth/url", tags=["connections"])

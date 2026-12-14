@@ -5,6 +5,7 @@ import { PrimaryLink } from "./PrimaryLink";
 import { useId } from "react";
 
 import { Icon } from "./icons";
+import { UnreadBadge } from "./UnreadBadge";
 import { NAV_GROUPS, type NavItem } from "./nav";
 
 function NavLink({
@@ -21,13 +22,14 @@ function NavLink({
       item={item}
       title={collapsed ? item.label : undefined}
       onClick={onNavigate}
-      className={`group flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:bg-surface-muted hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent aria-[current=page]:font-semibold ${collapsed ? "justify-center" : ""}`}
+      className={`group relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:bg-surface-muted hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent aria-[current=page]:font-semibold ${collapsed ? "justify-center" : ""}`}
     >
       <Icon
         name={item.icon}
         className="size-5 group-aria-[current=page]:text-accent"
       />
       <span className={collapsed ? "sr-only" : "truncate"}>{item.label}</span>
+      {item.to === "/messages" && <UnreadBadge compact={collapsed} />}
     </PrimaryLink>
   );
 }

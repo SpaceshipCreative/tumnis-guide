@@ -41,6 +41,15 @@ class ItemsIngestedV1(EventPayload):
     item_ids: list[UUID]
 
 
+@event_type("message.read_changed", 1)
+class MessageReadChangedV1(EventPayload):
+    """A reader changed a personal marker. No body, address or read status is broadcast."""
+
+    event_name: ClassVar[str] = "message.read_changed"
+    schema_version: Literal[1] = 1
+    message_id: UUID
+
+
 @event_type("connection.auth_required", 1)
 class ConnectionAuthRequiredV1(EventPayload):
     event_name: ClassVar[str] = "connection.auth_required"
@@ -65,3 +74,14 @@ class ItemsPurgedV1(EventPayload):
     purge_id: UUID
     record_type: Literal["message", "thread", "note"]
     ids: list[UUID]
+
+
+@event_type("proposal.requested", 1)
+class ProposalRequestedV1(EventPayload):
+    """Durable handoff to the project proposal runner (P3-07)."""
+
+    event_name: ClassVar[str] = "proposal.requested"
+    schema_version: Literal[1] = 1
+    triage_id: UUID
+    project_id: UUID
+    context_item_id: UUID

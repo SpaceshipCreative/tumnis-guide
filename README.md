@@ -239,10 +239,24 @@ Then, in the app:
 - **Daily plan.** At 08:30 on weekdays Tumnis proposes the day's plan from your tasks; accept it, swap a task or remove one. From 16:00, **Close the day** wraps it up.
 - **Focus.** The focus bar shows the one next step. Pick how hard Tumnis keeps you on it: quiet, nudge, coach or guardrail (guardrail notices detours and offers the way back). Press **Stuck** and the project's agent works on a first step: it splits off a small subtask or takes the step itself, and if nothing comes back in time you get the task's first action with a 10-minute timer.
 - **Review.** `/review` is the queue of what waits for you, such as agent results to accept. Accepting the result of a run started from **Stuck** marks that step done and keeps the task in progress; rejecting it reopens the step with your reason.
-- **Inbox and Activity.** Per project, the Inbox shows what arrived and Activity what happened; **Ask the agent** sends a question to the project's agent.
+- **Clients and follow-ups.** Open a project and choose **Clients** or **Inbox**. Choose **Add client** for a person (email) or company (domain). Use **Add follow-up** to turn a request or check-in into a task with a due date. The project header counts open follow-ups due today or overdue. Open a follow-up to work on it in the task drawer. Removing a client leaves existing tasks in place.
+- **Messages.** When a source has supplied messages, the project Inbox shows recent incoming mail and chat with matching sender addresses. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Tumnis read status stays local. Reply in your mail client.
+- **Inbox and Activity.** The Inbox also shows task proposals. Activity shows what happened in the project. **Ask the agent** sends a question to the project's agent.
 - **Search.** The Search page (`/search`), or Ctrl+K (Cmd+K on a Mac) on any screen, finds tasks and projects.
 
 ## Connect sources
+
+### Test Inbox Zero mail
+
+After deploying Inbox Zero, follow the [read-only mailbox setup](docs/plan/p3-03-inbox-zero.md). In **Settings → Connections → Connect account**, choose **Inbox Zero**, enter the HTTPS origin and the exact mailbox address, and sign in. Start with one day. **Test connection** imports mail and enables scheduled sync on success. Open **Messages** to see incoming mail from linked project clients. A live account test is still pending.
+
+### Test Granola meeting notes
+
+Run the API and worker with real adapters and set `PUBLIC_BASE_URL` to the browser address that should receive the sign-in callback. Open **Settings → Connections → Connect account**, choose **Granola**, name the connection and pick 1 to 30 days. Try one day first. Read the recording notice and acknowledge it before signing in. Confirm you are using the intended Granola account and active workspace.
+
+**Test connection** performs a real import. It saves summaries, private notes, attendee addresses and extracted actions on your server. It skips transcripts and attachments. After a successful test, the worker syncs every 30 minutes by default. Look under **Messages → Meeting notes** for the imported notes and use **Details** on the connection to adjust the interval or disconnect. This connector is ready for an account test. Its authenticated responses still need verification against Granola.
+
+### Project knowledge
 
 Everything a project knows lives in its knowledge base: documents, notes and links, searched by you and quoted to agents. Files go through a virus scan (ClamAV) before anyone reads them. Docling then reads its text and tables (scanned pages and photos through OCR) in the extract worker, whose image carries Docling's models, so extraction needs no internet access. Notes written in the editor are indexed without Docling.
 
@@ -321,7 +335,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 
 These are planned but not in this release:
 
-- **Inbox Zero, Granola and chat connectors**, matching what they bring in to your tasks, and proposal runs on it; **Google Docs** as a source. These are deferred: they wait for recorded tests against the real services, and none of them works in this release. Discord is the chosen first chat provider (an ADR, 0014, will record it); today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)). **Settings > Connections**, where these accounts will be connected, synced and signed in again, is in place, but it has no provider to connect yet. Its rules already hold: the sign-in page must use https (otherwise Tumnis says "The sign-in page is not secure (it must use https), so it was not opened."), the other OAuth endpoints must use https or plain http to a LAN address, a connection whose sync stopped half way recovers on the next sync cycle, and a settings save that crosses someone else's edit is refused (409) and the form reloads their version to edit again.
+- **Chat connectors, automated task matching and proposals, and Google Docs as a source** await tests with live services. Discord is the first planned chat provider. Today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)).
 - **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 

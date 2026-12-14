@@ -5,6 +5,9 @@
 export type LiveEntity =
   | "task"
   | "project"
+  | "message"
+  | "meeting_note"
+  | "client_expectation"
   | "review_item"
   | "settings"
   | "api_key"
@@ -37,9 +40,14 @@ export const LIVE_MAP: Record<
       "tasksGetUnattended", // its unattended queue flag (P4-04), consumed when it runs
     ],
     lists: [
+      "planningGetMeetingBrief",
       "tasksListTasks",
       "tasksListJustAdded", // the dashboard's Just added list (A1.1, decision 83)
       "tasksGetBoard",
+      "tasksListMessages",
+      "tasksListClientMessages", // a link edit or a task changes the Inbox (P3-15)
+      "tasksListClientExpectations", // a task can disappear while its reminder stays
+      "meetingsGetMeetingNote",
       "tasksListRecurrence",
       "searchSearch",
       "searchTypeaheadTasks",
@@ -47,6 +55,7 @@ export const LIVE_MAP: Record<
       "planningGetPlan", // an item's live status and blocked flag (P1-11)
       "planningGetAlternates",
       "planningGetDaySummary", // what shipped and what rolls over (P1-18)
+      "planningGetCommunicationDigest",
     ],
   },
   // A project's board, columns and agent context (P2-01) carry its id in their path:
@@ -58,6 +67,7 @@ export const LIVE_MAP: Record<
   project: {
     details: [
       "projectsGetProject",
+      "tasksListClientExpectations",
       "projectsGetProjectContext",
       "tasksGetBoard",
       "tasksGetColumns",
@@ -65,11 +75,18 @@ export const LIVE_MAP: Record<
       "projectsGetPolicy", // a saved approval policy (the policy editor, P2-05)
     ],
     lists: [
+      "planningGetMeetingBrief",
       "projectsListProjects",
+      "meetingsListMeetingNotes",
+      "meetingsGetMeetingNote",
+      "messagesGetUnreadCount",
+      "tasksListMessages",
+      "tasksListClientMessages", // shared addresses can change matches in other projects
       "searchSearch",
       "searchTypeaheadProjects",
       "coolifyListDeployStatus",
       "planningGetProjectWeek", // link edits change which events match (P1-12)
+      "planningGetCommunicationDigest",
       // P1-17: a project item's knowledge write marks its project changed (the Knowledge
       // rail); a workspace item's sends `knowledge` instead (below).
       "knowledgeListDocuments",
@@ -77,10 +94,31 @@ export const LIVE_MAP: Record<
       "knowledgeSearch",
     ],
   },
+  // A sync, purge or personal read changes all views of the same incoming records.
+  message: {
+    details: [],
+    lists: [
+      "planningGetMeetingBrief",
+      "messagesGetUnreadCount",
+      "tasksListMessages",
+      "tasksListClientMessages",
+    ],
+  },
+  // A note sync or purge can change both the list and any open meeting.
+  meeting_note: {
+    details: [],
+    lists: ["meetingsListMeetingNotes", "meetingsGetMeetingNote"],
+  },
+  // Refresh this project's Inbox and the workspace's daily check-ins.
+  client_expectation: {
+    details: ["tasksListClientExpectations"],
+    lists: ["planningGetMeetingBrief", "planningGetCommunicationDigest"],
+  },
   // The review badge (P0-18) and the review queue (P1-13).
   review_item: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "tasksGetReviewCount",
       "tasksListReview",
       "tasksListInbox", // a project's open proposals (P2-17)
@@ -91,10 +129,12 @@ export const LIVE_MAP: Record<
   settings: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "settingsGetWorkspaceSettings",
       "settingsGetSection",
       "settingsListModules",
       "settingsGetWorkingHours",
+      "planningGetCommunicationDigest",
       "planningGetDayCalendar",
       "planningGetProjectWeek",
     ],
@@ -107,6 +147,7 @@ export const LIVE_MAP: Record<
   calendar_account: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "calendarListAccounts",
       "planningGetDayCalendar",
       "planningGetProjectWeek",
@@ -133,7 +174,12 @@ export const LIVE_MAP: Record<
   // includes the workspace items, so they all refresh.
   knowledge: {
     details: [],
-    lists: ["knowledgeListDocuments", "knowledgeGetQuota", "knowledgeSearch"],
+    lists: [
+      "planningGetMeetingBrief",
+      "knowledgeListDocuments",
+      "knowledgeGetQuota",
+      "knowledgeSearch",
+    ],
   },
   // A plan published, superseded or acted on (P1-11): its path names the day, not the
   // plan, so every plan message refreshes the day's plan, its alternates and the week.
@@ -157,6 +203,8 @@ export const LIVE_MAP: Record<
 };
 
 export const NOT_LIVE = [
+  // Full message text is fetched on demand when the reader opens.
+  "messagesGetMessage",
   "healthLive",
   "healthReady",
   "auditListAudit",

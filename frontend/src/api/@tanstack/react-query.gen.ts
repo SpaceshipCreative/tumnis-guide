@@ -61,6 +61,7 @@ import {
   calendarOauthStart,
   calendarSelectCalendars,
   calendarSyncNow,
+  connectionsConsent,
   connectionsCreateConnection,
   connectionsDisconnect,
   connectionsGetConnection,
@@ -122,6 +123,11 @@ import {
   knowledgeUpdateDocument,
   knowledgeUploadDocument,
   knowledgeUseExistingFolder,
+  meetingsGetMeetingNote,
+  meetingsListMeetingNotes,
+  messagesGetMessage,
+  messagesGetUnreadCount,
+  messagesSetMessageRead,
   notificationsGetVapidPublicKey,
   notificationsSubscribe,
   notificationsUnsubscribe,
@@ -129,8 +135,10 @@ import {
   planningAcceptAll,
   planningAcceptItem,
   planningGetAlternates,
+  planningGetCommunicationDigest,
   planningGetDayCalendar,
   planningGetDaySummary,
+  planningGetMeetingBrief,
   planningGetMetricsSummary,
   planningGetPlan,
   planningGetProjectWeek,
@@ -168,7 +176,10 @@ import {
   settingsSetModule,
   speechGetClip,
   tasksAddComment,
+  tasksChangeClientExpectation,
   tasksChangeStatus,
+  tasksCreateClientExpectation,
+  tasksCreateFollowUp,
   tasksCreateTask,
   tasksDecideReview,
   tasksDeleteRecurrence,
@@ -180,9 +191,12 @@ import {
   tasksGetUnattended,
   tasksLinkContextItem,
   tasksLinkPullRequest,
+  tasksListClientExpectations,
+  tasksListClientMessages,
   tasksListComments,
   tasksListInbox,
   tasksListJustAdded,
+  tasksListMessages,
   tasksListPullRequests,
   tasksListRecurrence,
   tasksListReview,
@@ -351,6 +365,9 @@ import type {
   CalendarSyncNowData,
   CalendarSyncNowError,
   CalendarSyncNowResponse,
+  ConnectionsConsentData,
+  ConnectionsConsentError,
+  ConnectionsConsentResponse,
   ConnectionsCreateConnectionData,
   ConnectionsCreateConnectionError,
   ConnectionsCreateConnectionResponse,
@@ -530,6 +547,21 @@ import type {
   KnowledgeUseExistingFolderData,
   KnowledgeUseExistingFolderError,
   KnowledgeUseExistingFolderResponse,
+  MeetingsGetMeetingNoteData,
+  MeetingsGetMeetingNoteError,
+  MeetingsGetMeetingNoteResponse,
+  MeetingsListMeetingNotesData,
+  MeetingsListMeetingNotesError,
+  MeetingsListMeetingNotesResponse,
+  MessagesGetMessageData,
+  MessagesGetMessageError,
+  MessagesGetMessageResponse,
+  MessagesGetUnreadCountData,
+  MessagesGetUnreadCountError,
+  MessagesGetUnreadCountResponse,
+  MessagesSetMessageReadData,
+  MessagesSetMessageReadError,
+  MessagesSetMessageReadResponse,
   NotificationsGetVapidPublicKeyData,
   NotificationsGetVapidPublicKeyError,
   NotificationsGetVapidPublicKeyResponse,
@@ -548,12 +580,18 @@ import type {
   PlanningGetAlternatesData,
   PlanningGetAlternatesError,
   PlanningGetAlternatesResponse,
+  PlanningGetCommunicationDigestData,
+  PlanningGetCommunicationDigestError,
+  PlanningGetCommunicationDigestResponse,
   PlanningGetDayCalendarData,
   PlanningGetDayCalendarError,
   PlanningGetDayCalendarResponse,
   PlanningGetDaySummaryData,
   PlanningGetDaySummaryError,
   PlanningGetDaySummaryResponse,
+  PlanningGetMeetingBriefData,
+  PlanningGetMeetingBriefError,
+  PlanningGetMeetingBriefResponse,
   PlanningGetMetricsSummaryData,
   PlanningGetMetricsSummaryError,
   PlanningGetMetricsSummaryResponse,
@@ -665,9 +703,18 @@ import type {
   TasksAddCommentData,
   TasksAddCommentError,
   TasksAddCommentResponse,
+  TasksChangeClientExpectationData,
+  TasksChangeClientExpectationError,
+  TasksChangeClientExpectationResponse,
   TasksChangeStatusData,
   TasksChangeStatusError,
   TasksChangeStatusResponse,
+  TasksCreateClientExpectationData,
+  TasksCreateClientExpectationError,
+  TasksCreateClientExpectationResponse,
+  TasksCreateFollowUpData,
+  TasksCreateFollowUpError,
+  TasksCreateFollowUpResponse,
   TasksCreateTaskData,
   TasksCreateTaskError,
   TasksCreateTaskResponse,
@@ -701,6 +748,12 @@ import type {
   TasksLinkPullRequestData,
   TasksLinkPullRequestError,
   TasksLinkPullRequestResponse,
+  TasksListClientExpectationsData,
+  TasksListClientExpectationsError,
+  TasksListClientExpectationsResponse,
+  TasksListClientMessagesData,
+  TasksListClientMessagesError,
+  TasksListClientMessagesResponse,
   TasksListCommentsData,
   TasksListCommentsError,
   TasksListCommentsResponse,
@@ -710,6 +763,9 @@ import type {
   TasksListJustAddedData,
   TasksListJustAddedError,
   TasksListJustAddedResponse,
+  TasksListMessagesData,
+  TasksListMessagesError,
+  TasksListMessagesResponse,
   TasksListPullRequestsData,
   TasksListPullRequestsError,
   TasksListPullRequestsResponse,
@@ -1781,6 +1837,34 @@ export const calendarOauthStartOptions = (
     queryKey: calendarOauthStartQueryKey(options),
   });
 
+export const planningGetCommunicationDigestQueryKey = (
+  options?: Options<PlanningGetCommunicationDigestData>,
+) => createQueryKey("planningGetCommunicationDigest", options);
+
+/**
+ * Get Communication Digest
+ */
+export const planningGetCommunicationDigestOptions = (
+  options?: Options<PlanningGetCommunicationDigestData>,
+) =>
+  queryOptions<
+    PlanningGetCommunicationDigestResponse,
+    PlanningGetCommunicationDigestError,
+    PlanningGetCommunicationDigestResponse,
+    ReturnType<typeof planningGetCommunicationDigestQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await planningGetCommunicationDigest({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: planningGetCommunicationDigestQueryKey(options),
+  });
+
 export const connectionsListConnectionsQueryKey = (
   options?: Options<ConnectionsListConnectionsData>,
 ) => createQueryKey("connectionsListConnections", options);
@@ -1966,6 +2050,33 @@ export const connectionsUpdateConnectionMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await connectionsUpdateConnection({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Consent
+ */
+export const connectionsConsentMutation = (
+  options?: Partial<Options<ConnectionsConsentData>>,
+): UseMutationOptions<
+  ConnectionsConsentResponse,
+  ConnectionsConsentError,
+  Options<ConnectionsConsentData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    ConnectionsConsentResponse,
+    ConnectionsConsentError,
+    Options<ConnectionsConsentData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await connectionsConsent({
         ...options,
         ...fnOptions,
         throwOnError: true,
@@ -3934,6 +4045,279 @@ export const knowledgeSearchInfiniteOptions = (
   return opts as Omit<typeof opts, "initialData">;
 };
 
+export const meetingsListMeetingNotesQueryKey = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) => createQueryKey("meetingsListMeetingNotes", options);
+
+/**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotesOptions = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) =>
+  queryOptions<
+    MeetingsListMeetingNotesResponse,
+    MeetingsListMeetingNotesError,
+    MeetingsListMeetingNotesResponse,
+    ReturnType<typeof meetingsListMeetingNotesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await meetingsListMeetingNotes({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: meetingsListMeetingNotesQueryKey(options),
+  });
+
+export const meetingsListMeetingNotesInfiniteQueryKey = (
+  options?: Options<MeetingsListMeetingNotesData>,
+): QueryKey<Options<MeetingsListMeetingNotesData>> =>
+  createQueryKey("meetingsListMeetingNotes", options, true);
+
+/**
+ * List Meeting Notes
+ */
+export const meetingsListMeetingNotesInfiniteOptions = (
+  options?: Options<MeetingsListMeetingNotesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    MeetingsListMeetingNotesResponse,
+    MeetingsListMeetingNotesError,
+    InfiniteData<MeetingsListMeetingNotesResponse>,
+    QueryKey<Options<MeetingsListMeetingNotesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<MeetingsListMeetingNotesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<MeetingsListMeetingNotesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await meetingsListMeetingNotes({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: meetingsListMeetingNotesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+export const meetingsGetMeetingNoteQueryKey = (
+  options: Options<MeetingsGetMeetingNoteData>,
+) => createQueryKey("meetingsGetMeetingNote", options);
+
+/**
+ * Get Meeting Note
+ */
+export const meetingsGetMeetingNoteOptions = (
+  options: Options<MeetingsGetMeetingNoteData>,
+) =>
+  queryOptions<
+    MeetingsGetMeetingNoteResponse,
+    MeetingsGetMeetingNoteError,
+    MeetingsGetMeetingNoteResponse,
+    ReturnType<typeof meetingsGetMeetingNoteQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await meetingsGetMeetingNote({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: meetingsGetMeetingNoteQueryKey(options),
+  });
+
+export const tasksListMessagesQueryKey = (
+  options?: Options<TasksListMessagesData>,
+) => createQueryKey("tasksListMessages", options);
+
+/**
+ * List Messages
+ */
+export const tasksListMessagesOptions = (
+  options?: Options<TasksListMessagesData>,
+) =>
+  queryOptions<
+    TasksListMessagesResponse,
+    TasksListMessagesError,
+    TasksListMessagesResponse,
+    ReturnType<typeof tasksListMessagesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListMessages({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListMessagesQueryKey(options),
+  });
+
+export const tasksListMessagesInfiniteQueryKey = (
+  options?: Options<TasksListMessagesData>,
+): QueryKey<Options<TasksListMessagesData>> =>
+  createQueryKey("tasksListMessages", options, true);
+
+/**
+ * List Messages
+ */
+export const tasksListMessagesInfiniteOptions = (
+  options?: Options<TasksListMessagesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListMessagesResponse,
+    TasksListMessagesError,
+    InfiniteData<TasksListMessagesResponse>,
+    QueryKey<Options<TasksListMessagesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListMessagesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListMessagesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListMessages({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListMessagesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+export const messagesGetUnreadCountQueryKey = (
+  options?: Options<MessagesGetUnreadCountData>,
+) => createQueryKey("messagesGetUnreadCount", options);
+
+/**
+ * Get Unread Count
+ */
+export const messagesGetUnreadCountOptions = (
+  options?: Options<MessagesGetUnreadCountData>,
+) =>
+  queryOptions<
+    MessagesGetUnreadCountResponse,
+    MessagesGetUnreadCountError,
+    MessagesGetUnreadCountResponse,
+    ReturnType<typeof messagesGetUnreadCountQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await messagesGetUnreadCount({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: messagesGetUnreadCountQueryKey(options),
+  });
+
+export const messagesGetMessageQueryKey = (
+  options: Options<MessagesGetMessageData>,
+) => createQueryKey("messagesGetMessage", options);
+
+/**
+ * Get Message
+ */
+export const messagesGetMessageOptions = (
+  options: Options<MessagesGetMessageData>,
+) =>
+  queryOptions<
+    MessagesGetMessageResponse,
+    MessagesGetMessageError,
+    MessagesGetMessageResponse,
+    ReturnType<typeof messagesGetMessageQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await messagesGetMessage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: messagesGetMessageQueryKey(options),
+  });
+
+/**
+ * Set Message Read
+ */
+export const messagesSetMessageReadMutation = (
+  options?: Partial<Options<MessagesSetMessageReadData>>,
+): UseMutationOptions<
+  MessagesSetMessageReadResponse,
+  MessagesSetMessageReadError,
+  Options<MessagesSetMessageReadData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    MessagesSetMessageReadResponse,
+    MessagesSetMessageReadError,
+    Options<MessagesSetMessageReadData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await messagesSetMessageRead({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
 /**
  * Record App Open
  */
@@ -3987,6 +4371,34 @@ export const planningGetMetricsSummaryOptions = (
       return data;
     },
     queryKey: planningGetMetricsSummaryQueryKey(options),
+  });
+
+export const planningGetMeetingBriefQueryKey = (
+  options: Options<PlanningGetMeetingBriefData>,
+) => createQueryKey("planningGetMeetingBrief", options);
+
+/**
+ * Get Meeting Brief
+ */
+export const planningGetMeetingBriefOptions = (
+  options: Options<PlanningGetMeetingBriefData>,
+) =>
+  queryOptions<
+    PlanningGetMeetingBriefResponse,
+    PlanningGetMeetingBriefError,
+    PlanningGetMeetingBriefResponse,
+    ReturnType<typeof planningGetMeetingBriefQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await planningGetMeetingBrief({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: planningGetMeetingBriefQueryKey(options),
   });
 
 /**
@@ -4687,6 +5099,222 @@ export const knowledgeGetBriefOptions = (
     queryKey: knowledgeGetBriefQueryKey(options),
   });
 
+export const tasksListClientExpectationsQueryKey = (
+  options: Options<TasksListClientExpectationsData>,
+) => createQueryKey("tasksListClientExpectations", options);
+
+/**
+ * List Client Expectations
+ */
+export const tasksListClientExpectationsOptions = (
+  options: Options<TasksListClientExpectationsData>,
+) =>
+  queryOptions<
+    TasksListClientExpectationsResponse,
+    TasksListClientExpectationsError,
+    TasksListClientExpectationsResponse,
+    ReturnType<typeof tasksListClientExpectationsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListClientExpectations({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListClientExpectationsQueryKey(options),
+  });
+
+export const tasksListClientExpectationsInfiniteQueryKey = (
+  options: Options<TasksListClientExpectationsData>,
+): QueryKey<Options<TasksListClientExpectationsData>> =>
+  createQueryKey("tasksListClientExpectations", options, true);
+
+/**
+ * List Client Expectations
+ */
+export const tasksListClientExpectationsInfiniteOptions = (
+  options: Options<TasksListClientExpectationsData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListClientExpectationsResponse,
+    TasksListClientExpectationsError,
+    InfiniteData<TasksListClientExpectationsResponse>,
+    QueryKey<Options<TasksListClientExpectationsData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListClientExpectationsData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListClientExpectationsData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListClientExpectations({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListClientExpectationsInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
+/**
+ * Create Client Expectation
+ */
+export const tasksCreateClientExpectationMutation = (
+  options?: Partial<Options<TasksCreateClientExpectationData>>,
+): UseMutationOptions<
+  TasksCreateClientExpectationResponse,
+  TasksCreateClientExpectationError,
+  Options<TasksCreateClientExpectationData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksCreateClientExpectationResponse,
+    TasksCreateClientExpectationError,
+    Options<TasksCreateClientExpectationData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksCreateClientExpectation({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Change Client Expectation
+ */
+export const tasksChangeClientExpectationMutation = (
+  options?: Partial<Options<TasksChangeClientExpectationData>>,
+): UseMutationOptions<
+  TasksChangeClientExpectationResponse,
+  TasksChangeClientExpectationError,
+  Options<TasksChangeClientExpectationData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksChangeClientExpectationResponse,
+    TasksChangeClientExpectationError,
+    Options<TasksChangeClientExpectationData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksChangeClientExpectation({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const tasksListClientMessagesQueryKey = (
+  options: Options<TasksListClientMessagesData>,
+) => createQueryKey("tasksListClientMessages", options);
+
+/**
+ * List Client Messages
+ */
+export const tasksListClientMessagesOptions = (
+  options: Options<TasksListClientMessagesData>,
+) =>
+  queryOptions<
+    TasksListClientMessagesResponse,
+    TasksListClientMessagesError,
+    TasksListClientMessagesResponse,
+    ReturnType<typeof tasksListClientMessagesQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksListClientMessages({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksListClientMessagesQueryKey(options),
+  });
+
+export const tasksListClientMessagesInfiniteQueryKey = (
+  options: Options<TasksListClientMessagesData>,
+): QueryKey<Options<TasksListClientMessagesData>> =>
+  createQueryKey("tasksListClientMessages", options, true);
+
+/**
+ * List Client Messages
+ */
+export const tasksListClientMessagesInfiniteOptions = (
+  options: Options<TasksListClientMessagesData>,
+) => {
+  const opts = infiniteQueryOptions<
+    TasksListClientMessagesResponse,
+    TasksListClientMessagesError,
+    InfiniteData<TasksListClientMessagesResponse>,
+    QueryKey<Options<TasksListClientMessagesData>>,
+    | string
+    | null
+    | Pick<
+        QueryKey<Options<TasksListClientMessagesData>>[0],
+        "body" | "headers" | "path" | "query"
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<TasksListClientMessagesData>>[0],
+          "body" | "headers" | "path" | "query"
+        > =
+          typeof pageParam === "object"
+            ? pageParam
+            : {
+                query: {
+                  cursor: pageParam,
+                },
+              };
+        const params = createInfiniteParams(queryKey, page);
+        const { data } = await tasksListClientMessages({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      },
+      queryKey: tasksListClientMessagesInfiniteQueryKey(options),
+    },
+  );
+  return opts as Omit<typeof opts, "initialData">;
+};
+
 export const tasksGetColumnsQueryKey = (
   options: Options<TasksGetColumnsData>,
 ) => createQueryKey("tasksGetColumns", options);
@@ -4773,6 +5401,33 @@ export const projectsGetProjectContextOptions = (
     },
     queryKey: projectsGetProjectContextQueryKey(options),
   });
+
+/**
+ * Create Follow Up
+ */
+export const tasksCreateFollowUpMutation = (
+  options?: Partial<Options<TasksCreateFollowUpData>>,
+): UseMutationOptions<
+  TasksCreateFollowUpResponse,
+  TasksCreateFollowUpError,
+  Options<TasksCreateFollowUpData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksCreateFollowUpResponse,
+    TasksCreateFollowUpError,
+    Options<TasksCreateFollowUpData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksCreateFollowUp({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
 
 export const tasksListInboxQueryKey = (options: Options<TasksListInboxData>) =>
   createQueryKey("tasksListInbox", options);

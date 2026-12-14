@@ -33,6 +33,7 @@ from tumnis.modules.github import api as github
 from tumnis.modules.tasks import api
 from tumnis.modules.tasks.payloads import (
     DOC_BODY_MAX_BYTES,
+    ClientExpectationChangedV1,
     ContextItemLinkedV1,
     HumanDecidedV1,
     ReviewItemAddedV1,
@@ -53,6 +54,7 @@ from tumnis.modules.tasks.review import (
 
 __all__ = [
     "DOC_BODY_MAX_BYTES",
+    "ClientExpectationChangedV1",
     "ContextItemLinkedV1",
     "HumanDecidedV1",
     "ReviewItemAddedV1",

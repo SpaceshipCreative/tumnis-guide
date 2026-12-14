@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from tests.fixtures import Fakes, WorkspaceHandle
     from tumnis.core.clock import FixedClock
     from tumnis.modules.integrations.adapters.fake_oauth import FakeOAuthServer
+    from tumnis.modules.integrations.tests.integration import _triage
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +29,11 @@ def _core_db_on_the_test_database(request: pytest.FixtureRequest) -> None:
     at the same database again after this runs (autouse goes first)."""
     if "db" not in request.fixturenames:
         return
+    if "dbos" in request.fixturenames:
+        # Mirror the worker, including the review subscribers, even when
+        # this process has not yet used the app or the fakes fixture.
+        import tumnis.wiring  # noqa: F401, PLC0415
+
     from tumnis.core import db as core_db  # noqa: PLC0415
 
     db: DbUrls = request.getfixturevalue("db")
@@ -57,3 +63,18 @@ def oauth_server(fakes: Fakes, clock: FixedClock) -> Iterator[FakeOAuthServer]:
     server: FakeOAuthServer = fakes.oauth_server
     with wired(clock, oauth=server):
         yield server
+
+
+@pytest.fixture
+def inbox(
+    app_db: DbUrls, workspace: WorkspaceHandle, clock: FixedClock, fakes: Fakes
+) -> Iterator[_triage.Inbox]:
+    from tumnis.modules.decisions import api as decisions  # noqa: PLC0415
+    from tumnis.modules.integrations.tests.integration import _triage  # noqa: PLC0415
+
+    try:
+        yield _triage.Inbox(
+            app_db, workspace, clock, fakes["decisions.jev"], fakes["decisions.vllm"]
+        )
+    finally:
+        decisions.use_providers(None)

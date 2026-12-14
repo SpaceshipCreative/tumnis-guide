@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as LoginRouteImport } from "./routes/login";
+import { Route as MessagesRouteImport } from "./routes/messages";
 import { Route as ReviewRouteImport } from "./routes/review";
 import { Route as SearchRouteImport } from "./routes/search";
 import { Route as SetupRouteImport } from "./routes/setup";
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: "/login",
   path: "/login",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const MessagesRoute = MessagesRouteImport.update({
+  id: "/messages",
+  path: "/messages",
   getParentRoute: () => rootRouteImport,
 } as any);
 const ReviewRoute = ReviewRouteImport.update({
@@ -68,6 +74,7 @@ const SettingsSectionRoute = SettingsSectionRouteImport.update({
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/login": typeof LoginRoute;
+  "/messages": typeof MessagesRoute;
   "/review": typeof ReviewRoute;
   "/search": typeof SearchRoute;
   "/setup": typeof SetupRoute;
@@ -79,6 +86,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
   "/login": typeof LoginRoute;
+  "/messages": typeof MessagesRoute;
   "/review": typeof ReviewRoute;
   "/search": typeof SearchRoute;
   "/setup": typeof SetupRoute;
@@ -91,6 +99,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
   "/login": typeof LoginRoute;
+  "/messages": typeof MessagesRoute;
   "/review": typeof ReviewRoute;
   "/search": typeof SearchRoute;
   "/setup": typeof SetupRoute;
@@ -104,6 +113,7 @@ export interface FileRouteTypes {
   fullPaths:
     | "/"
     | "/login"
+    | "/messages"
     | "/review"
     | "/search"
     | "/setup"
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
   to:
     | "/"
     | "/login"
+    | "/messages"
     | "/review"
     | "/search"
     | "/setup"
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | "__root__"
     | "/"
     | "/login"
+    | "/messages"
     | "/review"
     | "/search"
     | "/setup"
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   LoginRoute: typeof LoginRoute;
+  MessagesRoute: typeof MessagesRoute;
   ReviewRoute: typeof ReviewRoute;
   SearchRoute: typeof SearchRoute;
   SetupRoute: typeof SetupRoute;
@@ -161,6 +174,13 @@ declare module "@tanstack/react-router" {
       path: "/login";
       fullPath: "/login";
       preLoaderRoute: typeof LoginRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/messages": {
+      id: "/messages";
+      path: "/messages";
+      fullPath: "/messages";
+      preLoaderRoute: typeof MessagesRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/review": {
@@ -218,6 +238,7 @@ declare module "@tanstack/react-router" {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  MessagesRoute: MessagesRoute,
   ReviewRoute: ReviewRoute,
   SearchRoute: SearchRoute,
   SetupRoute: SetupRoute,

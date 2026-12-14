@@ -45,6 +45,14 @@ class TaskDoc(BaseModel):
     updated_at: datetime | None = None  # P0-20: the change's time (the event's occurred_at)
 
 
+@event_type("client_expectation.changed", 1)
+class ClientExpectationChangedV1(EventPayload):
+    event_name: ClassVar[str] = "client_expectation.changed"
+    schema_version: Literal[1] = 1
+    expectation_id: UUID
+    project_id: UUID
+
+
 @event_type("task.created", 1)
 class TaskCreatedV1(EventPayload):
     event_name: ClassVar[str] = "task.created"

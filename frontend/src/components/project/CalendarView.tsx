@@ -48,6 +48,7 @@ import { zPlanItemOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import { useIsLaptop } from "../../lib/media";
 import { queryId } from "../../lib/task-cache";
+import { MeetingBriefButton } from "../messages/MeetingBriefButton";
 import {
   addDays,
   blockFrom,
@@ -224,6 +225,14 @@ export function CalendarView({ projectId, week, onWeek }: CalendarViewProps) {
           Calendar
         </h2>
         <span className="text-sm text-muted">Week of {shortDate(week)}</span>
+        {query.data && !query.isPlaceholderData && (
+          <MeetingBriefButton
+            events={query.data.days.flatMap((day) =>
+              day.events.filter((event) => event.matched),
+            )}
+            timezone={query.data.timezone}
+          />
+        )}
         <div className="ml-auto flex gap-1">
           <button
             type="button"

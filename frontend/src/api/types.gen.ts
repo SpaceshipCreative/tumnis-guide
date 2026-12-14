@@ -400,6 +400,24 @@ export type BoardOut = {
 };
 
 /**
+ * BriefSource
+ */
+export type BriefSource = {
+  /**
+   * Body Md
+   */
+  body_md: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Updated At
+   */
+  updated_at: string;
+};
+
+/**
  * CalendarAccountOut
  */
 export type CalendarAccountOut = {
@@ -560,6 +578,178 @@ export type CardOut = {
 };
 
 /**
+ * ClientExpectationChange
+ */
+export type ClientExpectationChange = {
+  /**
+   * Action
+   */
+  action: "check_later" | "receive" | "cancel";
+  /**
+   * Check In On
+   */
+  check_in_on?: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * ClientExpectationCreate
+ */
+export type ClientExpectationCreate = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+};
+
+/**
+ * ClientExpectationOut
+ */
+export type ClientExpectationOut = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Status
+   */
+  status: "waiting" | "received" | "cancelled";
+  /**
+   * Task Id
+   */
+  task_id: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * ClientMessage
+ *
+ * An inbound preview for the signed-in owner. No HTML or attachment data.
+ */
+export type ClientMessage = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * From Addr
+   */
+  from_addr: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Is Read
+   */
+  is_read?: boolean;
+  /**
+   * Preview
+   */
+  preview: string | null;
+  /**
+   * Project Id
+   */
+  project_id?: string | null;
+  /**
+   * Project Name
+   */
+  project_name?: string | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+  /**
+   * Received At
+   */
+  received_at: string;
+  /**
+   * Subject
+   */
+  subject: string | null;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+};
+
+/**
+ * ClientPromise
+ */
+export type ClientPromise = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Due On
+   */
+  due_on: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * ColumnIn
  */
 export type ColumnIn = {
@@ -659,6 +849,36 @@ export type CommentOut = {
    * Version
    */
   version: number;
+};
+
+/**
+ * CommunicationDigest
+ */
+export type CommunicationDigest = {
+  /**
+   * Check Ins
+   */
+  check_ins: Array<DueCheckIn>;
+  /**
+   * Day
+   */
+  day: string;
+  /**
+   * Is Workday
+   */
+  is_workday: boolean;
+  /**
+   * Promises
+   */
+  promises: Array<DuePromise>;
+  /**
+   * Refresh At
+   */
+  refresh_at: string;
+  /**
+   * Reply Status
+   */
+  reply_status: "unavailable";
 };
 
 /**
@@ -827,6 +1047,10 @@ export type DayEventOut = {
    * End
    */
   end: string;
+  /**
+   * Id
+   */
+  id?: string | null;
   /**
    * Start
    */
@@ -1338,6 +1562,90 @@ export type DocumentVersionOut = {
 };
 
 /**
+ * DueCheckIn
+ */
+export type DueCheckIn = {
+  /**
+   * Check In On
+   */
+  check_in_on: string;
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Expected Response
+   */
+  expected_response: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Requested On
+   */
+  requested_on: string;
+  /**
+   * Source Url
+   */
+  source_url?: string | null;
+  /**
+   * Status
+   */
+  status: "waiting" | "received" | "cancelled";
+  /**
+   * Task Id
+   */
+  task_id: string | null;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * DuePromise
+ */
+export type DuePromise = {
+  /**
+   * Contact Name
+   */
+  contact_name: string;
+  /**
+   * Due On
+   */
+  due_on: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * EstimateBody
  */
 export type EstimateBody = {
@@ -1612,6 +1920,29 @@ export type FolderRule = {
    * Project Id
    */
   project_id: string;
+};
+
+/**
+ * FollowUpIn
+ */
+export type FollowUpIn = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Due On
+   */
+  due_on: string;
+  meeting?: MeetingActionRef | null;
+  /**
+   * Message Id
+   */
+  message_id?: string | null;
+  /**
+   * Title
+   */
+  title: string;
 };
 
 /**
@@ -2212,6 +2543,211 @@ export type McpServerInfo = {
 };
 
 /**
+ * MeetingAction
+ */
+export type MeetingAction = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Task Id
+   */
+  task_id?: string | null;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
+ * MeetingActionRef
+ */
+export type MeetingActionRef = {
+  /**
+   * Action Id
+   */
+  action_id: string;
+  /**
+   * Note Id
+   */
+  note_id: string;
+};
+
+/**
+ * MeetingBrief
+ */
+export type MeetingBrief = {
+  /**
+   * Attendees
+   */
+  attendees: Array<string>;
+  /**
+   * Choices
+   */
+  choices: Array<MeetingProject>;
+  /**
+   * End
+   */
+  end: string;
+  /**
+   * Event Id
+   */
+  event_id: string;
+  material: MeetingMaterial | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Timezone
+   */
+  timezone: string;
+  /**
+   * Title
+   */
+  title: string | null;
+};
+
+/**
+ * MeetingDetails
+ */
+export type MeetingDetails = {
+  /**
+   * Action Items
+   */
+  action_items: Array<string>;
+  /**
+   * Attendees
+   */
+  attendees: Array<string>;
+  /**
+   * Body Text
+   */
+  body_text: string | null;
+  follow_up?: MeetingFollowUp | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+};
+
+/**
+ * MeetingFollowUp
+ */
+export type MeetingFollowUp = {
+  /**
+   * Actions
+   */
+  actions: Array<MeetingAction>;
+  /**
+   * Contacts
+   */
+  contacts: Array<string>;
+  /**
+   * Project Id
+   */
+  project_id: string;
+};
+
+/**
+ * MeetingMaterial
+ */
+export type MeetingMaterial = {
+  brief: BriefSource | null;
+  /**
+   * Decisions
+   */
+  decisions: Array<ReviewExcerpt>;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Promises
+   */
+  promises: Array<ClientPromise>;
+  /**
+   * Questions
+   */
+  questions: Array<ReviewExcerpt>;
+  /**
+   * Requests
+   */
+  requests: Array<ClientExpectationOut>;
+  /**
+   * Threads
+   */
+  threads: Array<ClientMessage>;
+};
+
+/**
+ * MeetingPreview
+ */
+export type MeetingPreview = {
+  /**
+   * Action Count
+   */
+  action_count: number;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Occurred At
+   */
+  occurred_at: string;
+  /**
+   * Project Id
+   */
+  project_id?: string | null;
+  /**
+   * Project Name
+   */
+  project_name?: string | null;
+  /**
+   * Provider
+   */
+  provider: string;
+  /**
+   * Title
+   */
+  title: string | null;
+};
+
+/**
+ * MeetingProject
+ */
+export type MeetingProject = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
+ * MessageBody
+ */
+export type MessageBody = {
+  /**
+   * Body Text
+   */
+  body_text: string | null;
+};
+
+/**
  * MetricOut
  *
  * One PRD success metric: its value over the range (null while there is no data), its
@@ -2519,6 +3055,34 @@ export type PageAuditEntry = {
 };
 
 /**
+ * Page[ClientExpectationOut]
+ */
+export type PageClientExpectationOut = {
+  /**
+   * Items
+   */
+  items: Array<ClientExpectationOut>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
+ * Page[ClientMessage]
+ */
+export type PageClientMessage = {
+  /**
+   * Items
+   */
+  items: Array<ClientMessage>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
  * Page[CommentOut]
  */
 export type PageCommentOut = {
@@ -2582,6 +3146,20 @@ export type PageKnowledgeHit = {
    * Items
    */
   items: Array<KnowledgeHit>;
+  /**
+   * Next Cursor
+   */
+  next_cursor: string | null;
+};
+
+/**
+ * Page[MeetingPreview]
+ */
+export type PageMeetingPreview = {
+  /**
+   * Items
+   */
+  items: Array<MeetingPreview>;
   /**
    * Next Cursor
    */
@@ -3575,6 +4153,10 @@ export type ProjectLinkIn = {
    */
   kind: "person" | "domain" | "repo" | "coolify_app";
   /**
+   * Name
+   */
+  name?: string | null;
+  /**
    * Value
    */
   value: string;
@@ -4049,6 +4631,16 @@ export type Quota = {
 };
 
 /**
+ * ReadState
+ */
+export type ReadState = {
+  /**
+   * Is Read
+   */
+  is_read: boolean;
+};
+
+/**
  * RecurrenceIn
  *
  * `PUT /v1/tasks/{id}/recurrence`: a preset or a 5-field cron (never both), the
@@ -4417,6 +5009,32 @@ export type ReviewCountOut = {
    * Count
    */
   count: number;
+};
+
+/**
+ * ReviewExcerpt
+ */
+export type ReviewExcerpt = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Run Id
+   */
+  run_id: string;
+  /**
+   * Task Id
+   */
+  task_id: string;
+  /**
+   * Text
+   */
+  text: string;
 };
 
 /**
@@ -5492,6 +6110,10 @@ export type TaskOut = {
    */
   change_id: string | null;
   /**
+   * Client Contact
+   */
+  client_contact: string | null;
+  /**
    * Column Id
    */
   column_id: string | null;
@@ -5838,6 +6460,10 @@ export type TaskWithLayoutOut = {
    * Change Id
    */
   change_id: string | null;
+  /**
+   * Client Contact
+   */
+  client_contact: string | null;
   /**
    * Column Id
    */
@@ -6303,6 +6929,16 @@ export type UndoIn = {
 };
 
 /**
+ * UnreadCount
+ */
+export type UnreadCount = {
+  /**
+   * Count
+   */
+  count: number;
+};
+
+/**
  * UploadAccepted
  */
 export type UploadAccepted = {
@@ -6597,6 +7233,10 @@ export type WeekEventOut = {
    * End
    */
   end: string;
+  /**
+   * Id
+   */
+  id?: string | null;
   /**
    * Matched
    */
@@ -8276,6 +8916,61 @@ export type CalendarOauthStartResponses = {
 export type CalendarOauthStartResponse =
   CalendarOauthStartResponses[keyof CalendarOauthStartResponses];
 
+export type PlanningGetCommunicationDigestData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/v1/communication-digest";
+};
+
+export type PlanningGetCommunicationDigestErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type PlanningGetCommunicationDigestError =
+  PlanningGetCommunicationDigestErrors[keyof PlanningGetCommunicationDigestErrors];
+
+export type PlanningGetCommunicationDigestResponses = {
+  /**
+   * Successful Response
+   */
+  200: CommunicationDigest;
+};
+
+export type PlanningGetCommunicationDigestResponse =
+  PlanningGetCommunicationDigestResponses[keyof PlanningGetCommunicationDigestResponses];
+
 export type ConnectionsListConnectionsData = {
   body?: never;
   path?: never;
@@ -8686,6 +9381,66 @@ export type ConnectionsUpdateConnectionResponses = {
 
 export type ConnectionsUpdateConnectionResponse =
   ConnectionsUpdateConnectionResponses[keyof ConnectionsUpdateConnectionResponses];
+
+export type ConnectionsConsentData = {
+  body?: never;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: string;
+  };
+  query?: never;
+  url: "/v1/connections/{connection_id}/consent";
+};
+
+export type ConnectionsConsentErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type ConnectionsConsentError =
+  ConnectionsConsentErrors[keyof ConnectionsConsentErrors];
+
+export type ConnectionsConsentResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConnectionOut;
+};
+
+export type ConnectionsConsentResponse =
+  ConnectionsConsentResponses[keyof ConnectionsConsentResponses];
 
 export type ConnectionsStartOauthData = {
   body?: never;
@@ -12280,6 +13035,373 @@ export type KnowledgeSearchResponses = {
 export type KnowledgeSearchResponse =
   KnowledgeSearchResponses[keyof KnowledgeSearchResponses];
 
+export type MeetingsListMeetingNotesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/meeting-notes";
+};
+
+export type MeetingsListMeetingNotesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MeetingsListMeetingNotesError =
+  MeetingsListMeetingNotesErrors[keyof MeetingsListMeetingNotesErrors];
+
+export type MeetingsListMeetingNotesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageMeetingPreview;
+};
+
+export type MeetingsListMeetingNotesResponse =
+  MeetingsListMeetingNotesResponses[keyof MeetingsListMeetingNotesResponses];
+
+export type MeetingsGetMeetingNoteData = {
+  body?: never;
+  path: {
+    /**
+     * Note Id
+     */
+    note_id: string;
+  };
+  query?: never;
+  url: "/v1/meeting-notes/{note_id}";
+};
+
+export type MeetingsGetMeetingNoteErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MeetingsGetMeetingNoteError =
+  MeetingsGetMeetingNoteErrors[keyof MeetingsGetMeetingNoteErrors];
+
+export type MeetingsGetMeetingNoteResponses = {
+  /**
+   * Successful Response
+   */
+  200: MeetingDetails;
+};
+
+export type MeetingsGetMeetingNoteResponse =
+  MeetingsGetMeetingNoteResponses[keyof MeetingsGetMeetingNoteResponses];
+
+export type TasksListMessagesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Unread Only
+     */
+    unread_only?: boolean;
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/messages";
+};
+
+export type TasksListMessagesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListMessagesError =
+  TasksListMessagesErrors[keyof TasksListMessagesErrors];
+
+export type TasksListMessagesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientMessage;
+};
+
+export type TasksListMessagesResponse =
+  TasksListMessagesResponses[keyof TasksListMessagesResponses];
+
+export type MessagesGetUnreadCountData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/v1/messages/unread-count";
+};
+
+export type MessagesGetUnreadCountErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesGetUnreadCountError =
+  MessagesGetUnreadCountErrors[keyof MessagesGetUnreadCountErrors];
+
+export type MessagesGetUnreadCountResponses = {
+  /**
+   * Successful Response
+   */
+  200: UnreadCount;
+};
+
+export type MessagesGetUnreadCountResponse =
+  MessagesGetUnreadCountResponses[keyof MessagesGetUnreadCountResponses];
+
+export type MessagesGetMessageData = {
+  body?: never;
+  path: {
+    /**
+     * Message Id
+     */
+    message_id: string;
+  };
+  query?: never;
+  url: "/v1/messages/{message_id}";
+};
+
+export type MessagesGetMessageErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesGetMessageError =
+  MessagesGetMessageErrors[keyof MessagesGetMessageErrors];
+
+export type MessagesGetMessageResponses = {
+  /**
+   * Successful Response
+   */
+  200: MessageBody;
+};
+
+export type MessagesGetMessageResponse =
+  MessagesGetMessageResponses[keyof MessagesGetMessageResponses];
+
+export type MessagesSetMessageReadData = {
+  body: ReadState;
+  path: {
+    /**
+     * Message Id
+     */
+    message_id: string;
+  };
+  query?: never;
+  url: "/v1/messages/{message_id}/read";
+};
+
+export type MessagesSetMessageReadErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type MessagesSetMessageReadError =
+  MessagesSetMessageReadErrors[keyof MessagesSetMessageReadErrors];
+
+export type MessagesSetMessageReadResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReadState;
+};
+
+export type MessagesSetMessageReadResponse =
+  MessagesSetMessageReadResponses[keyof MessagesSetMessageReadResponses];
+
 export type PlanningRecordAppOpenData = {
   body?: never;
   path?: never;
@@ -12398,6 +13520,71 @@ export type PlanningGetMetricsSummaryResponses = {
 
 export type PlanningGetMetricsSummaryResponse =
   PlanningGetMetricsSummaryResponses[keyof PlanningGetMetricsSummaryResponses];
+
+export type PlanningGetMeetingBriefData = {
+  body?: never;
+  path: {
+    /**
+     * Event Id
+     */
+    event_id: string;
+  };
+  query?: {
+    /**
+     * Project Id
+     */
+    project_id?: string | null;
+  };
+  url: "/v1/plan/meetings/{event_id}/brief";
+};
+
+export type PlanningGetMeetingBriefErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type PlanningGetMeetingBriefError =
+  PlanningGetMeetingBriefErrors[keyof PlanningGetMeetingBriefErrors];
+
+export type PlanningGetMeetingBriefResponses = {
+  /**
+   * Successful Response
+   */
+  200: MeetingBrief;
+};
+
+export type PlanningGetMeetingBriefResponse =
+  PlanningGetMeetingBriefResponses[keyof PlanningGetMeetingBriefResponses];
 
 export type PlanningReplanData = {
   body: ReplanIn;
@@ -12711,7 +13898,12 @@ export type PlanningGetDayCalendarData = {
      */
     day: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Include Event Ids
+     */
+    include_event_ids?: boolean;
+  };
   url: "/v1/plan/{day}/calendar";
 };
 
@@ -13696,6 +14888,268 @@ export type KnowledgeGetBriefResponses = {
 export type KnowledgeGetBriefResponse =
   KnowledgeGetBriefResponses[keyof KnowledgeGetBriefResponses];
 
+export type TasksListClientExpectationsData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/projects/{project_id}/client-expectations";
+};
+
+export type TasksListClientExpectationsErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListClientExpectationsError =
+  TasksListClientExpectationsErrors[keyof TasksListClientExpectationsErrors];
+
+export type TasksListClientExpectationsResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientExpectationOut;
+};
+
+export type TasksListClientExpectationsResponse =
+  TasksListClientExpectationsResponses[keyof TasksListClientExpectationsResponses];
+
+export type TasksCreateClientExpectationData = {
+  body: ClientExpectationCreate;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/client-expectations";
+};
+
+export type TasksCreateClientExpectationErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksCreateClientExpectationError =
+  TasksCreateClientExpectationErrors[keyof TasksCreateClientExpectationErrors];
+
+export type TasksCreateClientExpectationResponses = {
+  /**
+   * Successful Response
+   */
+  201: ClientExpectationOut;
+};
+
+export type TasksCreateClientExpectationResponse =
+  TasksCreateClientExpectationResponses[keyof TasksCreateClientExpectationResponses];
+
+export type TasksChangeClientExpectationData = {
+  body: ClientExpectationChange;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+    /**
+     * Client Expectation Id
+     */
+    client_expectation_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/client-expectations/{client_expectation_id}";
+};
+
+export type TasksChangeClientExpectationErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksChangeClientExpectationError =
+  TasksChangeClientExpectationErrors[keyof TasksChangeClientExpectationErrors];
+
+export type TasksChangeClientExpectationResponses = {
+  /**
+   * Successful Response
+   */
+  200: ClientExpectationOut;
+};
+
+export type TasksChangeClientExpectationResponse =
+  TasksChangeClientExpectationResponses[keyof TasksChangeClientExpectationResponses];
+
+export type TasksListClientMessagesData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: {
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: "/v1/projects/{project_id}/client-messages";
+};
+
+export type TasksListClientMessagesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksListClientMessagesError =
+  TasksListClientMessagesErrors[keyof TasksListClientMessagesErrors];
+
+export type TasksListClientMessagesResponses = {
+  /**
+   * Successful Response
+   */
+  200: PageClientMessage;
+};
+
+export type TasksListClientMessagesResponse =
+  TasksListClientMessagesResponses[keyof TasksListClientMessagesResponses];
+
 export type TasksGetColumnsData = {
   body?: never;
   path: {
@@ -13880,6 +15334,66 @@ export type ProjectsGetProjectContextResponses = {
 
 export type ProjectsGetProjectContextResponse =
   ProjectsGetProjectContextResponses[keyof ProjectsGetProjectContextResponses];
+
+export type TasksCreateFollowUpData = {
+  body: FollowUpIn;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  query?: never;
+  url: "/v1/projects/{project_id}/follow-ups";
+};
+
+export type TasksCreateFollowUpErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksCreateFollowUpError =
+  TasksCreateFollowUpErrors[keyof TasksCreateFollowUpErrors];
+
+export type TasksCreateFollowUpResponses = {
+  /**
+   * Successful Response
+   */
+  201: TaskOut;
+};
+
+export type TasksCreateFollowUpResponse =
+  TasksCreateFollowUpResponses[keyof TasksCreateFollowUpResponses];
 
 export type TasksListInboxData = {
   body?: never;

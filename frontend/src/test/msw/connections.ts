@@ -17,6 +17,26 @@ import type { Recorder } from "./settings";
 export const AUTHORIZE_URL =
   "https://sign-in.example.com/authorize?client_id=demo-client&state=demo-state";
 
+const INBOX_ZERO: ProviderOut = {
+  provider: "inbox_zero",
+  kind: "email",
+  label: "Inbox Zero",
+  auth: "oauth",
+  sync_every_min: 5,
+  backfill_cap_days: null,
+  consent_notice: null,
+};
+
+const GRANOLA: ProviderOut = {
+  provider: "granola",
+  kind: "notes",
+  label: "Granola",
+  auth: "oauth",
+  sync_every_min: 30,
+  backfill_cap_days: 30,
+  consent_notice: "Granola records and summarizes meetings.",
+};
+
 export const PROVIDERS: readonly ProviderOut[] = [
   {
     provider: "fake",
@@ -82,6 +102,12 @@ export class ConnectionsFake {
   }
 
   handlers(recorder: Recorder): RequestHandler[] {
+    const services = [
+      ...[INBOX_ZERO, GRANOLA].filter((service) =>
+        this.rows.some((row) => row.provider === service.provider),
+      ),
+      ...PROVIDERS,
+    ];
     const find = (id: unknown) => this.rows.find((row) => row.id === id);
     const notFound = () =>
       HttpResponse.json(
@@ -94,14 +120,12 @@ export class ConnectionsFake {
         { status: 404 },
       );
     return [
-      http.get("*/v1/connections/providers", () =>
-        HttpResponse.json(PROVIDERS),
-      ),
+      http.get("*/v1/connections/providers", () => HttpResponse.json(services)),
       http.get("*/v1/connections", () => HttpResponse.json(this.rows)),
       http.post("*/v1/connections", async ({ request }) => {
         const sent = await recorder.record(request);
         const body = sent.body as ConnectionCreate;
-        const provider = PROVIDERS.find((p) => p.provider === body.provider);
+        const provider = services.find((p) => p.provider === body.provider);
         if (!provider) return notFound();
         const row = connectionRow({
           id: NEW_ID,

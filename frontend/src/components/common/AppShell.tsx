@@ -4,13 +4,12 @@
 // Undo toast (P0-24), all inside the quick-add host (P0-25: the offline queue, quick add,
 // search, shortcuts), the live socket (P0-22), the app-open ping (P1-18) and the focus bar (P2-15). While the drawer is open everything else is inert. Sign-in and
 // setup get the bare frame (no navigation before a session exists).
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useSelector } from "@xstate/store-react";
 
 import { PUBLIC_PATHS } from "../../lib/session";
 import { uiStore } from "../../stores/uiStore";
-import { FocusBar } from "../focus/FocusBar";
 import { QuickAddHost } from "../quickadd/QuickAddHost";
 import { AppHeader } from "./AppHeader";
 import { BottomBar } from "./BottomBar";
@@ -23,6 +22,12 @@ import { MAIN_ID, SkipLink } from "./SkipLink";
 import { UndoToast } from "./UndoToast";
 import { useAppOpenPing } from "./useAppOpenPing";
 import { useLiveSocket } from "./useLiveSocket";
+
+// Keep focus controls and speech out of the sign-in bundle. Once signed in, load
+// them alongside the page so focus interactions themselves stay synchronous.
+const FocusBar = lazy(async () => ({
+  default: (await import("../focus/FocusBar")).FocusBar,
+}));
 
 export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -47,7 +52,11 @@ export function AppShell() {
               {/* Before main, so the keyboard meets the navigation first, as on a laptop. */}
               {!bare && <BottomBar />}
               {/* The focus bar (P2-15): under the header on every signed-in page. */}
-              {!bare && <FocusBar />}
+              {!bare && (
+                <Suspense fallback={null}>
+                  <FocusBar />
+                </Suspense>
+              )}
               <main
                 id={MAIN_ID}
                 tabIndex={-1}

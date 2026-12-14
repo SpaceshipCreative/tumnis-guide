@@ -6,6 +6,7 @@
 // below; the item the `item` search param names has an accent border.
 import { useId, useState, type Ref } from "react";
 
+import { ProjectAnswer } from "./ProjectAnswer";
 import type { ReviewItemOut } from "../../api/types.gen";
 import {
   badge,
@@ -58,7 +59,8 @@ export function canOpen(item: ReviewItemOut): boolean {
 }
 
 export function editorFor(item: ReviewItemOut, mode: Mode): Editor | undefined {
-  if (mode === "answer") return ANSWER;
+  if (mode === "answer")
+    return item.kind === "project_match" ? { type: "project" } : ANSWER;
   if (mode === "edit") return slotFor(item.kind).edit;
   return undefined;
 }
@@ -213,7 +215,7 @@ export function ReviewItemCard({
     >
       <header className={CARD_HEADER}>
         <h2 id={titleId} className={CARD_TITLE}>
-          {item.target_title ?? slot.name}
+          {item.target_title ?? slot.title?.(item) ?? slot.name}
         </h2>
         {slot.tag === undefined ? (
           <span className={badge("neutral")}>{slot.name}</span>
@@ -304,6 +306,18 @@ export function ReviewItemCard({
               Cancel
             </button>
           </div>
+        )}
+
+        {editor?.type === "project" && (
+          <ProjectAnswer
+            busy={busy}
+            onPick={(project_id) => {
+              onDecide({ action: "answer", payload: { project_id } });
+            }}
+            onCancel={() => {
+              onMode("idle");
+            }}
+          />
         )}
 
         {(editor?.type === "number" || editor?.type === "text") && (

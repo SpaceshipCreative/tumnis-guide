@@ -525,6 +525,15 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Schema, files and names (P2-02) | Revisions `agents_0004` (after `agents_0003`: `agent_profiles.api_key_id`, no cross-module FK) and `auth_0006` (after `auth_0005`: `task_tokens.project_id` nullable, for a master run's workspace-scoped token, Scott decision 30); `agents/packet_builder.py` (`TaskPacket.tainted`, `block_nonce`, `policy`, `callback`; `PolicySection`, `Callback`, `TaskRunRequest` (schema `packet/task_run_request/1`), `TaskSection`, `ProjectSection`, `Passage`, `ContextBlock`, `TaskMetadata`, `EstimateSample`, `PacketInputs`, `assemble`, `build_packet`, `packet_for_caller`, `gather_inputs`, `packet_blocks`, `content_nonce`, `new_nonce`, `preamble`, `MCP_PATH`, `REST_BASE`), `agents/packet_preamble.md`; rules `Block`, `BlockSource`, `CONFUSABLE_BRACKETS`, `INVISIBLE_CONTROLS`, `escape_untrusted`, `escape_attr`, `unescape_untrusted`, `render_block`, `packet_tainted`, `truncate_utf8`, `render_task_prompt`, `RUN_TOKEN_SCOPES`, `run_token_scopes`, `NONCE_RE`, `CONTEXT_ITEM_MAX_BYTES`, `PACKET_MAX_BYTES`; api `issue_run_token`, `run_ended` (revokes the run's tokens and writes `REDACTED` over the token in the stored `run` message, decision 31), `set_profile_key`, `profile_key`, `WORKSPACE_RUN_KINDS`; `agents/mcp.py` op `get_task_packet` and caller facts `agents.profile`; route `GET /v1/tasks/{task_id}/packet` (`kind` query); `auth.api.key_scopes`, `revoke_task_tokens_for_run(..., session=)`, a revoked `tmt_` answers `token_expired`; `tasks.api.{context_item_ids, estimate_history, EstimateSample}`, `integrations.api.{ContextItemText, owned_context_item_ids, context_item_texts}`; fixtures `hostile_snippets` (`backend/fixtures/hostile/snippets.yaml`, `load_hostile_snippets`) and `fake_runner(..., strict=True)` (`strict_failures`, `callbacks`, `check_packet`); spec-guard locks `**/tests/contract/golden/**` | P2-02 |
 | Schema, files and names (P3-02) | Revisions `integrations_0003` (expand, after `integrations_0002`: `connections.account_label`, `settings jsonb`, `status_detail`, `last_success_at`, `next_sync_at`, `consent_ack_at`, `failures`; `sync_state.scope`, `page_no` and a unique index per (connection, scope); `oauth_pending.connection_id`, `workflow_id`, `iss`; SECURITY DEFINER `app.connector_sync_ages()` for /metrics) and `integrations_0004` (contract: drops `uq_sync_state_ws_connection`); `integrations/rules.py` (`ConnectionStatus`, `SyncOutcome`, `ConnectionSettings`, `ProviderLimit`, `PROVIDER_LIMITS`, `DEFAULT_SYNC_MIN`, `STATUS_TABLE`, `provider_limit`, `sync_every`, `backfill_start`, `next_sync_at`, `status_after`); `integrations/oauth_port.py` (`OAuthPort`, `OAuthServer`, `OAuthRefused`; adapter `integrations.oauth`: `adapters/oauth.py` `McpOAuthClient`, `adapters/fake_oauth.py` `FakeOAuthServer`); `adapters/mcp_client.py` (`McpSource`, `TOOL_ALLOWLISTS`, `ToolNotAllowed`); `adapters/fake_source.py` (`FakeSource`, `demo_pages`; provider `fake`, fakes only); `integrations.api` connections (`register_provider`, `ProviderSpec`, `create_connection`, `update_connection`, `disconnect`, `ConnectionTokenStorage`, `access_token`, `fetch_page`, `persist_page`, `begin_sync`, `finish_sync`, `due_connections`, `prepare_oauth`, `complete_oauth`, `sync_dedup_id`); workflows `integrations_connector_sync`, `integrations_connect_oauth` and `integrations_connector_sync_tick` (schedule `connector-sync-tick`, every minute on queue `sync`; a test tick of the same name); the `/v1/connections` routes; events `items.ingested` and `connection.auth_required`; review kind `connection_auth` and subscriber `tasks.connection_auth_review`; audit actions `connector.connected`, `connector.disconnected` and `connector.oauth_state_mismatch`; metrics `tumnis_connector_sync_age_seconds` and `tumnis_connector_items_total`; `core.ratelimit.SlidingWindows`; `docs/plan/p3-02-provider-assumptions.md` | P3-02 |
 | Shared frontend names (UI audit) | Under `frontend/src/components/`, `auth/AuthFrame.tsx` exports `AuthFrame` and `useAuthSubmission`, `common/PrimaryLink.tsx` exports `PrimaryLink`, `common/nav.ts` exports `pageName`, and `Card` takes an optional `icon`. The dashboard and project list share `ProjectMark` from `dashboard/ProjectCard.tsx`. Task lists share `STATUS_TONE` from `project/TaskRow.tsx`. The review queue uses the generated infinite query for `reviewQueueQuery`. See the [UI audit](UI-UX-AUDIT-2026-12-12.md). | DS-01, P0-13, P0-22 to P0-26, P1-13 |
+| Project clients (P3-15) | Expand revisions `projects_0003` (`project_links.name`) and `tasks_0012` (`tasks.client_contact`). Optional `ProjectLinkIn.name`, `TaskOut.client_contact`, `ClientMessage` and `FollowUpIn`. Signed-in project routes `GET /v1/projects/{project_id}/client-messages` and `POST /v1/projects/{project_id}/follow-ups`. |
+| Workspace Messages (P3-16) | `integrations_0008` adds `message_reads`. Signed-in endpoints under `/v1/messages` provide the list, `/unread-count`, `/{message_id}` text and `POST /{message_id}/read`. Live entity `message` invalidates the count and feeds. The `/messages` route and project Inbox share the message reader. `message.read_changed` signals a change without content. `GET /v1/meeting-notes` and `GET /v1/meeting-notes/{note_id}` show existing notes, refreshed by live entity `meeting_note`. |
+| Meeting follow-ups (P3-17) | `tasks_0013` adds `task_context_items.meeting_action_id`. Optional `MeetingDetails.follow_up` carries `MeetingFollowUp` with eligible contacts and `MeetingAction` records. `FollowUpIn.meeting` takes `MeetingActionRef`. `integrations.api.register_meeting_tasks` registers a batched task lookup. |
+| Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
+| Daily communication digest (P3-19) | Planning owns the session-only `GET /v1/communication-digest`, `CommunicationDigest` and `digest_calendar`. It uses `tasks.api.due_client_work` and `projects.api.client_directory`. `CommunicationSummary` and `DailyDigest` share `useCommunicationDigest` and `replyStatusLabels`. The digest and project Inbox reuse `ReminderDetails` and `DueDate`. The Messages search parameter `digest` accepts `all`, `promises` and `check-ins`. |
+| Pre-meeting briefs (P3-20) | Planning owns `meeting_candidates`, `MeetingProject`, `MeetingBrief`, `MeetingMaterial` and the session-only `GET /v1/plan/meetings/{event_id}/brief`. The day calendar supports `include_event_ids`. Sources include knowledge's `BriefSource` and tasks' `ReviewExcerpt` and `ClientPromise`. The calendar strip and project week share `MeetingBriefButton`, `MeetingBriefDialog` and `MeetingSources`. A project Inbox link with `#request-{id}` opens the corresponding client request. |
+| Inbox Zero monitoring (P3-03) | `InboxZero` and `InboxZeroFake` use `McpSource` and the existing sync queue. `mailbox.selected` validates `ConnectionSettings.extra.server_url` and `.mailbox` on create. They cannot be changed after creation. One connection has one mailbox and one cursor. The `test_pending` flag prevents scheduling until the first manual import succeeds. |
+| Communication triage (P3-06) | `integrations_0010` adds `triage_items`. The `integrations.triage_ingested` subscriber schedules `triage_item` on the `decisions` queue for each new thread head, standalone message or note revision. `matching_projects` supplies the directory. `register_assessor`, `register_triage_pause`, `register_triage_review` and `register_duplicate_check` keep dependencies acyclic. The Review queue handles `project_match` and `actionability_check`. `ProposalRequestedV1` records the triage, project and context IDs in `proposal.requested`. P3-07 consumes this handoff and can recover pending requests from original `proposal_run` rows with no `duplicate_of`. `check_duplicates(ProposalDraft, project_id)` returns `DuplicateHit` values. |
+| Granola MCP (P3-04) | `integrations_0009` adds `connections.consent_version`, `connections.test_pending` and `notes.event_id`. Integrations owns `POST /v1/connections/{connection_id}/consent`, `connector.consent_acknowledged`, `register_calendar_events`, `granola_after_meeting`, `Granola` and `GranolaFake`. `McpSource.inputs` exposes allow-listed input schemas. A first manual sync through the existing sync endpoint enables scheduled imports on success. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -587,7 +596,7 @@ This is the build manual for Tumnis v1. The summary plan (`docs/IMPLEMENTATION-P
 | C · Phase 0 · Foundation | Acceptance suite detail, M0.1 to M0.6, P0-01 to P0-30 | Weeks 1 to 4 |
 | D · Phase 1 · AI core loop | Acceptance suite detail, M1.1 to M1.7, P1-01 to P1-18 | Weeks 5 to 7 |
 | E · Phase 2 · Agent layer | Acceptance suite detail, M2.1 to M2.5, P2-01 to P2-18 | Weeks 8 to 11 |
-| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-14 | Weeks 12 to 14 |
+| F · Phase 3 · Capture | Acceptance suite detail, M3.1 to M3.3, P3-01 to P3-21 | Weeks 12 to 14 |
 | G · Phase 4 · Hardening | Acceptance suite detail, M4.1, P4-01 to P4-06 | Weeks 15 to 16 |
 | H · Schedule and capacity | Week-by-week order, effort per phase, parallel streams, critical path | Planning each week |
 | I · Risk register | Risks per WP with early signals and fallbacks | Weekly review |
@@ -15298,6 +15307,16 @@ cd ../frontend && npx vitest run src/components/settings/connections
 | Unblocks | P3-06 |
 | Traces | FR-14.9, SEC-4, Integrations: Inbox Zero |
 
+**Read-only implementation phase.** The [communication plan](plan/communication.md) starts with mailbox monitoring. See the [deployment and account test guide](plan/p3-03-inbox-zero.md). This phase covers T-P3-03-01 through 07 and 09, with the following provider limits. The connector handles confirmed thread removals in the ingest layer. Discovering deletions on a live server is pending verification. The shared source label is `email:inbox_zero`. The adapter keeps a cross-mailbox message key in each filtered raw message. Drafting, agent context tools and their parity checks remain separate future work. No write permission is requested.
+
+| Additional test | Location | Behavior |
+| --- | --- | --- |
+| T-P3-03-14 | `tests/unit/test_inbox_zero_client.py` | Pin the selected mailbox across pages. |
+| T-P3-03-15 | `tests/unit/test_inbox_zero_client.py` | Reject incomplete continuation data and mismatched mailboxes. |
+| T-P3-03-16 | `tests/integration/test_inbox_zero_sync.py` | Request read and refresh scopes only. Wait for a first manual test. |
+| T-P3-03-17 | `tests/integration/test_inbox_zero_sync.py` | Validate and lock the target origin and address. |
+| T-P3-03-18 | `frontend/src/components/settings/connections/InboxZero.test.tsx` | Require server and email and offer a test and link to Messages. |
+
 **Goal.** Sync every connected Inbox Zero mailbox into canonical Messages and Threads every 5 minutes, sanitized, tainted and idempotent, with deletions reflected; and give agents `draft_reply`, which creates a draft through Inbox Zero and can never send.
 
 **Scope.** In: the Inbox Zero `McpSource` client, the pure mapper, cursor semantics, deletion reconcile, `draft_reply` (MCP tool, REST twin, workflow), `get_context_item` for messages and threads (full use in P3-07). Out: matching and actionability (P3-06), proposals (P3-07), rules and stats tools (never called).
@@ -15458,18 +15477,18 @@ uv run pytest tests/meta/test_mcp_parity.py -q
 
 **Goal.** Pull each Granola note soon after its meeting ends, plus a periodic poll, into canonical Notes with extracted action items and a link to the matching calendar Event, respecting the Basic plan's 30-day window, and show a recording-consent notice that must be acknowledged before the connection is made.
 
-**Scope.** In: Granola client and mapper, action-item extraction, note-to-event linking rule, the post-meeting pull workflow, the periodic poll, consent notice. Out: project matching (P3-06 uses the linked event and attendees), transcripts (off by default, a per-connection setting).
+**Scope.** In: Granola client and mapper, action-item extraction, note-to-event linking rule, the post-meeting pull workflow, the periodic poll, consent notice. Out: project matching (P3-06 uses the linked event and attendees), transcripts and attachments.
 
 **Files**
 
 | Path | Change | Purpose |
 | --- | --- | --- |
-| `backend/tumnis/modules/integrations/adapters/granola/{client,mapper,connector,fake}.py` | new | Allow-list `get_account_info`, `list_meetings`, `get_meetings`, `get_meeting_transcript` (only when enabled) |
+| `backend/tumnis/modules/integrations/adapters/{granola,granola_payloads,fake_granola}.py` | new | Allow-list `get_account_info`, `list_meetings`, `get_meetings` |
 | `backend/tumnis/modules/integrations/rules.py` | edit | `extract_action_items`, `link_note_to_event`, `granola_window_start`, `post_meeting_schedule` |
 | `backend/tumnis/modules/integrations/workflows.py` | edit | `granola_after_meeting` workflow; subscriber on `calendar.synced` |
 | `backend/tumnis/modules/integrations/events.py` | edit | Subscriber registration |
-| `frontend/src/components/settings/connections/GranolaConsent.tsx` | new | Notice and acknowledgement |
-| `backend/tumnis/modules/integrations/tests/recordings/granola/*.json` | edit | `expected` blocks |
+| `frontend/src/components/settings/connections/{ConnectWizard,Connections,ConnectionDetail}.tsx` | edit | Notice, acknowledgement and initial import |
+| `backend/tumnis/modules/integrations/tests/recordings/granola/*.json` | new | Synthetic mapping examples pending P3-01 |
 
 **Interfaces**
 
@@ -15513,11 +15532,13 @@ def post_meeting_schedule(event_end: datetime, offsets: Sequence[timedelta] = PO
 
 ```python
 class GranolaCursor(Cursor):
-    since: datetime                 # newest meeting start seen minus 1 day overlap (notes are edited after meetings)
-    plan: Literal["basic", "paid", "unknown"] = "unknown"   # from get_account_info or tool availability
+    since: datetime                 # newest meeting start minus one day, bounded by the initial window
+    account: str                    # digest of the account and active workspace
+    page: str | None = None         # provider continuation while paging
+    newest: datetime | None = None  # highest meeting start seen across those pages
 ```
 
-Consent: `POST /v1/connections` for `provider="granola"` stores the connection in `pending_auth`; `POST /v1/connections/{id}/oauth/start` returns 422 `consent_required` unless `POST /v1/connections/{id}/consent` was called, which records `consent_ack_at`, the acknowledging user and the notice version, and writes audit `connector.consent_acknowledged`.
+Granola connections start in `pending_auth`. The wizard can acknowledge the recording notice in the create request. For a connection created without consent, `POST /v1/connections/{id}/consent` records it. Until then OAuth start returns 422 `consent_required`. Both paths record the actor and notice version. After sign-in the worker waits for a successful manual test before scheduling imports. The [account test notes](plan/p3-02-provider-assumptions.md) cover the conservative 30-day limit and open questions.
 
 Notice text (v1, stored with a version number): "Granola records and summarizes meetings. Before you connect it, make sure the people in your meetings know they may be recorded, as required where you and they are. Tumnis will store meeting notes on your server and send parts of them to your project agents."
 
@@ -15526,17 +15547,19 @@ Notice text (v1, stored with a version number): "Granola records and summarizes 
 | ID | Location :: name | Layer | Proves | Req |
 | --- | --- | --- | --- | --- |
 | T-P3-04-01 | `backend/tumnis/modules/integrations/tests/contract/test_granola_mapper.py::test_recordings_map_to_notes` | contract | Each recording maps to its expected Notes with attendees, body and taint | Integrations: Granola |
-| T-P3-04-02 | `backend/tumnis/modules/integrations/tests/unit/test_action_items.py::test_extracts_items_from_known_headings` | unit | Table of Markdown inputs to items, owners and due hints | Integrations: Granola |
-| T-P3-04-03 | `backend/tumnis/modules/integrations/tests/unit/test_action_items.py::test_no_heading_means_no_items` | unit | `note_without_action_items` yields `[]`, never guesses | Integrations: Granola |
-| T-P3-04-04 | `backend/tumnis/modules/integrations/tests/unit/test_note_event_link.py::test_links_by_time_overlap_and_attendees` | unit | Table: overlapping with shared attendees links; back-to-back meetings pick the right one; low overlap returns None | Integrations: Granola |
-| T-P3-04-05 | `backend/tumnis/modules/integrations/tests/unit/test_note_event_link.py::test_link_is_order_independent` | unit | Hypothesis: shuffling events never changes the result | Integrations: Granola |
+| T-P3-04-02 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_extracts_items_from_known_headings` | unit | Table of Markdown inputs to items, owners and due hints | Integrations: Granola |
+| T-P3-04-03 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_no_heading_means_no_items` | unit | `note_without_action_items` yields `[]`, never guesses | Integrations: Granola |
+| T-P3-04-04 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_links_by_time_overlap_and_attendees` | unit | Table: overlapping with shared attendees links; back-to-back meetings pick the right one; low overlap returns None | Integrations: Granola |
+| T-P3-04-05 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_link_is_order_independent` | unit | Hypothesis: shuffling events never changes the result | Integrations: Granola |
 | T-P3-04-06 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_note_pulled_after_meeting_end` | integration | `calendar.synced` with an ended event schedules a pull at end + 5 min; the note arrives on the first attempt that finds it | Integrations: Granola |
 | T-P3-04-07 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_periodic_poll_catches_unscheduled_notes` | integration | A note with no calendar event arrives on the 30-minute poll | Integrations: Granola |
-| T-P3-04-08 | `backend/tumnis/modules/integrations/tests/unit/test_rules.py::test_basic_plan_window_is_30_days` | unit | Basic and unknown clamp to 30 days even when backfill is 90 | Integrations: Granola |
+| T-P3-04-08 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_basic_plan_window_is_30_days` | unit | Basic and unknown clamp to 30 days even when backfill is 90 | Integrations: Granola |
 | T-P3-04-09 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_basic_plan_never_calls_paid_tools` | integration | On Basic no call to transcript or folder tools | Integrations: Granola |
 | T-P3-04-10 | `backend/tumnis/modules/integrations/tests/integration/test_granola_consent.py::test_oauth_start_requires_consent` | integration | 422 `consent_required` before acknowledgement; audit row after | SAAS-2 |
 | T-P3-04-11 | `frontend/src/components/settings/connections/GranolaConsent.test.tsx::[P3-04][SAAS-2] notice blocks connect until acknowledged` | frontend | Connect button disabled until the checkbox; notice shown on the connection card | SAAS-2 |
 | T-P3-04-12 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_edited_note_updates_in_place` | integration | Same meeting with changed notes updates the Note and keeps one row | FR-14.3 |
+| T-P3-04-13 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_post_meeting_resumes_after_kill` | integration | The worker resumes a post-meeting pull after a crash | REL-3 |
+| T-P3-04-14 | `backend/tumnis/modules/integrations/tests/contract/test_granola_mcp.py::test_discover_inputs_and_read_mcp_text_with_pagination` | contract | SDK tool discovery, read-only operations, paging and field filtering with synthetic MCP responses | FR-14.4, FR-14.9 |
 
 - T-P3-04-06: fixtures `dbos`, settings override `granola_post_meeting_offsets = (1 s, 2 s, 4 s, 8 s)` (timeouts are durations, not `FixedClock` time, R-30), fake Granola that returns the note only from its second `list_meetings` call. Given an event that ended just now, when `calendar.synced` fires, then the first attempt finds nothing, the second finds the note, the workflow stops, and one Note exists with `event_id` set. A unit test on `post_meeting_schedule` covers the default offsets (end + 5, 15, 45, 120 minutes).
 - T-P3-04-09: fake Granola raises if any tool outside `get_account_info`, `list_meetings`, `get_meetings` is called while `plan == "basic"`.
@@ -15546,14 +15569,14 @@ Notice text (v1, stored with a version number): "Granola records and summarizes 
 2. T-P3-04-04, 05 red: `link_note_to_event`; green.
 3. T-P3-04-08 red: `granola_window_start`; green.
 4. T-P3-04-01 red: mapper per recording; green.
-5. T-P3-04-12, 09 red: connector `sync` with cursor and plan detection; green.
+5. T-P3-04-12, 09 red: connector `sync` with cursor and conservative account limits; green.
 6. T-P3-04-07 red: default cadence 30 minutes through P3-02's tick; green.
 7. T-P3-04-06 red: `granola_after_meeting` workflow using durable `DBOS.sleep` between attempts, started by a `calendar.synced` subscriber for events with at least one attendee besides the user; dedup ID `granola:<event_id>`; green.
 8. T-P3-04-10, 11 red: consent endpoint, gate and UI; green.
 
 **Implementation notes**
-- Granola's tools on the Basic plan: `list_meetings`, `get_meetings`, `get_account_info`; `get_meeting_transcript` and folder tools are paid-only ([Granola MCP help](https://docs.granola.ai/help-center/sharing/integrations/mcp)). Transcripts are not fetched unless the connection setting `fetch_transcripts` is on (plan default off), which keeps stored text to the minimum (Data flow rule 6).
-- Detect the plan from `get_account_info` if it reports one, else from a failed paid-tool call recorded in P3-01; store it on the cursor.
+- Use only `get_account_info`, `list_meetings` and `get_meetings` from the [Granola MCP tools](https://docs.granola.ai/help-center/sharing/integrations/mcp). No transcript, attachment or workspace change tools are enabled.
+- Apply the Basic 30-day maximum to every account until P3-01 confirms the account fields and plan. A test must never invoke paid tools to determine the plan.
 - The post-meeting workflow sleeps durably (`DBOS.sleep`), so a restart does not lose the schedule ([DBOS workflow tutorial](https://docs.dbos.dev/python/tutorials/workflow-tutorial), verify against the pinned version).
 - Notes change after the meeting (users edit summaries); the 1-day overlap on the cursor re-reads recent notes and the upsert updates in place. Action items are re-extracted; P3-07 dedupes proposals against what was already proposed from the same note.
 - The event link helps P3-06 match the project by the event's attendees and title; the link is advisory and stored on the Note, not a hard foreign key.
@@ -16047,6 +16070,111 @@ cd .. && uv run --project backend python -m profiles.harness run --cases 'propos
 - The agent posts vague proposals: the skill test asserts a concrete first action; P3-08 and review rejection feedback flow to the agent through the digest.
 - A long email thread produces many proposals: SAF-5's per-run cap stops at 20; the skill is told to merge related asks.
 - Bulk accept of a large group is slow: one transaction with batched inserts; a 50-proposal group is a query-count test (plan default bound 12 statements).
+
+#### P3-15 · Project clients and follow-ups
+
+**Scope.** FR-2.1, FR-2.6, FR-14.2, SAF-1. A client is a named person linked by email or a company linked by domain. Keep the project's original client field and existing unnamed links. A follow-up is a human task due on a chosen day. Open the task drawer to start or complete work. The Inbox reflects the task's current due date and status. Unlinking a client stops matching and leaves work intact.
+
+**Boundaries.** Show only unambiguous incoming canonical messages to a signed-in user. Exact addresses take precedence over exact domains. Never assign a project, run an agent or send a reply from this view. Clicking through to a source and choosing to track a request are separate actions. Link the source through a tainted ContextItem. P3-06 still owns automatic matching and review. P3-01 and P3-03 still own live Inbox Zero consent and ingestion. [Inbox Zero](https://github.com/elie222/inbox-zero) owns mail and Reply Zero. Its [MCP reference](https://docs.getinboxzero.com/api-reference/mcp) lists optional send access. Tumnis must never request it.
+
+**Spec and implementation order**
+
+| ID | File | Behavior |
+| --- | --- | --- |
+| T-P3-15-01 | `integrations/tests/integration/test_client_inbox.py` | Round-trip named links without changing unrelated links. Page incoming messages, exclude wrong, ambiguous, sent and deleted mail, reject mismatched sources, create one tainted task per retried write and support manual capture. |
+| T-P3-15-02 | `frontend/e2e/project-clients.spec.ts` | Add, deduplicate and remove clients. Record a request, reload, see overdue work and open the task on both widths. |
+| T-P3-15-03 | `frontend/src/components/project/ClientMessages.test.tsx` | Render incoming text safely and confirm a follow-up before writing. |
+
+#### P3-16 · Workspace Messages and personal unread counts
+
+**Scope.** The sidebar and phone navigation show the same count. Opening a list keeps items unread. Reading an individual message or explicitly changing its status updates Tumnis for the signed-in user. Each incoming canonical message counts once even if its sender matches several projects. Exact addresses take priority. A shared match stays unassigned. The count excludes disconnected sources, deleted messages, unrelated senders and outgoing or junk mail. A meeting note, task or pending reply is separate work. The Meeting notes view reads saved notes without contacting Granola. A single unambiguous project match from the attendees suggests an Inbox link.
+
+**Spec and implementation order**
+
+| ID | File | Behavior |
+| --- | --- | --- |
+| T-P3-16-01 | `integrations/tests/integration/test_message_reads.py` | A single count and paged feed share project visibility and read markers. Replays, sync, ambiguous domains and deletion preserve the right count. |
+| T-P3-16-02 | `frontend/src/components/common/Messages.test.tsx` | Navigate from the sidebar to a matching project and read the message as plain text. The badge clears at zero and returns on Mark unread. |
+| T-P3-16-03 | `integrations/tests/integration/test_meeting_notes.py` | List existing meeting notes, fetch full text and actions on demand and avoid guessing on shared attendees. |
+| T-P3-16-04 | `frontend/src/components/common/MeetingNotes.test.tsx` | Read a meeting and its actions on the phone with a link to its likely project. |
+
+#### P3-17 · Meeting actions to client follow-ups
+
+**Goal.** Track an action from a stored note in its matched project before live sync. This is the first increment of the [communication plan](plan/communication.md). P3-06 and P3-07 still own automatic extraction and proposal review.
+
+**Interface.** Extend the session-only `GET /v1/meeting-notes/{note_id}` response with optional `follow_up` containing the current project ID, eligible client contacts and action records (ID, title, linked task ID if present). A missing or ambiguous match leaves the note readable. Extend `POST /v1/projects/{project_id}/follow-ups` with optional `meeting: {note_id, action_id}`, exclusive with `message_id`. Confirming requires the title, client and date. No provider calls. An invalid or stale match returns 404, conflicting source types return 422, and a new write for a tracked action returns 409 `meeting_action_tracked`. Normal idempotent replays return the stored response.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-17-01 | `integrations/tests/unit/test_meeting_actions.py` | In `integrations/rules.py`, reuse the address-first routing rule, collect eligible contacts and derive stable action IDs scoped to one note. Blank and duplicate lines do not create extra choices. |
+| T-P3-17-02 | `integrations/tests/integration/test_meeting_follow_ups.py` | In `integrations/api.py` and `tasks/api.py`, lock the note on confirm, recheck the match and link a tainted human task in one transaction. Preserve the ID on its context link with `tasks_0013`. Reordering, replay, ambiguity, forged input and removal are covered. Regenerate contracts. |
+| T-P3-17-03 | `frontend/src/components/messages/MeetingFollowUp.test.tsx` | Extend `MeetingNotes` and the existing `FollowUpForm`. Let the user review the project, choose the client, edit the title, set a date or cancel. Invalidate open note queries on task and project changes. Show Open task after creation. Check phone and laptop. |
+
+**Verification.** The note lock serializes concurrent confirmations for the same source through the request's existing transaction. Use [PostgreSQL row locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) and [SQLAlchemy Select.with_for_update](https://docs.sqlalchemy.org/en/21/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update). The owner module resolves task links in one page-wide query. Live refresh and [mutation invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations) keep the project Inbox and meeting view consistent.
+
+#### P3-18 · Waiting for client
+
+**Goal.** In the project Inbox, show what a client owes us alongside what we promised. Link a request to a follow-up for the same client or create a standalone reminder. A person explicitly records receipt. No outbound messages or automatic closure.
+
+**Interface.** Session-only `GET` and `POST /v1/projects/{project_id}/client-expectations` and `PATCH /v1/projects/{project_id}/client-expectations/{client_expectation_id}`. The paginated list shows waiting requests ordered by check-in, request date and ID. Creation takes `contact`, `expected_response`, `requested_on`, `check_in_on`, an optional `task_id` and an optional HTTPS `source_url` held as a project ContextItem. Both dates are local calendar dates. The original request must have happened, and the first check-in can already be overdue.
+
+The PATCH takes `version` and `action`. Only `check_later` takes a date, strictly later than the current check-in and no earlier than today. `receive` and `cancel` close only that request. Preserve the contact and original date after client removal. A trashed task has no navigation target. Reject cross-project references and dormant projects with 404. An outdated version returns 409 `stale_version`, and a closed request returns 409 `expectation_closed`. Both writes use idempotency keys. The event carries only the project and expectation IDs alongside its schema version.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-18-01 | `tasks/tests/unit/test_client_expectations.py` | Pure rules in `tasks/rules.py` enforce date ordering, rescheduling and terminal states. |
+| T-P3-18-02 | `tasks/tests/integration/test_client_expectations.py` | Exercise tenant rows, project and client checks, linked tasks and sources, two clients, replay, stale edits, removal, archiving, paging and outbox events. Regenerate schemas and the client. |
+| T-P3-18-03 | `frontend/e2e/client-expectations.spec.ts` | Exercise the complete Inbox journey on phone and laptop, including reload, dates, source, receipt, cancellation and an unchanged follow-up. |
+
+Use the existing [versioned writer](../backend/tumnis/core/versioning.py), [tenant migration helper](../backend/tumnis/core/migration_helpers.py), [PostgreSQL foreign key actions](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK) and [TanStack Query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations). Verify an unrelated message does not change an expectation. Thread suggestions depend on a verified mail connector.
+
+#### P3-19 · Daily communication digest
+
+**Goal.** Show the same daily client work in a compact Dashboard section and an actionable list under Messages. Keep the unread mailbox badge independent. The [communication plan](plan/communication.md) covers the user journey.
+
+**Interface.** Planning composes `GET /v1/communication-digest` using the signed-in workspace, its working hours, timezone and the request clock. Return `day`, `is_workday`, the next local midnight as `refresh_at`, `reply_status`, `promises` and `check_ins`. The lists are complete so each count is the length of the list it opens. Show outstanding work on days off, without moving deadlines. Refresh at midnight and after source changes.
+
+Return open client follow-ups and waiting requests through today for projects outside the archive lifecycle. Within each group, put overdue items first, then the oldest request or creation, breaking ties deterministically. Resolve names per project and fall back to the recorded address or domain when a link has gone. Open the exact task or act directly on the versioned request. Until a verified reply source or explicit flag exists, reply status is unavailable even if old messages have synced. No delivery, persistent digest or inference from unread mail.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-19-01 | `planning/tests/unit/test_communication_digest.py` | Compute workspace dates, configured workdays and the next midnight on both DST transitions. |
+| T-P3-19-02 | `backend/tests/integration/test_communication_digest.py` | Compose current work from the owning modules. Exercise deduplication, ordering, stale mail, source links, rescheduling, receipt, completion and archiving. Regenerate the client. |
+| T-P3-19-03 | `frontend/e2e/communication-digest.spec.ts` | On phone and laptop, open both counts, reload a filter, record receipt, compare totals and open the correct task. |
+
+Use [workspace clock conversion](../backend/tumnis/core/clock.py), [router search parameters](https://tanstack.com/router/latest/docs/framework/react/guide/search-params) and [query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation).
+
+#### P3-20 · Pre-meeting briefs
+
+**Goal.** Prepare for one calendar occurrence from either Dashboard or the project week. Follow the [communication plan](plan/communication.md) and use the current workspace's saved sources. No external calls, generated prose, read flags or saved project assignments.
+
+**Interface.** The day calendar can opt into stable IDs with `include_event_ids=true`. The project week exposes IDs only for matched events. Request `GET /v1/plan/meetings/{event_id}/brief` on demand. Re-read the occurrence and current project links on every request. A live, human-linked project takes precedence. Otherwise consider all exact person and whole-domain matches. Only a single clear match can open automatically. With multiple matches offer those projects, and with no evidence offer eligible projects for manual selection. Return event metadata and names with `material=null` until the user supplies an eligible `project_id`. A cancelled occurrence or invalid selection gives 404.
+
+**Sources.** Planning reads its sibling modules through their public APIs. Include the dated project brief for a first meeting, recent approved actions, unanswered questions, recent incoming threads, open client follow-ups and outstanding requests, including upcoming work. Keep sources separate with dates and routes to their originals. Refresh an open brief on source changes, discard it on close, and hide old material on failure.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-20-01 | `planning/tests/unit/test_meeting_brief.py` | Aggregate attendance evidence, competing projects and verified links without using titles or guessing. |
+| T-P3-20-02 | `backend/tests/integration/test_meeting_brief.py` | Exercise two occurrences, choices, project boundaries, live source records, removal, rescheduling and cancellation. Regenerate the OpenAPI client. |
+| T-P3-20-03 | `frontend/e2e/meeting-brief.spec.ts` | On phone and laptop, open the calendar chooser, confirm a project, inspect its sources and return focus on dismissal. |
+
+Use [TanStack Query lifecycle options](https://tanstack.com/query/latest/docs/framework/react/reference/useQuery) and the existing [workspace clock](../backend/tumnis/core/clock.py).
+
+#### P3-21 · Communication backlog
+
+The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
+
+| WP | Deliverable | First acceptance scenario |
+| --- | --- | --- |
+| P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
 
 #### P3-08 · Calibration page and evaluation script
 

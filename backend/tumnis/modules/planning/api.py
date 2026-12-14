@@ -28,7 +28,7 @@ from sqlalchemy import Table, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tumnis.core import audit, deadletter, live
+from tumnis.core import audit, deadletter, live, modules
 from tumnis.core.cache import CacheKey, CacheSpec, invalidate_on_commit, register_cache
 from tumnis.core.clock import local_to_utc
 from tumnis.core.errors import ProblemError
@@ -41,6 +41,7 @@ from tumnis.modules.agents import api as agents
 from tumnis.modules.auth import api as auth
 from tumnis.modules.calendar import api as calendar
 from tumnis.modules.integrations import api as integrations
+from tumnis.modules.knowledge import api as knowledge
 from tumnis.modules.planning.models import (
     DailyPlan,
     PlanIssue,
@@ -60,6 +61,7 @@ from tumnis.modules.planning.rules import (
     PRIORITY_RANK,
     REFUSAL_WORDS,
     DaySummary,
+    DigestCalendar,
     EventDTO,
     FitOffer,
     Label,
@@ -78,11 +80,13 @@ from tumnis.modules.planning.rules import (
     Window,
     assign_blocks,
     batch_release_at,
+    digest_calendar,
     event_matches_project,
     fallback_key,
     free_left,
     green_light,
     is_plan_due,
+    meeting_candidates,
     next_working_start,
     too_late_to_start,
     validate_manual_block,
@@ -280,6 +284,7 @@ class WindowOut(BaseModel):
 
 
 class DayEventOut(BaseModel):
+    id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str | None
     start: datetime
     end: datetime
@@ -342,6 +347,7 @@ async def _compute_day(
         window=None if window is None else WindowOut(start=window.start, end=window.end),
         events=[
             DayEventOut(
+                id=e.id,
                 title=e.title,
                 start=e.start_at,
                 end=e.end_at,
@@ -357,10 +363,108 @@ async def _compute_day(
     )
 
 
+# --- Pre-meeting briefs (P3-20) ------------------------------------------------------------
+
+
+class MeetingProject(BaseModel):
+    id: UUID
+    name: str
+
+
+class MeetingMaterial(BaseModel):
+    project_id: UUID
+    project_name: str
+    brief: knowledge.BriefSource | None
+    decisions: list[tasks.ReviewExcerpt]
+    questions: list[tasks.ReviewExcerpt]
+    threads: list[integrations.ClientMessage]
+    promises: list[tasks.ClientPromise]
+    requests: list[tasks.ClientExpectationOut]
+
+
+class MeetingBrief(BaseModel):
+    event_id: UUID
+    title: str | None
+    start: datetime
+    end: datetime
+    timezone: str
+    attendees: list[str]
+    provider_url: str | None
+    choices: list[MeetingProject]
+    material: MeetingMaterial | None
+
+
+async def _meeting_projects(
+    s: AsyncSession, event: calendar.EventOut, choice: UUID | None
+) -> tuple[MeetingProject | None, list[MeetingProject]]:
+    active = await projects.active_project_ids(s)
+    active -= await projects.dormant_projects(s, active)
+    verified = (await integrations.event_projects(s, [event.id])).get(event.id, set())
+    links: dict[UUID, list[ProjectLink]] = {pid: [] for pid in active}
+    if not verified:
+        for kind in ("person", "domain"):
+            for link in await projects.links_of_kind(s, kind, project_ids=frozenset(active)):
+                links[link.project_id].append(ProjectLink(kind=kind, value=link.value))
+    matches = meeting_candidates(event.attendees, links, verified)
+    # An unmatched event can be assigned for this read only. Even a workspace
+    # with just one project must confirm that an unlinked event belongs to it.
+    names = await projects.project_names(s, matches or active)
+    selected = choice
+    if selected is None and len(matches) == 1:
+        selected = next(iter(matches))
+    if selected is not None:
+        if selected not in names:
+            raise NotFound("projects", selected)
+        return MeetingProject(id=selected, name=names[selected]), []
+    return None, [
+        MeetingProject(id=pid, name=name)
+        for pid, name in sorted(names.items(), key=lambda pair: (pair[1].casefold(), pair[0]))
+    ]
+
+
+async def meeting_brief(
+    ctx: WorkspaceContext, event_id: UUID, project_id: UUID | None
+) -> MeetingBrief:
+    """Resolve the live occurrence before reading any client material. No stored snapshot."""
+    knowledge_on = await modules.enabled("knowledge", ctx.workspace_id)
+    agents_on = await modules.enabled("agents", ctx.workspace_id)
+    async with tenant_session(ctx) as s:
+        event = await calendar.meeting_event(s, event_id)
+        project, choices = await _meeting_projects(s, event, project_id)
+        material = None
+        if project is not None:
+            promises, requests = await tasks.open_client_work(s, project.id)
+            decisions, questions = (
+                await tasks.meeting_reviews(s, project.id) if agents_on else ([], [])
+            )
+            material = MeetingMaterial(
+                project_id=project.id,
+                project_name=project.name,
+                brief=await knowledge.brief_source(s, project.id) if knowledge_on else None,
+                decisions=decisions,
+                questions=questions,
+                threads=await integrations.recent_client_threads(s, project.id),
+                promises=promises,
+                requests=requests,
+            )
+        return MeetingBrief(
+            event_id=event.id,
+            title=event.title,
+            start=event.start_at,
+            end=event.end_at,
+            timezone=await _timezone(ctx, s),
+            attendees=event.attendees,
+            provider_url=event.provider_url,
+            choices=choices,
+            material=material,
+        )
+
+
 # --- The project week view and manual blocks (P1-12) -----------------------------------------
 
 
 class WeekEventOut(BaseModel):
+    id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str | None  # None: busy time that is not the project's (shown as `Busy`)
     start: datetime
     end: datetime
@@ -460,16 +564,24 @@ async def _planned_blocks(s: AsyncSession, first: date, last: date) -> list[Any]
 
 
 def _week_events(
-    today: Sequence[calendar.EventOut], links: Sequence[ProjectLink]
+    today: Sequence[calendar.EventOut],
+    links: Sequence[ProjectLink],
+    project_id: UUID,
+    verified: dict[UUID, set[UUID]],
 ) -> list[WeekEventOut]:
     """The project's meetings by title; other busy time without one; other free-time
     events are not the project's business and are left out."""
     shown: list[WeekEventOut] = []
     for event in today:
-        matched = event_matches_project(EventDTO(attendees=tuple(event.attendees)), links)
+        matched = (
+            project_id in verified[event.id]
+            if event.id in verified
+            else event_matches_project(EventDTO(attendees=tuple(event.attendees)), links)
+        )
         if matched or event.busy:
             shown.append(
                 WeekEventOut(
+                    id=event.id if matched else None,
                     title=event.title if matched else None,
                     start=event.start_at,
                     end=event.end_at,
@@ -503,6 +615,7 @@ async def project_week(ctx: WorkspaceContext, monday: date, project_id: UUID) ->
         ]
         hours = hours_by_weekday(await _rows(s))
         events = await calendar.events_between(ctx, week.start, week.end, session=s)
+        verified = await integrations.event_projects(s, [event.id for event in events])
         project_tasks = await tasks.project_tasks(s, project_id)
         blocks = await _planned_blocks(s, days[0], days[-1])
         # A trashed or purged task's item stays (no foreign key): its block is not planned.
@@ -524,7 +637,7 @@ async def project_week(ctx: WorkspaceContext, monday: date, project_id: UUID) ->
                     FreeBlockOut(start=b.start, end=b.end, minutes=b.minutes)
                     for b in calendar.free_blocks(window, busy)
                 ],
-                events=_week_events(today, links),
+                events=_week_events(today, links, project_id, verified),
                 due=[_task_ref(task) for task in open_tasks if task.due_on == day],
                 planned=[
                     PlannedBlockOut(
@@ -1644,6 +1757,26 @@ class DaySummaryOut(DaySummary, frozen=True):
 
 async def _zone(ctx: WorkspaceContext, session: AsyncSession | None = None) -> ZoneInfo:
     return ZoneInfo(await _timezone(ctx, session))
+
+
+class CommunicationDigest(DigestCalendar):
+    reply_status: Literal["unavailable"]
+    promises: list[tasks.DuePromise]
+    check_ins: list[tasks.DueCheckIn]
+
+
+async def communication_digest(ctx: WorkspaceContext, *, now: datetime) -> CommunicationDigest:
+    """A session's current obligations. Saved mail has no verified reply state yet."""
+    async with tenant_session(ctx) as s:
+        hours = await get_working_hours(ctx, session=s)
+        dates = digest_calendar(now, await _zone(ctx, s), frozenset(d.weekday for d in hours.days))
+        promises, check_ins = await tasks.due_client_work(s, dates.day)
+        return CommunicationDigest(
+            **dates.model_dump(),
+            reply_status="unavailable",
+            promises=promises,
+            check_ins=check_ins,
+        )
 
 
 def _local_bounds(start: date, end: date, tz: ZoneInfo) -> tuple[datetime, datetime]:

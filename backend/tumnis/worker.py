@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from dbos import DBOSConfig
 
 SYNC_QUEUE = "sync"  # connector syncs and OAuth exchanges (A9; P1-09)
+DECISIONS_QUEUE = "decisions"  # communication triage (P3-06)
 SYNC_WORKER_CONCURRENCY = 4  # plan default
 GITHUB_QUEUE = "github"  # pull request status reads (P2-13); its own queue: limiters are per queue
 GITHUB_REFRESHES_PER_MINUTE = 15  # each refresh makes four requests, 304s included
@@ -56,6 +57,7 @@ def main_queues() -> list[str]:
         events.EVENTS_QUEUE,
         workflows_ops.MAINTENANCE_QUEUE,
         SYNC_QUEUE,
+        DECISIONS_QUEUE,
         agents.RUNS_QUEUE,
         agents.HUMAN_QUEUE,
         agents.RUNNER_SWEEP_QUEUE,
@@ -79,6 +81,7 @@ def register_queues() -> None:
     )
     DBOS.register_queue(workflows_ops.MAINTENANCE_QUEUE, worker_concurrency=1)
     DBOS.register_queue(SYNC_QUEUE, worker_concurrency=SYNC_WORKER_CONCURRENCY)
+    DBOS.register_queue(DECISIONS_QUEUE, worker_concurrency=4, polling_interval_sec=0.1)
     # Agent runs and profile health checks (P1-04), partitioned by profile.
     agents = _agents()
     # dispatch_run (P2-04) is partitioned by project, two at a time per project (SAF-5).

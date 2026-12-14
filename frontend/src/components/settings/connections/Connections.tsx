@@ -5,7 +5,7 @@
 // opens the wizard. The provider sends the browser back here after its sign-in, with
 // `?connection=<id>` (and `&connect_error=1` when it was declined), which opens that card.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { ConnectionOut } from "../../../api/types.gen";
 import { useWrite } from "../../../lib/fetch";
@@ -56,11 +56,35 @@ export function Connections({
 }: ConnectionsProps) {
   // No live message carries a connection, so the list refreshes while it is open: the
   // background syncs move status and last sync on their own.
+  const [checking, setChecking] = useState<ConnectionOut>();
+  const [returned] = useState(returnedFrom);
+  const [waitingForAuth, setWaitingForAuth] = useState(
+    !!returned.id && !returned.declined,
+  );
+  useEffect(() => {
+    if (!waitingForAuth) return;
+    const timeout = window.setTimeout(() => {
+      setWaitingForAuth(false);
+    }, 60000);
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [waitingForAuth]);
   const connections = useQuery({
     ...connectionsQuery(),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: (query) =>
+      checking ||
+      query.state.data?.some(
+        (row) =>
+          (row.provider === "granola" || row.provider === "inbox_zero") &&
+          (row.status === "syncing" ||
+            (row.id === returned.id &&
+              waitingForAuth &&
+              row.status === "pending_auth")),
+      )
+        ? 2000
+        : REFRESH_MS,
   });
-  const [returned] = useState(returnedFrom);
   const [openId, setOpenId] = useState<string | null>(returned.id);
   const [message, setMessage] = useState<string | null>(
     returned.declined
@@ -69,6 +93,37 @@ export function Connections({
   );
   const [wizard, setWizard] = useState(false);
   const [signingIn, setSigningIn] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setTimeout(() => {
+      setMessage(
+        "Still waiting for the provider. Check the account status again shortly.",
+      );
+      setChecking(undefined);
+    }, 60000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [checking]);
+
+  useEffect(() => {
+    if (!checking) return;
+    const current = connections.data?.find((row) => row.id === checking.id);
+    // An enqueued sync changes next_sync_at first. Only announce an actual
+    // result once the worker has recorded success or a failure.
+    if (
+      current &&
+      current.version > checking.version &&
+      (current.last_success_at !== checking.last_success_at ||
+        current.status === "auth_required" ||
+        (current.status === "degraded" && current.next_sync_at != null))
+    ) {
+      setMessage(null);
+      setChecking(undefined);
+      return;
+    }
+  }, [checking, connections.data]);
 
   async function signIn(id: string) {
     setMessage(null);
@@ -108,6 +163,8 @@ export function Connections({
           <li key={connection.id}>
             <ConnectionCard
               connection={connection}
+              checking={checking?.id === connection.id}
+              onCheck={setChecking}
               open={openId === connection.id}
               signingIn={signingIn === connection.id}
               onToggle={() => {
@@ -147,6 +204,8 @@ export function Connections({
 
 function ConnectionCard({
   connection,
+  checking,
+  onCheck,
   open,
   signingIn,
   onToggle,
@@ -154,6 +213,8 @@ function ConnectionCard({
   onMessage,
 }: {
   connection: ConnectionOut;
+  checking: boolean;
+  onCheck: (connection: ConnectionOut) => void;
   open: boolean;
   signingIn: boolean;
   onToggle: () => void;
@@ -161,7 +222,15 @@ function ConnectionCard({
   onMessage: (message: string | null) => void;
 }) {
   const queryClient = useQueryClient();
-  const chip = STATUS_CHIP[connection.status];
+  const granola = connection.provider === "granola";
+  const inbox = connection.provider === "inbox_zero";
+  const canTest = granola || inbox;
+  const mailbox = connection.settings.extra?.mailbox;
+  const server = connection.settings.extra?.server_url;
+  const chip =
+    canTest && connection.status === "degraded"
+      ? { label: "Check failed", tone: "warning" as const }
+      : STATUS_CHIP[connection.status];
   const detailId = `connection-${connection.id}-detail`;
 
   const syncNow = useWrite<{ idempotencyKey?: string }, ConnectionOut>({
@@ -169,7 +238,14 @@ function ConnectionCard({
       syncConnection(connection.id, idempotencyKey),
     onSuccess: (next) => {
       storeConnection(queryClient, next);
-      onMessage(`Syncing ${connection.account_label}.`);
+      if (canTest) {
+        onCheck(next);
+        onMessage(
+          inbox
+            ? "Testing Inbox Zero and importing mail…"
+            : "Testing Granola MCP and importing notes…",
+        );
+      } else onMessage(`Syncing ${connection.account_label}.`);
     },
     onError: (error) => {
       onMessage(problemText(error, "The sync could not start."));
@@ -204,13 +280,21 @@ function ConnectionCard({
       <button
         type="button"
         className={SECONDARY}
-        disabled={syncNow.isPending}
+        disabled={
+          syncNow.isPending ||
+          checking ||
+          (canTest && connection.status === "syncing")
+        }
         onClick={() => {
           onMessage(null);
           syncNow.mutate({});
         }}
       >
-        Sync now
+        {canTest
+          ? checking || connection.status === "syncing"
+            ? "Checking…"
+            : "Test connection"
+          : "Sync now"}
       </button>
     );
   }
@@ -223,18 +307,54 @@ function ConnectionCard({
         </p>
         <span className={badge(chip.tone)}>{chip.label}</span>
       </div>
-      {connection.status_detail && (
-        <p
-          className={`text-sm [overflow-wrap:anywhere] ${
-            chip.tone === "danger" ? "text-danger" : "text-muted"
-          }`}
-        >
-          {connection.status_detail}
-        </p>
+      {inbox && (
+        <div className="flex min-w-0 flex-col gap-1 text-sm [overflow-wrap:anywhere]">
+          <p className="font-medium">Inbox Zero · Read-only MCP</p>
+          {typeof mailbox === "string" && <p>{mailbox}</p>}
+          {typeof server === "string" && <p className={HINT}>{server}</p>}
+          <p className={HINT}>
+            A successful test imports mail and starts sync every{" "}
+            {connection.settings.sync_every_min ?? 5} minutes. Only linked
+            clients appear in Messages.
+          </p>
+        </div>
       )}
+      {granola && (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">Granola · Read-only MCP</p>
+          <p className={HINT}>
+            Recording consent applies to all imported meetings. A successful
+            test saves summaries and private notes from your active workspace
+            and starts sync every {connection.settings.sync_every_min ?? 30}{" "}
+            minutes.
+          </p>
+        </div>
+      )}
+      {connection.status_detail &&
+        !checking &&
+        connection.status !== "syncing" && (
+          <p
+            aria-live="polite"
+            className={`text-sm [overflow-wrap:anywhere] ${
+              chip.tone === "danger" ? "text-danger" : "text-muted"
+            }`}
+          >
+            {connection.status_detail}
+          </p>
+        )}
       <p className={HINT}>{lastSyncedText(connection.last_success_at)}</p>
       <div className="flex flex-wrap gap-2">
         {action}
+        {inbox && connection.last_success_at && (
+          <a className={SECONDARY} href="/messages">
+            Messages
+          </a>
+        )}
+        {granola && connection.last_success_at && (
+          <a className={SECONDARY} href="/messages?view=meetings">
+            Meeting notes
+          </a>
+        )}
         <button
           type="button"
           className={SECONDARY}

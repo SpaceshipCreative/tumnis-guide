@@ -49,6 +49,17 @@ export function session(signedIn: boolean): RequestHandler {
 export const handlers: RequestHandler[] = [
   session(true),
   reviewKinds([]),
+  http.get("/v1/messages/unread-count", () => HttpResponse.json({ count: 0 })),
+  http.get("/v1/communication-digest", () =>
+    HttpResponse.json({
+      day: "2026-03-09",
+      is_workday: true,
+      refresh_at: "2026-03-10T04:00:00Z",
+      reply_status: "unavailable",
+      promises: [],
+      check_ins: [],
+    }),
+  ),
   // The project page reads the agent profiles for its header (P1-06): none by default.
   http.get("/v1/agents/profiles", () =>
     HttpResponse.json({ items: [], next_cursor: null }),

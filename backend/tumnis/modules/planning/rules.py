@@ -53,6 +53,22 @@ def local_to_utc(day: date, local_time: time, tz: ZoneInfo) -> datetime:
     return datetime.combine(day, local_time.replace(tzinfo=None, fold=0), tzinfo=tz).astimezone(UTC)
 
 
+class DigestCalendar(BaseModel):
+    day: date
+    is_workday: bool
+    refresh_at: datetime
+
+
+def digest_calendar(now: datetime, tz: ZoneInfo, workdays: frozenset[int]) -> DigestCalendar:
+    """Days off are labelled, but promises still fall due on their original dates."""
+    day = now.astimezone(tz).date()
+    return DigestCalendar(
+        day=day,
+        is_workday=day.weekday() in workdays,
+        refresh_at=local_to_utc(day + timedelta(days=1), time.min, tz),
+    )
+
+
 # --- Plans (P1-12; P1-11 extends them) --------------------------------------------------------
 
 Label = Literal["human", "ai", "hybrid"]
@@ -123,6 +139,19 @@ def event_matches_project(event: EventDTO, links: Sequence[ProjectLink]) -> bool
         if address in people or (at and local and domain in domains):
             return True
     return False
+
+
+def meeting_candidates(
+    attendees: Sequence[str],
+    projects: Mapping[UUID, Sequence[ProjectLink]],
+    verified: set[UUID],
+) -> set[UUID]:
+    """Only an unambiguous project may open automatically. A stale explicit link
+    must not silently switch the meeting to a different project via its attendees."""
+    if verified:
+        return verified.intersection(projects)
+    event = EventDTO(attendees=tuple(attendees))
+    return {pid for pid, links in projects.items() if event_matches_project(event, links)}
 
 
 def validate_manual_block(

@@ -5,7 +5,14 @@
 // offline queue show as pending rows (P0-25), even when the project cannot load offline.
 import { useQuery } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 
 import { useIsLaptop, useMediaQuery } from "../../lib/media";
 import { mondayOf } from "../../lib/time";
@@ -20,7 +27,7 @@ import { pendingRow, usePendingTasks } from "../quickadd/queue";
 import { projectProfileQuery, workspaceQuery } from "../settings/queries";
 import { Composer } from "./Composer";
 import { TaskDrawer } from "./drawer/TaskDrawer";
-import { groupOf, type TaskLite } from "./grouping";
+import { groupOf, localDay, type TaskLite } from "./grouping";
 import { ProjectHeader } from "./ProjectHeader";
 import { projectQuery, projectTasksQuery } from "./queries";
 import { ContextSheet } from "./rail/ContextSheet";
@@ -28,6 +35,8 @@ import { RightRail } from "./rail/RightRail";
 import { TaskRow } from "./TaskRow";
 import { TasksView } from "./TasksView";
 import { ViewSwitcher, viewTabId } from "./ViewSwitcher";
+
+const ClientInbox = lazy(() => import("./ClientInbox"));
 
 export interface ProjectPageProps {
   projectId: string;
@@ -150,10 +159,28 @@ export function ProjectPage({
     onView(next);
   };
 
+  const day = localDay(now, timezone);
+  const followUps = tasks.data?.items.filter((task) => task.client_contact);
+  const due =
+    followUps?.filter(
+      (task) => task.status !== "done" && task.due_on && task.due_on <= day,
+    ).length ?? 0;
   return (
     <div className="flex gap-8">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <ProjectHeader project={project.data} today={today} agent={agent} />
+        <ProjectHeader
+          project={project.data}
+          today={today}
+          agent={agent}
+          onClients={
+            view === "inbox"
+              ? undefined
+              : () => {
+                  changeView("inbox");
+                }
+          }
+          due={due}
+        />
         {!showRail && (
           <ContextSheet
             project={project.data}
@@ -178,7 +205,22 @@ export function ProjectPage({
         />
         <ViewPanel laptop={laptop} panelId={panelId} view={view}>
           {view === "inbox" ? (
-            <InboxView projectId={projectId} />
+            <div className="flex flex-col gap-4">
+              <Suspense
+                fallback={<p className="text-muted">Loading clients…</p>}
+              >
+                <ClientInbox
+                  key={projectId}
+                  project={project.data}
+                  today={day}
+                  timezone={timezone}
+                  tasks={followUps}
+                  failed={tasks.isError}
+                  onTask={onTask}
+                />
+              </Suspense>
+              <InboxView projectId={projectId} />
+            </div>
           ) : view === "activity" ? (
             <ActivityView projectId={projectId} />
           ) : view === "calendar" ? (

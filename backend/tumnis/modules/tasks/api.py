@@ -39,6 +39,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    HttpUrl,
     RootModel,
     StringConstraints,
     field_validator,
@@ -83,9 +84,11 @@ from tumnis.modules.tasks import rules
 from tumnis.modules.tasks import rules_recurrence as rr
 from tumnis.modules.tasks.models import (
     BoardColumn,
+    ClientExpectation,
     DayClose,
     RecurrenceRule,
     Result,
+    ReviewItem,
     Task,
     TaskChange,
     TaskComment,
@@ -93,6 +96,7 @@ from tumnis.modules.tasks.models import (
 )
 from tumnis.modules.tasks.payloads import (
     DOC_BODY_MAX_BYTES,
+    ClientExpectationChangedV1,
     ContextItemLinkedV1,
     HumanDecidedV1,
     PostedLink,
@@ -183,6 +187,7 @@ __all__ = [
 ]
 
 _tasks: Table = Task.__table__  # type: ignore[assignment]
+_expectations: Table = ClientExpectation.__table__  # type: ignore[assignment]
 _columns: Table = BoardColumn.__table__  # type: ignore[assignment]
 _comments: Table = TaskComment.__table__  # type: ignore[assignment]
 _links: Table = TaskContextItem.__table__  # type: ignore[assignment]
@@ -281,6 +286,7 @@ class TaskOut(BaseModel):
     source: str
     # P4-04: when the task was queued for the unattended window; null when it is not.
     unattended_queued_at: datetime | None = None
+    client_contact: str | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -1045,6 +1051,7 @@ async def create_task(  # the task, plus where it came from
     label_source: LabelSource | None = None,
     tainted: bool = False,
     context_item_ids: Sequence[UUID] = (),
+    client_contact: str | None = None,
     run_id: UUID | None = None,
 ) -> TaskOut:
     """A task in Backlog or Today, last in its column; emits `task.created`. 404 for a
@@ -1081,6 +1088,7 @@ async def create_task(  # the task, plus where it came from
     values["estimate_minutes"] = _estimate(data.label, data.estimate_minutes, kind)
     values["label_source"] = None if data.label is None else (label_source or _LABEL_SOURCE[kind])
     values["tainted"] = rules.derive_taint(sources)
+    values["client_contact"] = client_contact
     created = await _insert(s, actor, values, now=now, source=source or _SOURCE[kind])
     for item in items:
         await _link(s, actor, created.id, data.project_id, item, now=now)
@@ -1088,6 +1096,461 @@ async def create_task(  # the task, plus where it came from
         for _, made in _stuck_hooks:
             await made(s, run_id, created, _now(now))
     return created
+
+
+ClientMessage = integrations.ClientMessage
+
+
+class MeetingActionRef(BaseModel):
+    note_id: UUID
+    action_id: UUID
+
+
+class FollowUpIn(BaseModel):
+    contact: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+    title: Title
+    due_on: date
+    message_id: UUID | None = None
+    meeting: MeetingActionRef | None = None
+
+
+async def list_client_messages(
+    s: AsyncSession,
+    project_id: UUID | None,
+    *,
+    cursor: str | None,
+    limit: int,
+    unread_only: bool = False,
+) -> Page[ClientMessage]:
+    """Only expose links to live tasks in the matched project, even after a client moves."""
+    if project_id is not None:
+        await _require_project(s, project_id)
+    page = await integrations.client_messages(
+        s, project_id, cursor=cursor, limit=limit, unread_only=unread_only
+    )
+    matched = {m.id: m for m in page.items if m.project_id is not None}
+    if not matched:
+        return page
+    owners = await integrations.message_task_owners(s, list(matched))
+    if owners:
+        rows = await s.execute(
+            select(_tasks.c.id, _tasks.c.project_id).where(
+                _live(_tasks), _tasks.c.id.in_([t for _, t in owners])
+            )
+        )
+        live = {row.id: row.project_id for row in rows}
+        for message_id, task_id in owners:
+            message = matched[message_id]
+            if message.task_id is None and live.get(task_id) == message.project_id:
+                message.task_id = task_id
+    return page
+
+
+async def _check_meeting_action(
+    s: AsyncSession, project_id: UUID, contact: str, source: MeetingActionRef
+) -> None:
+    note = await integrations.get_meeting_note(s, source.note_id, lock=True)
+    match = note.follow_up
+    if not match or match.project_id != project_id or contact not in match.contacts:
+        raise NotFound("notes", source.note_id)
+    action = next((a for a in match.actions if a.id == source.action_id), None)
+    if action is None:
+        raise NotFound("notes", source.note_id)
+    if action.task_id is not None:
+        raise ProblemError(409, "meeting_action_tracked", "This action already has a task.")
+
+
+async def _require_client(s: AsyncSession, project_id: UUID, contact: str) -> None:
+    links = await projects.project_links(s, project_id)
+    if not any(
+        link.kind in ("person", "domain") and link.value.lower() == contact for link in links
+    ):
+        raise NotFound("projects", project_id)
+
+
+async def create_follow_up(
+    s: AsyncSession, actor: ActorRef, project_id: UUID, body: FollowUpIn, *, now: datetime
+) -> TaskOut:
+    """A manually recorded request or a task with its original, untrusted message or note."""
+    await _require_project(s, project_id)
+    contact = body.contact.lower()
+    meeting = body.meeting
+    if meeting is not None:
+        if body.message_id is not None:
+            raise ProblemError(422, "validation_error", "Choose one source for the follow-up.")
+        await _check_meeting_action(s, project_id, contact, meeting)
+    elif body.message_id is None:
+        await _require_client(s, project_id, contact)
+    else:
+        messages = await integrations.client_messages(
+            s, project_id, message_id=body.message_id, cursor=None, limit=1
+        )
+        if not messages.items or messages.items[0].contact != contact:
+            raise NotFound("messages", body.message_id)
+    source_id = meeting.note_id if meeting else body.message_id
+    task = await create_task(
+        s,
+        actor,
+        TaskCreate(project_id=project_id, title=body.title, due_on=body.due_on, label="human"),
+        now=now,
+        client_contact=contact,
+        tainted=source_id is not None,
+    )
+    if source_id is not None:
+        item = await integrations.link_context(
+            _context(),
+            owner_type="task",
+            owner_id=task.id,
+            target_type="note" if meeting else "message",
+            target_id=source_id,
+            added_by=actor,
+            session=s,
+        )
+        await _link(
+            s,
+            actor,
+            task.id,
+            project_id,
+            item,
+            now=now,
+            meeting_action_id=meeting.action_id if meeting else None,
+        )
+    return task
+
+
+# --- Waiting for client (P3-18) -------------------------------------------------------------
+
+
+class ClientExpectationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contact: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+    expected_response: Title
+    requested_on: date
+    check_in_on: date
+    task_id: UUID | None = None
+    source_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2048)] | None = (
+        None
+    )
+
+
+class ClientExpectationChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Version
+    action: rules.ExpectationAction
+    check_in_on: date | None = None
+
+
+class ClientExpectationOut(BaseModel):
+    id: UUID
+    version: int
+    project_id: UUID
+    contact: str
+    expected_response: str
+    requested_on: date
+    check_in_on: date
+    status: rules.ExpectationStatus
+    task_id: UUID | None
+    context_item_id: UUID | None = Field(exclude=True)
+    source_url: str | None = None
+
+
+async def _require_client_project(s: AsyncSession, project_id: UUID) -> None:
+    await _require_project(s, project_id)
+    if await projects.dormant_projects(s, [project_id]):
+        raise NotFound("projects", project_id)
+
+
+def _expectation_query(project_id: UUID | None) -> Select[Any]:
+    """A trashed or moved task leaves the request intact without a dead link."""
+    e, t = _expectations.c, _tasks.c
+    query = (
+        select(*[c for c in e if c.name != "task_id"], t.id.label("task_id"))
+        .select_from(_expectations)
+        .outerjoin(_tasks, and_(t.id == e.task_id, t.project_id == e.project_id, _live(_tasks)))
+        .where(_live(_expectations))
+    )
+    return query if project_id is None else query.where(e.project_id == project_id)
+
+
+async def _expectation_sources(s: AsyncSession, items: Sequence[ClientExpectationOut]) -> None:
+    ids = [item.context_item_id for item in items if item.context_item_id]
+    sources = await integrations.context_item_texts(
+        s, ids, project_ids={i.project_id for i in items}
+    )
+    urls = {item.id: item.provider_url for item in sources if item.target_type == "url"}
+    for item in items:
+        if item.context_item_id:
+            item.source_url = urls.get(item.context_item_id)
+
+
+async def list_client_expectations(
+    s: AsyncSession, project_id: UUID, *, cursor: str | None, limit: int
+) -> Page[ClientExpectationOut]:
+    await _require_client_project(s, project_id)
+    e = _expectations.c
+    page = await paginate(
+        s,
+        _expectation_query(project_id).where(e.status == "waiting"),
+        keys=[SortKey(e.check_in_on), SortKey(e.requested_on)],
+        id_col=e.id,
+        cursor=cursor,
+        limit=limit,
+        model=ClientExpectationOut,
+    )
+    await _expectation_sources(s, page.items)
+    return page
+
+
+class DuePromise(BaseModel):
+    id: UUID
+    project_id: UUID
+    project_name: str
+    contact_name: str
+    title: str
+    due_on: date
+
+
+class DueCheckIn(ClientExpectationOut):
+    project_name: str
+    contact_name: str
+
+
+async def due_client_work(
+    s: AsyncSession, today: date
+) -> tuple[list[DuePromise], list[DueCheckIn]]:
+    """Read each obligation once. Within overdue and today, oldest requests come first."""
+    t, e = _tasks.c, _expectations.c
+    tasks = (
+        await s.execute(
+            select(t.id, t.project_id, t.title, t.client_contact, t.due_on)
+            .where(
+                _live(_tasks),
+                t.client_contact.is_not(None),
+                t.status != Status.DONE,
+                t.due_on <= today,
+            )
+            .order_by(t.due_on == today, t.created_at, t.id)
+        )
+    ).all()
+    waiting = (
+        _expectation_query(None)
+        .where(e.status == "waiting", e.check_in_on <= today)
+        .order_by(e.check_in_on == today, e.requested_on, e.id)
+    )
+    requests = (await s.execute(waiting)).mappings().all()
+    ids = {task.project_id for task in tasks} | {row["project_id"] for row in requests}
+    directory = await projects.client_directory(s, ids)
+    promises = [
+        DuePromise(
+            id=task.id,
+            project_id=task.project_id,
+            project_name=project.name,
+            contact_name=project.contacts.get(task.client_contact, task.client_contact),
+            title=task.title,
+            due_on=task.due_on,
+        )
+        for task in tasks
+        if (project := directory.get(task.project_id)) is not None
+    ]
+    check_ins = [
+        DueCheckIn(
+            **dict(row),
+            project_name=project.name,
+            contact_name=project.contacts.get(row["contact"], row["contact"]),
+        )
+        for row in requests
+        if (project := directory.get(row["project_id"])) is not None
+    ]
+    await _expectation_sources(s, check_ins)
+    return promises, check_ins
+
+
+class ClientPromise(BaseModel):
+    id: UUID
+    title: str
+    contact: str
+    due_on: date | None
+    created_at: datetime
+
+
+async def open_client_work(
+    s: AsyncSession, project_id: UUID
+) -> tuple[list[ClientPromise], list[ClientExpectationOut]]:
+    """The whole project's open commitments, including future and undated work."""
+    t, e = _tasks.c, _expectations.c
+    promises = await s.execute(
+        select(t.id, t.title, t.client_contact.label("contact"), t.due_on, t.created_at)
+        .where(
+            _live(_tasks),
+            t.project_id == project_id,
+            t.client_contact.is_not(None),
+            t.status != Status.DONE,
+        )
+        .order_by(t.due_on, t.created_at, t.id)
+    )
+    rows = await s.execute(
+        _expectation_query(project_id)
+        .where(e.status == "waiting")
+        .order_by(e.check_in_on, e.requested_on, e.id)
+    )
+    waiting = [ClientExpectationOut.model_validate(row) for row in rows.mappings()]
+    await _expectation_sources(s, waiting)
+    return [ClientPromise.model_validate(row) for row in promises.mappings()], waiting
+
+
+class ReviewExcerpt(BaseModel):
+    id: UUID
+    task_id: UUID
+    run_id: UUID
+    at: datetime
+    text: str
+
+
+async def meeting_reviews(
+    s: AsyncSession, project_id: UUID
+) -> tuple[list[ReviewExcerpt], list[ReviewExcerpt]]:
+    """Only approved actions and unanswered questions on tasks still in this project."""
+    review: Table = ReviewItem.__table__  # type: ignore[assignment]
+    r, t = review.c, _tasks.c
+    base = (
+        select(r.id, t.id.label("task_id"), r.payload["run_id"].astext.label("run_id"))
+        .select_from(review)
+        .join(_tasks, t.id == r.target_id)
+        .where(
+            _live(review),
+            _live(_tasks),
+            r.target_type == "task",
+            r.project_id == project_id,
+            t.project_id == project_id,
+        )
+    )
+    description = func.coalesce(
+        func.nullif(r.payload["description"].astext, ""), r.payload["action_class"].astext
+    )
+    decisions = await s.execute(
+        base.add_columns(description.label("text"), r.decided_at.label("at"))
+        .where(r.kind == "approval", r.decision == "approve", r.decided_at.is_not(None))
+        .order_by(r.decided_at.desc(), r.id.desc())
+        .limit(5)
+    )
+    questions = await s.execute(
+        base.add_columns(r.payload["prompt"].astext.label("text"), r.created_at.label("at"))
+        .where(r.kind == "question", r.decided_at.is_(None), r.decision.is_(None))
+        .order_by(r.created_at, r.id)
+    )
+    return (
+        [ReviewExcerpt.model_validate(row) for row in decisions.mappings()],
+        [ReviewExcerpt.model_validate(row) for row in questions.mappings()],
+    )
+
+
+async def _expectation_changed(
+    s: AsyncSession, project_id: UUID, expectation_id: UUID, now: datetime
+) -> ClientExpectationOut:
+    await emit(
+        s,
+        ClientExpectationChangedV1(project_id=project_id, expectation_id=expectation_id),
+        occurred_at=now,
+    )
+    mark_changed(s, "client_expectation", project_id)
+    query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
+    item = ClientExpectationOut.model_validate((await s.execute(query)).mappings().one())
+    await _expectation_sources(s, [item])
+    return item
+
+
+async def create_client_expectation(
+    s: AsyncSession,
+    actor: ActorRef,
+    project_id: UUID,
+    body: ClientExpectationCreate,
+    *,
+    now: datetime,
+) -> ClientExpectationOut:
+    await _require_client_project(s, project_id)
+    contact = body.contact.lower()
+    await _require_client(s, project_id, contact)
+    if body.task_id is not None:
+        task = await _row(s, body.task_id, lock=True)
+        if task["project_id"] != project_id or task["client_contact"] != contact:
+            raise NotFound("tasks", body.task_id)
+    try:
+        rules.validate_client_dates(
+            body.requested_on, body.check_in_on, today=now.astimezone(await _zone(s)).date()
+        )
+    except ValueError as exc:
+        raise ProblemError(422, "validation_error", str(exc)) from None
+
+    context_id = None
+    if body.source_url is not None:
+        try:
+            url = HttpUrl(body.source_url)
+        except ValueError:
+            raise ProblemError(422, "validation_error", "Enter an HTTPS source link.") from None
+        if url.scheme != "https" or url.username or url.password:
+            raise ProblemError(422, "validation_error", "Use an HTTPS link without credentials.")
+        source = await integrations.link_context(
+            _context(),
+            owner_type="project",
+            owner_id=project_id,
+            target_type="url",
+            target_url=str(url),
+            added_by=actor,
+            session=s,
+        )
+        context_id = source.id
+    expectation_id = (
+        await s.execute(
+            _expectations.insert()
+            .values(
+                project_id=project_id,
+                contact=contact,
+                expected_response=body.expected_response,
+                requested_on=body.requested_on,
+                check_in_on=body.check_in_on,
+                task_id=body.task_id,
+                context_item_id=context_id,
+                created_by=actor,
+            )
+            .returning(_expectations.c.id)
+        )
+    ).scalar_one()
+    return await _expectation_changed(s, project_id, expectation_id, now)
+
+
+async def change_client_expectation(
+    s: AsyncSession,
+    project_id: UUID,
+    expectation_id: UUID,
+    body: ClientExpectationChange,
+    *,
+    now: datetime,
+) -> ClientExpectationOut:
+    await _require_client_project(s, project_id)
+    query = _expectation_query(project_id).where(_expectations.c.id == expectation_id)
+    row = (await s.execute(query.with_for_update(of=_expectations))).mappings().first()
+    if row is None:
+        raise NotFound("client_expectations", expectation_id)
+    current = ClientExpectationOut.model_validate(row)
+    if current.version != body.version:
+        await _expectation_sources(s, [current])
+        raise StaleVersion(current.model_dump(mode="json"))
+    try:
+        values = rules.client_expectation_change(
+            current.status,
+            body.action,
+            current.check_in_on,
+            body.check_in_on,
+            today=now.astimezone(await _zone(s)).date(),
+        )
+    except rules.ExpectationClosed as exc:
+        raise ProblemError(409, "expectation_closed", str(exc)) from None
+    except ValueError as exc:
+        raise ProblemError(422, "validation_error", str(exc)) from None
+    await update_versioned(s, _expectations, expectation_id, body.version, values)
+    return await _expectation_changed(s, project_id, expectation_id, now)
 
 
 async def _changed(
@@ -2031,6 +2494,25 @@ async def _task_owner_project(s: AsyncSession, task_id: UUID) -> UUID | None:
     return project_id
 
 
+async def _meeting_tasks(
+    s: AsyncSession, project_id: UUID, action_ids: Sequence[UUID]
+) -> dict[UUID, UUID]:
+    """Only expose live tasks in the meeting's currently matched project."""
+    rows = await s.execute(
+        select(_links.c.meeting_action_id, _tasks.c.id)
+        .join(_tasks, _tasks.c.id == _links.c.task_id)
+        .where(
+            _live(_links),
+            _live(_tasks),
+            _tasks.c.project_id == project_id,
+            _links.c.meeting_action_id.in_(action_ids),
+        )
+        .order_by(_links.c.id)
+    )
+    return {row.meeting_action_id: row.id for row in rows}
+
+
+integrations.register_meeting_tasks(_meeting_tasks)
 integrations.register_owner_taint("task", _raise_owner_taint)
 integrations.register_owner_project("task", _task_owner_project)
 
@@ -2101,6 +2583,7 @@ async def _link(
     item: integrations.ContextItemOut,
     *,
     now: datetime | None = None,
+    meeting_action_id: UUID | None = None,
 ) -> UUID:
     """The live link row (made, or restored from a deleted one); its id. A new (or
     restored) link emits `context_item.linked`, so the digest carries the item (P2-03)."""
@@ -2114,7 +2597,12 @@ async def _link(
     )
     await s.execute(
         pg_insert(_links)
-        .values(task_id=task_id, context_item_id=context_item_id, created_by=actor)
+        .values(
+            task_id=task_id,
+            context_item_id=context_item_id,
+            created_by=actor,
+            meeting_action_id=meeting_action_id,
+        )
         .on_conflict_do_update(
             index_elements=[_links.c.workspace_id, _links.c.task_id, _links.c.context_item_id],
             set_={"deleted_at": None},

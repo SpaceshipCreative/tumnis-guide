@@ -9,6 +9,7 @@ import { formatMinutes } from "../dashboard/format";
 
 /** How an item's `edit` or `answer` collects its payload. */
 export type Editor =
+  | { type: "project" }
   | { type: "label" } // 1/2/3 picks Human, AI or Hybrid: {label}
   | { type: "number"; field: string; label: string } // {field: n}
   | { type: "text"; field: string; label: string } // {field: "..."}
@@ -17,6 +18,7 @@ export type Editor =
 export interface KindSlot {
   /** A short name for the kind, shown above the title. */
   name: string;
+  title?: (item: ReviewItemOut) => string | undefined;
   summary: (item: ReviewItemOut) => ReactNode;
   edit?: Editor;
   /** Button words for actions whose plain name would mislead ("Accept" by default). */
@@ -158,6 +160,32 @@ const SLOTS: Record<string, KindSlot> = {
         ? { edit: "Edit is not offered: no later day has room for this task." }
         : {}),
     }),
+  },
+  project_match: {
+    name: "Project match",
+    title: ({ payload }) => text(payload.subject),
+    summary: ({ payload, target_type }) => {
+      const sender = text(payload.sender);
+      if (sender) return `From ${sender}. Which project does this belong to?`;
+      return target_type === "note"
+        ? "Which project is this meeting for?"
+        : "Which project is this message for?";
+    },
+    actionWords: { answer: "Choose project", reject: "No project" },
+  },
+  actionability_check: {
+    name: "Request check",
+    title: ({ payload }) => text(payload.subject),
+    summary: ({ payload, target_type }) => {
+      if (payload.paused === true)
+        return "This request was held while agents were paused. Resume them before requesting a proposal.";
+      const sender = text(payload.sender);
+      if (sender) return `Does this message from ${sender} need follow-up?`;
+      return target_type === "note"
+        ? "Does this meeting need follow-up?"
+        : "Does this message need follow-up?";
+    },
+    actionWords: { accept: "Request proposal", reject: "Keep as context" },
   },
   decision_unavailable: {
     name: "Decision",

@@ -30,6 +30,41 @@ from math import ceil
 from typing import Any, Final, Literal, Protocol
 from uuid import UUID
 
+ExpectationStatus = Literal["waiting", "received", "cancelled"]
+ExpectationAction = Literal["check_later", "receive", "cancel"]
+
+
+class ExpectationClosed(ValueError):  # noqa: N818
+    """A client request can be closed only once."""
+
+
+def validate_client_dates(requested_on: date, check_in_on: date, *, today: date) -> None:
+    """Allow recording an overdue check-in for a request that already happened."""
+    if requested_on > today:
+        raise ValueError("The request date cannot be in the future.")
+    if check_in_on < requested_on:
+        raise ValueError("The check-in date cannot precede the request.")
+
+
+def client_expectation_change(
+    status: ExpectationStatus,
+    action: ExpectationAction,
+    current: date,
+    check_in_on: date | None,
+    *,
+    today: date,
+) -> dict[str, str | date]:
+    """Return only the fields changed by this decision. The original request stays intact."""
+    if status != "waiting":
+        raise ExpectationClosed("This client request has already been closed.")
+    if action == "check_later":
+        if check_in_on is None or check_in_on <= current or check_in_on < today:
+            raise ValueError("Choose a later check-in date, today or in the future.")
+        return {"check_in_on": check_in_on}
+    if check_in_on is not None:
+        raise ValueError("A closed request cannot take a new check-in date.")
+    return {"status": "received" if action == "receive" else "cancelled"}
+
 
 class Status(StrEnum):
     BACKLOG = "backlog"

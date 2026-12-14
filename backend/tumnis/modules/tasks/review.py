@@ -50,6 +50,7 @@ from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.types import ActorRef
 from tumnis.core.versioning import NotFound, update_versioned
 from tumnis.modules.github import api as github
+from tumnis.modules.integrations import api as integrations
 from tumnis.modules.projects import api as projects
 from tumnis.modules.tasks import rules
 from tumnis.modules.tasks.models import ReviewItem, Task
@@ -814,3 +815,73 @@ async def flag_pull_request_results(s: AsyncSession, key: str, *, red: bool) -> 
         mark_changed(s, LIVE_ENTITY, item_id)
         changed += 1
     return changed
+
+
+# P3-06. The queue already depends on integrations. Register its writer here
+# so communication ingestion never needs to depend on the tasks module.
+class CommunicationReview(BaseModel):
+    triage_id: UUID
+    subject: str
+    sender: str | None
+    decision_id: UUID | None
+    paused: bool
+
+
+class ChooseProject(BaseModel):
+    project_id: UUID
+
+
+async def _review_communication(s: AsyncSession, d: Deciding) -> None:
+    await integrations.review_triage(
+        s,
+        UUID(str(d.item_payload["triage_id"])),
+        action=d.action,
+        project_id=UUID(str(d.payload["project_id"])) if d.payload else None,
+        actor=d.actor,
+        now=d.now,
+    )
+
+
+async def _sync_communication_review(s: AsyncSession, r: integrations.TriageReview) -> None:
+    target = TargetRef(type=r.target.item_type, id=r.target.item_id)
+    for kind in ("project_match", "actionability_check"):
+        await close_open_items(s, kind, target, decision="superseded", at=r.at)
+    if r.kind:
+        await add_review_item(
+            r.kind,
+            target=target,
+            project_id=r.project_id,
+            payload=CommunicationReview(
+                triage_id=r.triage_id,
+                subject=r.subject,
+                sender=r.sender,
+                decision_id=r.decision_id,
+                paused=r.paused,
+            ).model_dump(mode="json"),
+            dedupe_key=f"{r.kind}:{r.triage_id}",
+            session=s,
+        )
+
+
+register_review_kind(
+    ReviewKindSpec(
+        kind="project_match",
+        owner_module="integrations",
+        payload_schema=CommunicationReview,
+        actions=("answer", "reject", "snooze"),
+        impact_scope="workspace",
+        action_payloads={"answer": ChooseProject},
+        on_decide=_review_communication,
+    )
+)
+register_review_kind(
+    ReviewKindSpec(
+        kind="actionability_check",
+        owner_module="integrations",
+        payload_schema=CommunicationReview,
+        actions=("accept", "reject", "snooze"),
+        impact_scope="project",
+        on_decide=_review_communication,
+    )
+)
+integrations.register_triage_review(_sync_communication_review)

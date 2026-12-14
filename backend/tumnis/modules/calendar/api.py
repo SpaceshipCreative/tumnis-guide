@@ -27,6 +27,7 @@ from tumnis.core.canonical import (
     upsert_records,
 )
 from tumnis.core.clock import Clock, SystemClock
+from tumnis.core.live import mark_changed
 from tumnis.core.outbox import emit
 from tumnis.core.schemas import versioned
 from tumnis.core.settings_store import SettingSection, get_setting, register_section
@@ -378,7 +379,9 @@ async def ingest_events_page(
                     records.append(rec)
                     record_raw[rec.external_id] = raw_ids[(item.record_type, item.external_id)]
         stats = await upsert_events(ctx, connection_id, records, raw_ids=record_raw, session=s)
-        await soft_delete_records(s, _events, connection_id, page.deleted)
+        if await soft_delete_records(s, _events, connection_id, page.deleted):
+            # A cancelled meeting must lose its open brief even if a later sync page fails.
+            mark_changed(s, "calendar_account", connection_id)
     return stats
 
 
@@ -406,6 +409,32 @@ async def events_between(
 
 
 _accounts: Table = CalendarAccount.__table__  # type: ignore[assignment]
+
+
+async def meeting_event(s: AsyncSession, event_id: UUID) -> EventOut:
+    """Recheck the occurrence and account even if the caller has a cached day or week."""
+    row = (
+        (
+            await s.execute(
+                select(_events).where(_events.c.id == event_id, _events.c.deleted_at.is_(None))
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if row is None or not await integrations.calendar_available(s, row["connection_id"]):
+        raise NotFound("events", event_id)
+    event = EventOut.model_validate(row)
+    account = (
+        await s.execute(select(_accounts).where(_accounts.c.connection_id == event.connection_id))
+    ).first()
+    if account and (
+        account.deleted_at is not None
+        or account.status != "connected"
+        or (event.calendar_id and event.calendar_id not in account.selected_calendar_ids)
+    ):
+        raise NotFound("events", event_id)
+    return event
 
 
 def _account_out(row: Any) -> CalendarAccountOut:
@@ -859,3 +888,24 @@ def _fake_connector(**deps: Any) -> GoogleCalendar:
 
 
 register_connector(PROVIDER, "calendar", real=_real_connector, fake=_fake_connector)
+
+
+async def _meeting_candidates(
+    s: AsyncSession, start: datetime, end: datetime, connection_id: UUID | None
+) -> list[integrations.EventLite]:
+    """Expose only live timed events to the note importer, never titles or descriptions."""
+    e = _events.c
+    stmt = select(e.id, e.external_id, e.start_at, e.end_at, e.attendees).where(
+        e.deleted_at.is_(None), e.all_day.is_(False), e.start_at < end, e.end_at > start
+    )
+    if connection_id is not None:
+        stmt = stmt.where(e.connection_id == connection_id)
+    return [
+        integrations.EventLite(
+            row.id, row.external_id, row.start_at, row.end_at, tuple(row.attendees)
+        )
+        for row in await s.execute(stmt)
+    ]
+
+
+integrations.register_calendar_events(_meeting_candidates)

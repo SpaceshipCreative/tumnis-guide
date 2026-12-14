@@ -13,7 +13,8 @@ import {
   projectsGetProjectQueryKey,
   projectsListProjectsQueryKey,
 } from "../../api/@tanstack/react-query.gen";
-import type { ProjectLinkIn, ProjectOut } from "../../api/types.gen";
+import type { ProjectOut } from "../../api/types.gen";
+import type { Project } from "./types";
 import { ApiError, apiWrite, useWrite } from "../../lib/fetch";
 import { formatInstant } from "../dashboard/format";
 import { badge, type BadgeTone, BUTTON_PRIMARY, FIELD } from "../common/ui";
@@ -156,7 +157,7 @@ export function DeployStatus({
 const APP_UUID = /^[a-z0-9]{6,64}$/;
 
 interface LinkPatch {
-  links: ProjectLinkIn[];
+  links: NonNullable<Project["links"]>[number][];
   idempotencyKey?: string;
 }
 
@@ -165,7 +166,7 @@ export function CoolifyApps({
   apps,
   timeZone,
 }: {
-  project: Pick<ProjectOut, "id" | "version" | "links">;
+  project: Pick<Project, "id" | "version" | "links">;
   apps: readonly AppDeployStatus[];
   timeZone: string;
 }) {
@@ -202,7 +203,9 @@ export function CoolifyApps({
       });
     },
   });
-  const withApps = (next: readonly string[]): ProjectLinkIn[] => [
+  const withApps = (
+    next: readonly string[],
+  ): NonNullable<Project["links"]>[number][] => [
     ...links.filter((l) => l.kind !== "coolify_app"),
     ...next.map((value) => ({ kind: "coolify_app" as const, value })),
   ];

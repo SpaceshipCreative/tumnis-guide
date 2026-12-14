@@ -1,0 +1,16 @@
+{
+  "meta": {"choice":"p01","actionable":0.65,"expected_route":"review_actionable"},
+  "notes": "Scrubbed: synthetic MCP example based on the documented fields. Invented identifiers, addresses, URL and text. No account was queried.",
+  "raw": {
+    "record_type": "note", "external_id": "call-1", "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "id": "call-1", "title": "Print review", "start_at": "2026-03-09T11:30:00Z", "end_at": "2026-03-09T12:00:00Z",
+      "attendees": [{"email":"Jo@example.org"}], "summary": "## Next steps\n- Send proof by Friday",
+      "private_notes": "Blue paper", "url": "https://example.org/call-1"
+    }
+  },
+  "expected": [
+    {"schema_version":1, "record_type":"person", "external_id":"jo@example.org", "fetched_at":"2026-03-09T12:00:00Z", "provider_url":null, "primary_email":"jo@example.org", "display_name":null, "emails":["jo@example.org"], "domains":["example.org"]},
+    {"schema_version":1, "record_type":"note", "external_id":"call-1", "fetched_at":"2026-03-09T12:00:00Z", "provider_url":"https://example.org/call-1", "title":"Print review","start_at":"2026-03-09T11:30:00Z","end_at":"2026-03-09T12:00:00Z","attendees":["jo@example.org"],"body_text":"## Next steps\n- Send proof by Friday\n\n## Private notes\n\nBlue paper","action_items":["Send proof by Friday"],"event_external_id":null}
+  ]
+}

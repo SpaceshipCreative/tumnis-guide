@@ -89,6 +89,7 @@ FocusCadence = Annotated[int, Field(ge=5, le=240)]  # minutes between check-ins 
 
 class ProjectLinkIn(BaseModel):
     kind: LinkKind
+    name: Name | None = Field(default=None, exclude_if=lambda value: value is None)
     value: Annotated[str, StringConstraints(min_length=1, max_length=320, strip_whitespace=True)]
 
 
@@ -262,12 +263,12 @@ async def _links_of(s: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, list[Pro
     if not ids:
         return found
     rows = await s.execute(
-        select(_links.c.project_id, _links.c.kind, _links.c.value)
+        select(_links.c.project_id, _links.c.kind, _links.c.value, _links.c.name)
         .where(_links.c.project_id.in_(ids), _links.c.deleted_at.is_(None))
         .order_by(_links.c.id)
     )
     for row in rows:
-        found[row.project_id].append(ProjectLinkIn(kind=row.kind, value=row.value))
+        found[row.project_id].append(ProjectLinkIn(kind=row.kind, value=row.value, name=row.name))
     return found
 
 
@@ -511,6 +512,29 @@ async def project_names(s: AsyncSession, project_ids: Iterable[UUID]) -> dict[UU
     return {row.id: row.name for row in rows}
 
 
+class ProjectClients(BaseModel):
+    name: str
+    contacts: dict[str, str]
+
+
+async def client_directory(s: AsyncSession, project_ids: set[UUID]) -> dict[UUID, ProjectClients]:
+    """Live project and client names, scoped to each project even for shared addresses."""
+    current = project_ids - await dormant_projects(s, project_ids)
+    names = await project_names(s, current)
+    links = await _links_of(s, list(names))
+    return {
+        pid: ProjectClients(
+            name=name,
+            contacts={
+                link.value.lower(): link.name
+                for link in links[pid]
+                if link.kind in ("person", "domain") and link.name
+            },
+        )
+        for pid, name in names.items()
+    }
+
+
 async def tool_allowlist(s: AsyncSession, project_id: UUID) -> tuple[str, ...]:
     """The MCP servers the project's agent may have (SAF-2, P2-10): its policy's
     `tool_allowlist`, or the project template's servers while that list is empty."""
@@ -690,7 +714,15 @@ async def _write_links(s: AsyncSession, project_id: UUID, links: Sequence[Projec
     if links:
         await s.execute(
             insert(_links),
-            [{"project_id": project_id, "kind": link.kind, "value": link.value} for link in links],
+            [
+                {
+                    "project_id": project_id,
+                    "kind": link.kind,
+                    "value": link.value,
+                    "name": link.name,
+                }
+                for link in links
+            ],
         )
 
 
@@ -1148,3 +1180,41 @@ async def seed_project(workspace_id: UUID, rec: ProjectSeed) -> UUID:
 
 
 register_seed_writer("project", seed_project)
+
+
+class MatchingProject(BaseModel):
+    id: UUID
+    name: str
+    client: str | None
+    goal: str | None
+    local_only: bool
+    archived: bool
+    people: tuple[str, ...]
+    domains: tuple[str, ...]
+
+
+async def matching_projects(s: AsyncSession) -> list[MatchingProject]:
+    """One directory for privacy routing and Choice options. Even an inactive
+    client's links must be checked before any content goes off-site."""
+    p = _projects.c
+    rows = (
+        await s.execute(
+            select(p.id, p.name, p.client, p.goal, p.local_decisions_only, p.archived_at, p.status)
+            .where(_live())
+            .order_by(p.updated_at.desc(), p.id)
+        )
+    ).all()
+    links = await _links_of(s, [r.id for r in rows])
+    return [
+        MatchingProject(
+            id=r.id,
+            name=r.name,
+            client=r.client,
+            goal=r.goal,
+            local_only=r.local_decisions_only,
+            archived=r.archived_at is not None or r.status != "active",
+            people=tuple(a.value.casefold() for a in links[r.id] if a.kind == "person"),
+            domains=tuple(a.value.casefold() for a in links[r.id] if a.kind == "domain"),
+        )
+        for r in rows
+    ]

@@ -38,6 +38,7 @@ class ProjectLink(TenantBase, Base):
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"))
     kind: Mapped[str]
     value: Mapped[str]
+    name: Mapped[str | None]
 
 
 class ProjectPolicy(TenantBase, Base):

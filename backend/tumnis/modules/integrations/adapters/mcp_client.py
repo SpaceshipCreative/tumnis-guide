@@ -24,6 +24,7 @@ from typing import Any, Final
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import PaginatedRequestParams
 
 from tumnis.core.adapters.errors import AdapterUnavailable
 from tumnis.core.net import NetPolicy, Resolver, guarded_client, system_resolver
@@ -34,10 +35,10 @@ TIMEOUT_S: Final = 30.0  # plan default for one tool call
 TOOL_ALLOWLISTS: Final[Mapping[str, frozenset[str]]] = {
     # The framework's scriptable provider.
     "fake": frozenset({"list_messages", "read_message"}),
-    # Inbox Zero (P3-03): search and read, plus the one write, a draft (never a send).
-    "inbox_zero": frozenset({"search_inbox", "read_thread", "create_draft"}),
-    # Granola (P3-04): the two tools its Basic plan offers.
-    "granola": frozenset({"list_meetings", "get_meetings"}),
+    # Inbox Zero (P3-03): verify the selected mailbox before reading its threads.
+    "inbox_zero": frozenset({"list_email_accounts", "search_inbox", "read_thread"}),
+    # Granola (P3-04): read identity first, then only lists and notes.
+    "granola": frozenset({"get_account_info", "list_meetings", "get_meetings"}),
 }
 
 TokenSource = Callable[[], Awaitable[str]]
@@ -79,6 +80,13 @@ class McpSource:
         """The tool's structured result (or `{"content": [...]}` when it has none)."""
         if tool not in self.allowed:
             raise ToolNotAllowed(tool)
+        return await self._request(tool, args)
+
+    async def inputs(self) -> dict[str, Any]:
+        """Read only the input schemas of allowed tools. Never invoke a discovered tool."""
+        return await self._request(None, {})
+
+    async def _request(self, tool: str | None, args: Mapping[str, Any]) -> dict[str, Any]:
         token = await self._token()
         adapter = connector_adapter_name(self.provider)
         http = guarded_client(
@@ -92,13 +100,25 @@ class McpSource:
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
+                if tool is None:
+                    schemas: dict[str, Any] = {}
+                    params = None
+                    for _ in range(10):
+                        page = await session.list_tools(params=params)
+                        for entry in page.tools:
+                            if entry.name in self.allowed:
+                                schemas[entry.name] = entry.inputSchema
+                        if not page.nextCursor or self.allowed <= schemas.keys():
+                            return schemas
+                        params = PaginatedRequestParams(cursor=page.nextCursor)
+                    raise ValueError("too many tool pages")
                 result = await session.call_tool(tool, dict(args))
         except Exception as exc:
             status = _http_status(exc)
             if status == 401:  # noqa: PLR2004
                 raise ReauthRequired(self.provider, "HTTP 401") from None
             detail = f"HTTP {status}" if status is not None else type(exc).__name__
-            raise AdapterUnavailable(adapter, tool, detail) from None
+            raise AdapterUnavailable(adapter, tool or "tools/list", detail) from None
         if result.isError:
             raise AdapterUnavailable(adapter, tool, "the tool answered an error")
         if result.structuredContent is not None:

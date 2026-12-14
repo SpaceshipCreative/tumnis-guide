@@ -1,0 +1,93 @@
+{
+  "point": "actionability",
+  "inputs": {
+    "kind": "email",
+    "body_head": "Send a proof?",
+    "sender_email": "jo@example.org",
+    "subject": "Re: Fwd: Proof"
+  },
+  "exchanges": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You answer one classification question about the state you are given. Reply with exactly one of the allowed answers and nothing else."
+          },
+          {
+            "role": "user",
+            "content": "Question: This item asks the user to do or decide something, or records a commitment.\nAllowed answers:\n- yes: It asks the user to do or decide something, or records a commitment.\n- no: It is informational: nothing is asked of the user and nothing is promised.\nState (JSON): {\"body_head\":\"Send a proof?\",\"kind\":\"email\",\"sender_email\":\"jo@example.org\",\"subject\":\"Re: Fwd: Proof\"}\nAllowed answers, exactly one of: yes, no"
+          }
+        ],
+        "n": 5,
+        "temperature": 0.7,
+        "max_tokens": 8,
+        "structured_outputs": {
+          "choice": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-synthetic",
+          "object": "chat.completion",
+          "created": 1773057600,
+          "model": "served-model",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "yes"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 1,
+              "message": {
+                "role": "assistant",
+                "content": "yes"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 2,
+              "message": {
+                "role": "assistant",
+                "content": "yes"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 3,
+              "message": {
+                "role": "assistant",
+                "content": "yes"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 4,
+              "message": {
+                "role": "assistant",
+                "content": "yes"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 200,
+            "completion_tokens": 5,
+            "total_tokens": 205
+          }
+        }
+      }
+    }
+  ],
+  "recorded_at": null,
+  "synthetic": true,
+  "notes": "Synthetic decision for the invented proof request. No provider was contacted."
+}

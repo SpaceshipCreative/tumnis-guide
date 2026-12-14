@@ -439,6 +439,32 @@ async def get_brief(project_id: UUID, *, session: AsyncSession | None = None) ->
     return DocumentDTO.model_validate(dict(row))
 
 
+class BriefSource(BaseModel):
+    id: UUID
+    updated_at: datetime
+    body_md: str | None
+
+
+async def brief_source(s: AsyncSession, project_id: UUID) -> BriefSource | None:
+    """A dated copy of the current, readable project brief, if already created."""
+    d = _documents.c
+    row = (
+        (
+            await s.execute(
+                select(d.id, d.updated_at, d.body_md).where(
+                    d.project_id == project_id,
+                    d.role == BRIEF,
+                    d.deleted_at.is_(None),
+                    d.status == "ready",
+                )
+            )
+        )
+        .mappings()
+        .first()
+    )
+    return BriefSource.model_validate(row) if row is not None else None
+
+
 async def seed_document(workspace_id: UUID, project_id: UUID | None, rec: DocumentSeed) -> UUID:
     """A seed text entry (the project briefs), written as the system actor."""
     async with tenant_session(WorkspaceContext(workspace_id, SYSTEM_ACTOR)) as s:
