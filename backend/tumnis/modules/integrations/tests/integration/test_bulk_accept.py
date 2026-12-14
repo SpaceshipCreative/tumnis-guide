@@ -119,3 +119,21 @@ async def test_undo_edits_and_rejection_leave_no_extra_task(
     async with tenant_session(workspace.ctx) as s:
         page = await tasks.list_tasks(s, project_id=m.project, cursor=None, limit=50)
         assert all(t.source != "proposal" for t in page.items)
+
+
+@pytest.mark.req("FR-6.2", "Hosted readiness")
+async def test_bulk_review_unknown_project_is_hidden_before_selection_checks(
+    session_client: SessionClient,
+) -> None:
+    """T-P3-07-55"""
+    for selection in ({}, {"ids": [str(uuid4())]}):
+        reply = await session_client.post(
+            "/v1/review/bulk",
+            json={
+                "action": "accept",
+                "source_key": f"note:{uuid4()}",
+                "project_id": str(uuid4()),
+                **selection,
+            },
+        )
+        assert reply.status_code == 404

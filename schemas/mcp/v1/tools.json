@@ -415,7 +415,7 @@
     "write": true
   },
   {
-    "description": "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks need estimate_minutes (minutes of human time); AI tasks carry none. A subtask is laid out against the project's card threshold (layout). In proposal mode supply context_item_ids with the one source ID, label and first_action. Only a pending suggestion is created.",
+    "description": "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks need estimate_minutes (minutes of human time); AI tasks carry none. A subtask is laid out against the project's card threshold (layout). Optional context_item_ids must belong to the task's project. In proposal mode supply context_item_ids with the one source ID, label and first_action. Only a pending suggestion is created.",
     "input_schema": {
       "$defs": {
         "Label": {
@@ -1139,9 +1139,7 @@
         {
           "$ref": "#/$defs/ProposalOut"
         }
-      ],
-      "description": "The same tool returns the pending proposal for a proposal token.",
-      "title": "CreatedWork"
+      ]
     },
     "rest": {
       "method": "POST",
