@@ -16169,13 +16169,26 @@ Use [workspace clock conversion](../backend/tumnis/core/clock.py), [router searc
 
 Use [TanStack Query lifecycle options](https://tanstack.com/query/latest/docs/framework/react/reference/useQuery) and the existing [workspace clock](../backend/tumnis/core/clock.py).
 
-#### P3-21 · Communication backlog
+#### P3-21 · Reconcile commitments across sources
 
-The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
+**Goal.** When a client repeats a meeting request by email, keep one open task and both originals. A person decides whether to link, create separately or dismiss. Uncertain projects go through the existing project chooser first. Use [the communication plan](plan/communication.md) and canonical records already in the workspace. Live account verification remains a separate release check.
 
-| WP | Deliverable | First acceptance scenario |
+**Interface.** A signed-in reviewer opens `GET /v1/review/{id}/commitments` on a proposal. Return the contact when unambiguous and open tasks in that project, ordered by source identity, suggested duplicate, matching title, contact and date. Show the task and proposal owners and dates side by side. The original task keeps its title, owner and client. When a proposed date would change its deadline, ask which date to use.
+
+Send the existing versioned decision endpoint an `edit` with `payload.link` containing `task_id`, the task `version` and optional `date_choice` (`task` or `proposal`). Lock and validate both records and their source. Reuse the task context writer, carry forward taint and remember which link and date changed for Undo. Replays keep one decision. New work still uses Accept or Edit. Bulk decisions skip suspected duplicates and use the same source checks. No action completes an independent client expectation.
+
+| Test | File | Expected behavior |
 | --- | --- | --- |
-| P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
+| T-P3-21-01 | `integrations/tests/integration/test_commitment_sources.py` | Resolve canonical contact and identity and reject inaccessible sources. |
+| T-P3-21-02 | same | Persist a proposed date and the information needed to reverse a link. |
+| T-P3-21-03 | `tasks/tests/unit/test_commitments.py` | Rank evidence and require a choice before changing a date. |
+| T-P3-21-04 | `tasks/tests/integration/test_commitments.py` | List only eligible tasks and preserve a stated deadline from proposal to acceptance. |
+| T-P3-21-05 | same | Link once, resolve date conflicts and undo without deleting work or changing a reminder. |
+| T-P3-21-06 | same | Refuse cross-project, stale, closed and changed-source links. Preserve evidence already attached. |
+| T-P3-21-07 | `frontend/src/components/review/LinkCommitment.test.tsx` | Search and compare tasks with explicit date selection and keyboard-safe confirmation. |
+| T-P3-21-08 | `frontend/e2e/commitments.spec.ts` | Confirm a meeting task, link an email and see both sources after reload on phone and laptop. |
+| T-P3-21-09 | `integrations/tests/unit/test_commitment_contact.py` | Exclude the mailbox owner and preserve ambiguous contacts as unknown. |
+| T-P3-21-10 | `integrations/tests/integration/test_commitment_sources.py` | Detect changed mail even when the thread metadata is unchanged. |
 
 #### P3-08 · Calibration page and evaluation script
 

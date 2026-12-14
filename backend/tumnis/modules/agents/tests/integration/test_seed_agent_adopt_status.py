@@ -134,3 +134,41 @@ async def test_seed_agent_adopts_a_provision_that_ended_without_a_runner(
         (project_id,),
     ) == [("acme-site", "ready")]
     assert client.cancelled == [f"provision:{project_id}"]
+
+
+async def test_seed_adoption_clears_stale_no_runner_review(
+    session_client: SessionClient, db: DbUrls, dbos: Any
+) -> None:
+    """T-SEED-30
+
+    A failed auto-provision used to take keyboard focus from the first proposal
+    even after the acceptance seed had adopted the profile and made it ready.
+    """
+    from tumnis.modules.agents import api as agents  # noqa: PLC0415
+    from tumnis.modules.agents import workflows  # noqa: PLC0415
+    from tumnis.seed import AgentSeed  # noqa: PLC0415
+
+    assert session_client.account is not None
+    wid = session_client.account.workspace_id
+    made = await session_client.post("/v1/projects", json={"name": "Acme site"})
+    project_id = UUID(made.json()["id"])
+    [(profile,)] = _owner(
+        db,
+        "INSERT INTO agent_profiles (workspace_id, name, role, project_id, transport, status,"
+        " provision_mode) SELECT workspace_id, 'acme-site', 'project', id, 'daemon',"
+        " 'provisioning', 'create' FROM projects WHERE id = %s RETURNING id",
+        (project_id,),
+    )
+    chosen = {"profile_id": str(profile), "name": "acme-site", "mode": "create"}
+    await workflows.finish_provision_step(str(wid), str(project_id), chosen, 0, None, "no_runner")
+    decision = (
+        "SELECT decision FROM review_items WHERE project_id = %s AND kind = 'provisioning_failed'"
+    )
+    assert _owner(db, decision, (project_id,)) == [(None,)]
+    await agents.seed_agent(
+        wid,
+        None,
+        project_id,
+        AgentSeed(key="ag", name="acme-site", role="project", key_scopes=()),
+    )
+    assert _owner(db, decision, (project_id,)) == [("superseded",)]

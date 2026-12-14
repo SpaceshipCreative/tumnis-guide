@@ -3361,6 +3361,16 @@ async def seed_agent(
             if found is None:
                 raise
             profile_id, adopted = found, project_id
+            # If the worker finished before the seed supplied a runner, its
+            # failure is already in Review. Resolve just that project's alert
+            # in the same transaction that makes its adopted profile ready.
+            await tasks.close_open_items(
+                s,
+                PROVISIONING_FAILED,
+                tasks.TargetRef(type="project", id=project_id),
+                decision="superseded",
+                at=now,
+            )
         if rec.role == "project":
             await s.execute(
                 update(_profiles).where(_profiles.c.id == profile_id).values(status="ready")
