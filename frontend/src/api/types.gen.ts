@@ -2104,6 +2104,40 @@ export type HumanWaitOut = {
 };
 
 /**
+ * InlineContext
+ */
+export type InlineContext = {
+  /**
+   * Event Id
+   */
+  event_id?: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Source At
+   */
+  source_at: string | null;
+  /**
+   * Source Key
+   */
+  source_key: string;
+  /**
+   * Tainted
+   */
+  tainted: boolean;
+  /**
+   * Text
+   */
+  text: string;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * JustAddedOut
  *
  * The dashboard's Just added list (A1.1, coordinator decision 83).
@@ -2820,6 +2854,10 @@ export type MetricsSummaryOut = {
    * Exit Gate Days
    */
   exit_gate_days: number;
+  /**
+   * Human Seconds Per Captured Task
+   */
+  human_seconds_per_captured_task?: number | null;
   /**
    * Metrics
    */
@@ -4339,6 +4377,132 @@ export type ProjectResumeIn = {
 };
 
 /**
+ * ProposalBatch
+ */
+export type ProposalBatch = {
+  /**
+   * Action
+   */
+  action: "accept" | "reject";
+  /**
+   * Exclude
+   */
+  exclude?: Array<string>;
+  /**
+   * Idempotency Key
+   */
+  idempotency_key?: string | null;
+  /**
+   * Ids
+   */
+  ids?: Array<string> | null;
+  /**
+   * Project Id
+   */
+  project_id?: string | null;
+  /**
+   * Source Key
+   */
+  source_key: string;
+};
+
+/**
+ * ProposalOut
+ */
+export type ProposalOut = {
+  /**
+   * Acceptance Criteria
+   */
+  acceptance_criteria?: string | null;
+  /**
+   * Accepted Task Id
+   */
+  accepted_task_id: string | null;
+  /**
+   * Accepted Task Version
+   */
+  accepted_task_version: number | null;
+  /**
+   * Checked At
+   */
+  checked_at: string | null;
+  /**
+   * Context Item Id
+   */
+  context_item_id: string;
+  /**
+   * Decided At
+   */
+  decided_at: string | null;
+  /**
+   * Decided By
+   */
+  decided_by: string | null;
+  /**
+   * Duplicate Of Task Id
+   */
+  duplicate_of_task_id: string | null;
+  /**
+   * Duplicate Prob
+   */
+  duplicate_prob: number | null;
+  /**
+   * Estimate Minutes
+   */
+  estimate_minutes?: number | null;
+  /**
+   * First Action
+   */
+  first_action: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Label
+   */
+  label: "ai" | "human" | "hybrid";
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Run Id
+   */
+  run_id: string;
+  /**
+   * Source Key
+   */
+  source_key: string;
+  /**
+   * Status
+   */
+  status: string;
+  /**
+   * Tainted
+   */
+  tainted: boolean;
+  /**
+   * Title
+   */
+  title: string;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * ProposalUndo
+ */
+export type ProposalUndo = {
+  /**
+   * Items
+   */
+  items: Array<ReviewVersion>;
+};
+
+/**
  * ProviderOut
  */
 export type ProviderOut = {
@@ -5157,6 +5321,44 @@ export type ReviewKindsOut = {
    * Items
    */
   items: Array<ReviewKindOut>;
+};
+
+/**
+ * ReviewVersion
+ */
+export type ReviewVersion = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * ReviewVisibility
+ */
+export type ReviewVisibility = {
+  /**
+   * Ids
+   */
+  ids: Array<string>;
+  /**
+   * Visible
+   */
+  visible?: boolean;
+};
+
+/**
+ * ReviewedProposals
+ */
+export type ReviewedProposals = {
+  /**
+   * Items
+   */
+  items: Array<ReviewItemOut>;
 };
 
 /**
@@ -6036,6 +6238,16 @@ export type TaskContextItemOut = {
 };
 
 /**
+ * TaskContextItems
+ */
+export type TaskContextItems = {
+  /**
+   * Items
+   */
+  items: Array<InlineContext>;
+};
+
+/**
  * TaskCreate
  *
  * The REST twin's body. Named `TaskCreate` so the published OpenAPI schema (and the
@@ -6046,6 +6258,10 @@ export type TaskCreate = {
    * Acceptance Criteria
    */
   acceptance_criteria?: string | null;
+  /**
+   * Context Item Ids
+   */
+  context_item_ids?: Array<string>;
   /**
    * Due On
    */
@@ -10707,6 +10923,66 @@ export type GithubWebhookResponses = {
 
 export type GithubWebhookResponse =
   GithubWebhookResponses[keyof GithubWebhookResponses];
+
+export type IntegrationsGetContextItemData = {
+  body?: never;
+  path: {
+    /**
+     * Context Item Id
+     */
+    context_item_id: string;
+  };
+  query?: never;
+  url: "/v1/integrations/context-items/{context_item_id}";
+};
+
+export type IntegrationsGetContextItemErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type IntegrationsGetContextItemError =
+  IntegrationsGetContextItemErrors[keyof IntegrationsGetContextItemErrors];
+
+export type IntegrationsGetContextItemResponses = {
+  /**
+   * Successful Response
+   */
+  200: InlineContext;
+};
+
+export type IntegrationsGetContextItemResponse =
+  IntegrationsGetContextItemResponses[keyof IntegrationsGetContextItemResponses];
 
 export type TasksListJustAddedData = {
   body?: never;
@@ -16299,6 +16575,61 @@ export type TasksListReviewResponses = {
 export type TasksListReviewResponse =
   TasksListReviewResponses[keyof TasksListReviewResponses];
 
+export type TasksReviewBulkData = {
+  body: ProposalBatch;
+  path?: never;
+  query?: never;
+  url: "/v1/review/bulk";
+};
+
+export type TasksReviewBulkErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksReviewBulkError =
+  TasksReviewBulkErrors[keyof TasksReviewBulkErrors];
+
+export type TasksReviewBulkResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReviewedProposals;
+};
+
+export type TasksReviewBulkResponse =
+  TasksReviewBulkResponses[keyof TasksReviewBulkResponses];
+
 export type TasksGetReviewCountData = {
   body?: never;
   path?: never;
@@ -16408,6 +16739,116 @@ export type TasksListReviewKindsResponses = {
 
 export type TasksListReviewKindsResponse =
   TasksListReviewKindsResponses[keyof TasksListReviewKindsResponses];
+
+export type TasksMarkReviewShownData = {
+  body: ReviewVisibility;
+  path?: never;
+  query?: never;
+  url: "/v1/review/shown";
+};
+
+export type TasksMarkReviewShownErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksMarkReviewShownError =
+  TasksMarkReviewShownErrors[keyof TasksMarkReviewShownErrors];
+
+export type TasksMarkReviewShownResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReviewCountOut;
+};
+
+export type TasksMarkReviewShownResponse =
+  TasksMarkReviewShownResponses[keyof TasksMarkReviewShownResponses];
+
+export type TasksUndoProposalsData = {
+  body: ProposalUndo;
+  path?: never;
+  query?: never;
+  url: "/v1/review/undo";
+};
+
+export type TasksUndoProposalsErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksUndoProposalsError =
+  TasksUndoProposalsErrors[keyof TasksUndoProposalsErrors];
+
+export type TasksUndoProposalsResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReviewedProposals;
+};
+
+export type TasksUndoProposalsResponse =
+  TasksUndoProposalsResponses[keyof TasksUndoProposalsResponses];
 
 export type TasksDecideReviewData = {
   body: DecideIn;
@@ -17850,9 +18291,11 @@ export type TasksCreateTaskError =
 
 export type TasksCreateTaskResponses = {
   /**
+   * Response Tasks Create Task
+   *
    * Successful Response
    */
-  201: TaskWithLayoutOut;
+  201: TaskWithLayoutOut | ProposalOut;
 };
 
 export type TasksCreateTaskResponse =
@@ -18165,6 +18608,66 @@ export type TasksAddCommentResponses = {
 
 export type TasksAddCommentResponse =
   TasksAddCommentResponses[keyof TasksAddCommentResponses];
+
+export type TasksGetTaskContextItemsData = {
+  body?: never;
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string;
+  };
+  query?: never;
+  url: "/v1/tasks/{task_id}/context-items";
+};
+
+export type TasksGetTaskContextItemsErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksGetTaskContextItemsError =
+  TasksGetTaskContextItemsErrors[keyof TasksGetTaskContextItemsErrors];
+
+export type TasksGetTaskContextItemsResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskContextItems;
+};
+
+export type TasksGetTaskContextItemsResponse =
+  TasksGetTaskContextItemsResponses[keyof TasksGetTaskContextItemsResponses];
 
 export type TasksLinkContextItemData = {
   body: ContextItemIn;

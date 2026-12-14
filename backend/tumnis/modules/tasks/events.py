@@ -26,6 +26,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from tumnis.core.events import EventEnvelope, subscribe
+from tumnis.core.faults import killpoint
 from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.types import SYSTEM_ACTOR, ActorRef
 from tumnis.core.versioning import NotFound
@@ -42,6 +43,7 @@ from tumnis.modules.tasks.payloads import (
     TaskDoc,
     TaskStatusChangedV1,
     TaskUpdatedV1,
+    TriageCarrierChangedV1,
 )
 from tumnis.modules.tasks.review import (
     CONNECTION_AUTH_KIND,
@@ -63,6 +65,7 @@ __all__ = [
     "TaskDoc",
     "TaskStatusChangedV1",
     "TaskUpdatedV1",
+    "TriageCarrierChangedV1",
     "apply_review_decision",
     "connection_auth_review",
     "create_default_columns",
@@ -183,3 +186,11 @@ async def connection_auth_review(envelope: EventEnvelope) -> None:
             dedupe_key=f"conn_auth:{connection_id}",
             session=s,
         )
+
+
+@subscribe("proposal.posted", name="tasks.queue_proposal")
+async def queue_proposal(envelope: EventEnvelope) -> None:
+    await api.queue_proposal(
+        _system(envelope), UUID(str(envelope.payload["proposal_id"])), now=envelope.occurred_at
+    )
+    killpoint("proposal.review_committed")

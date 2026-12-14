@@ -15,7 +15,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_shown_and_decided_times_feed_capture_metric(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:

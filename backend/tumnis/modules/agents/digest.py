@@ -162,6 +162,15 @@ async def record_event(
     )
     added = 0
     for spec in specs:
+        if spec.kind == "proposal_accepted" and payload.get("target_type") == "proposal":
+            # An undo can commit before this subscriber receives the original decision.
+            # Re-accepting that proposal later also creates a different task.
+            try:
+                proposal = await integrations.get_proposal(s, UUID(str(spec.data["proposal_id"])))
+            except NotFound:
+                continue
+            if proposal.status != "accepted" or proposal.accepted_task_id != spec.task_id:
+                continue
         added += await append_entry(s, spec, event_id=event_id, occurred_at=occurred_at)
     return added
 

@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from tumnis.core import agent_surface as surface
 from tumnis.core.clock import Clock
+from tumnis.core.errors import ProblemError
 from tumnis.core.idempotency import SessionDep
 from tumnis.core.pagination import Page, PageParams, page_params
 from tumnis.core.principal import principal_of
@@ -182,18 +183,29 @@ async def list_tasks(  # the list_tasks tool's input as query parameters
 @route_policy(CREATE)
 async def create_task(
     body: tools.TaskCreate, request: Request, session: SessionDep
-) -> api.TaskWithLayoutOut:
+) -> api.TaskWithLayoutOut | api.ProposalOut:
     """A task or subtask; the `create_task` tool's twin (P2-01)."""
-    return await _written(request, session, tools.CREATE_TASK, body.model_dump())
+    result = await surface.rest_twin(request, session, tools.CREATE_TASK, body.model_dump())
+    assert isinstance(result, (api.TaskWithLayoutOut, api.ProposalOut))  # noqa: S101
+    return result
 
 
 @router.get("/tasks/{task_id}")
 @route_policy(READ_TASK)
 async def get_task(task_id: UUID, session: SessionDep) -> api.TaskOut:
-    return await api.get_task(session, task_id)
+    return await api.get_task(session, task_id, include_system=False)
 
 
-@router.patch("/tasks/{task_id}")
+async def _direct_task_write(request: Request, session: SessionDep) -> None:
+    principal = principal_of(request)
+    if principal.kind == "task_token":
+        caller = await surface.resolve_caller(principal, session=session)
+        if caller.run_id is None:
+            raise ProblemError(403, "token_revoked", "This run no longer has a valid token")
+        await api.require_task_write(session, caller.run_id)
+
+
+@router.patch("/tasks/{task_id}", dependencies=[Depends(_direct_task_write)])
 @route_policy(WRITE_TASK)
 async def update_task(
     task_id: UUID, body: api.TaskPatch, request: Request, session: SessionDep
@@ -314,7 +326,9 @@ async def list_comments(
     page: Annotated[PageParams, Depends(page_params)],
 ) -> Page[api.CommentOut]:
     """The task's comments, oldest first."""
-    return await api.list_comments(session, task_id, cursor=page.cursor, limit=page.limit)
+    return await api.list_comments(
+        session, task_id, cursor=page.cursor, limit=page.limit, include_system=False
+    )
 
 
 @router.get("/tasks/{task_id}/history")
@@ -340,7 +354,9 @@ async def list_just_added(request: Request, session: SessionDep) -> api.JustAdde
     return await api.just_added(session, principal_of(request).actor)
 
 
-@router.post("/tasks/{task_id}/comments", status_code=201)
+@router.post(
+    "/tasks/{task_id}/comments", status_code=201, dependencies=[Depends(_direct_task_write)]
+)
 @route_policy(WRITE_TASK)
 async def add_comment(
     task_id: UUID, body: CommentIn, request: Request, session: SessionDep
@@ -350,7 +366,9 @@ async def add_comment(
     )
 
 
-@router.post("/tasks/{task_id}/context-items", status_code=201)
+@router.post(
+    "/tasks/{task_id}/context-items", status_code=201, dependencies=[Depends(_direct_task_write)]
+)
 @route_policy(LINK_CONTEXT_ITEM)
 async def link_context_item(
     task_id: UUID, body: ContextItemIn, request: Request, session: SessionDep
@@ -377,7 +395,9 @@ async def list_pull_requests(
     return await api.pull_requests(session, task_id, now=_clock(request).now())
 
 
-@router.post("/tasks/{task_id}/pull-requests", status_code=201)
+@router.post(
+    "/tasks/{task_id}/pull-requests", status_code=201, dependencies=[Depends(_direct_task_write)]
+)
 @route_policy(WRITE_TASK)
 async def link_pull_request(
     task_id: UUID, body: PullRequestIn, request: Request, session: SessionDep
@@ -566,8 +586,7 @@ async def list_inbox(
     session: SessionDep,
     page: Annotated[PageParams, Depends(page_params)],
 ) -> Page[api.ReviewItemOut]:
-    """The project's Inbox (FR-2.6): the tasks its agent proposes, waiting for a decision
-    (`proposal` review items; P3-07 fills it). 404 for an unknown project."""
+    """The project's open communication proposals and questions (FR-2.6)."""
     return await api.inbox(
         session, project_id, now=_clock(request).now(), cursor=page.cursor, limit=page.limit
     )
@@ -619,3 +638,50 @@ async def list_review_kinds() -> ReviewKindsOut:
             for spec in sorted(api.review_kinds().values(), key=lambda spec: spec.kind)
         ]
     )
+
+
+@router.post("/review/bulk")
+@route_policy(DECIDE)
+async def review_bulk(
+    body: api.ProposalBatch, request: Request, session: SessionDep
+) -> api.ReviewedProposals:
+    return await api.review_bulk(
+        session, principal_of(request).actor, body, now=_clock(request).now()
+    )
+
+
+@router.post("/review/undo")
+@route_policy(DECIDE)
+async def undo_proposals(
+    body: api.ProposalUndo, request: Request, session: SessionDep
+) -> api.ReviewedProposals:
+    return await api.undo_proposals(
+        session, principal_of(request).actor, body, now=_clock(request).now()
+    )
+
+
+@router.get("/tasks/{task_id}/context-items")
+@route_policy(SESSION_READ)
+async def get_task_context_items(task_id: UUID, session: SessionDep) -> api.TaskContextItems:
+    return await api.get_task_context_items(session, task_id)
+
+
+@router.post("/review/shown")
+@route_policy(SESSION_WRITE)
+async def mark_review_shown(
+    body: api.ReviewVisibility, request: Request, session: SessionDep
+) -> ReviewCountOut:
+    return ReviewCountOut(
+        count=await api.mark_review_shown(session, body, now=_clock(request).now())
+    )
+
+
+test_router = v1_router("tasks", prefix="/test", tags=["test"])
+
+
+@test_router.post("/fixtures/proposals")
+@route_policy(SESSION_WRITE)
+async def seed_proposals(
+    body: api.ProposalFixture, request: Request, session: SessionDep
+) -> api.ProposalFixtureOut:
+    return await api.seed_proposals(session, body, now=_clock(request).now())

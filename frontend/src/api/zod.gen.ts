@@ -780,6 +780,19 @@ export const zHumanWaitOut = z.object({
 });
 
 /**
+ * InlineContext
+ */
+export const zInlineContext = z.object({
+  event_id: z.uuid().nullish(),
+  id: z.uuid(),
+  source_at: z.iso.datetime().nullable(),
+  source_key: z.string(),
+  tainted: z.boolean(),
+  text: z.string(),
+  title: z.string(),
+});
+
+/**
  * KeyCapabilities
  *
  * What a linked source's key may do, as far as its provider lets Tumnis check
@@ -1074,6 +1087,7 @@ export const zMetrics = z.object({
 export const zMetricsSummaryOut = z.object({
   end: z.iso.date(),
   exit_gate_days: z.int(),
+  human_seconds_per_captured_task: z.number().nullish(),
   metrics: z.array(zMetricOut),
   plan_days_in_a_row: z.int(),
   start: z.iso.date(),
@@ -1625,6 +1639,44 @@ export const zProjectResumeIn = z.object({
 });
 
 /**
+ * ProposalBatch
+ */
+export const zProposalBatch = z.object({
+  action: z.enum(["accept", "reject"]),
+  exclude: z.array(z.uuid()).max(200).optional(),
+  idempotency_key: z.string().max(255).nullish(),
+  ids: z.array(z.uuid()).min(1).max(200).nullish(),
+  project_id: z.uuid().nullish(),
+  source_key: z.string().min(1).max(100),
+});
+
+/**
+ * ProposalOut
+ */
+export const zProposalOut = z.object({
+  acceptance_criteria: z.string().nullish(),
+  accepted_task_id: z.uuid().nullable(),
+  accepted_task_version: z.int().nullable(),
+  checked_at: z.iso.datetime().nullable(),
+  context_item_id: z.uuid(),
+  decided_at: z.iso.datetime().nullable(),
+  decided_by: z.string().nullable(),
+  duplicate_of_task_id: z.uuid().nullable(),
+  duplicate_prob: z.number().nullable(),
+  estimate_minutes: z.int().nullish(),
+  first_action: z.string(),
+  id: z.uuid(),
+  label: z.enum(["ai", "human", "hybrid"]),
+  project_id: z.uuid(),
+  run_id: z.uuid(),
+  source_key: z.string(),
+  status: z.string(),
+  tainted: z.boolean(),
+  title: z.string(),
+  version: z.int(),
+});
+
+/**
  * ProviderOut
  */
 export const zProviderOut = z.object({
@@ -2048,6 +2100,36 @@ export const zReviewKindOut = z.object({
  */
 export const zReviewKindsOut = z.object({
   items: z.array(zReviewKindOut),
+});
+
+/**
+ * ReviewVersion
+ */
+export const zReviewVersion = z.object({
+  id: z.uuid(),
+  version: z.int().gte(0).lte(2147483647),
+});
+
+/**
+ * ProposalUndo
+ */
+export const zProposalUndo = z.object({
+  items: z.array(zReviewVersion).min(1).max(200),
+});
+
+/**
+ * ReviewVisibility
+ */
+export const zReviewVisibility = z.object({
+  ids: z.array(z.uuid()).min(1).max(200),
+  visible: z.boolean().optional().default(true),
+});
+
+/**
+ * ReviewedProposals
+ */
+export const zReviewedProposals = z.object({
+  items: z.array(zReviewItemOut),
 });
 
 /**
@@ -2659,6 +2741,13 @@ export const zTaskContextItemOut = z.object({
 });
 
 /**
+ * TaskContextItems
+ */
+export const zTaskContextItems = z.object({
+  items: z.array(zInlineContext),
+});
+
+/**
  * TaskCreate
  *
  * The REST twin's body. Named `TaskCreate` so the published OpenAPI schema (and the
@@ -2666,6 +2755,7 @@ export const zTaskContextItemOut = z.object({
  */
 export const zTaskCreate = z.object({
   acceptance_criteria: z.string().max(8000).nullish(),
+  context_item_ids: z.array(z.uuid()).max(50).optional(),
   due_on: z.iso.date().nullish(),
   estimate_minutes: z.int().gt(0).lte(960).nullish(),
   first_action: z.string().max(8000).nullish(),
@@ -3993,6 +4083,15 @@ export const zGithubWebhookPath = z.object({
  */
 export const zGithubWebhookResponse = zWebhookOut;
 
+export const zIntegrationsGetContextItemPath = z.object({
+  context_item_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zIntegrationsGetContextItemResponse = zInlineContext;
+
 /**
  * Successful Response
  */
@@ -4897,6 +4996,13 @@ export const zTasksListReviewQuery = z.object({
  */
 export const zTasksListReviewResponse = zPageReviewItemOut;
 
+export const zTasksReviewBulkBody = zProposalBatch;
+
+/**
+ * Successful Response
+ */
+export const zTasksReviewBulkResponse = zReviewedProposals;
+
 /**
  * Successful Response
  */
@@ -4906,6 +5012,20 @@ export const zTasksGetReviewCountResponse = zReviewCountOut;
  * Successful Response
  */
 export const zTasksListReviewKindsResponse = zReviewKindsOut;
+
+export const zTasksMarkReviewShownBody = zReviewVisibility;
+
+/**
+ * Successful Response
+ */
+export const zTasksMarkReviewShownResponse = zReviewCountOut;
+
+export const zTasksUndoProposalsBody = zProposalUndo;
+
+/**
+ * Successful Response
+ */
+export const zTasksUndoProposalsResponse = zReviewedProposals;
 
 export const zTasksDecideReviewBody = zDecideIn;
 
@@ -5121,9 +5241,14 @@ export const zTasksListTasksResponse = zTaskPage;
 export const zTasksCreateTaskBody = zTaskCreate;
 
 /**
+ * Response Tasks Create Task
+ *
  * Successful Response
  */
-export const zTasksCreateTaskResponse = zTaskWithLayoutOut;
+export const zTasksCreateTaskResponse = z.union([
+  zTaskWithLayoutOut,
+  zProposalOut,
+]);
 
 export const zTasksTrashTaskBody = zTrashIn;
 
@@ -5180,6 +5305,15 @@ export const zTasksAddCommentPath = z.object({
  * Successful Response
  */
 export const zTasksAddCommentResponse = zCommentOut;
+
+export const zTasksGetTaskContextItemsPath = z.object({
+  task_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksGetTaskContextItemsResponse = zTaskContextItems;
 
 export const zTasksLinkContextItemBody = zContextItemIn;
 

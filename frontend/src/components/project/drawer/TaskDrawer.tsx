@@ -28,6 +28,7 @@ import { deleteClass, fieldClass, saveClass } from "../rail/RailSection";
 import { statusAction } from "../TaskRow";
 import type { Task } from "../types";
 import { PacketPreview } from "../PacketPreview";
+import { TaskSourcePanel } from "../../task/ContextItemPanel";
 import { RunUnattendedToggle } from "../../task/RunUnattendedToggle";
 import { CommentList } from "./CommentList";
 import { PullRequests } from "./PullRequests";
@@ -309,6 +310,7 @@ function TaskDetails({
       </dl>
       <FirstActionLine task={task} />
       <Criteria text={task.acceptance_criteria} />
+      {task.tainted && <TaskSourcePanel key={task.id} taskId={task.id} />}
       <Enriched task={task} />
       <div className="flex flex-wrap gap-2">
         <RunButton key={task.id} task={task} onRun={onRun} />

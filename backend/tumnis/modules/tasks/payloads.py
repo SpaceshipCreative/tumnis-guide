@@ -165,3 +165,11 @@ class ResultPostedV1(EventPayload):
     outcome: Literal["done", "partial", "blocked"]
     summary: str = Field(max_length=20_000)
     links: list[PostedLink] = Field(default=[], max_length=50)
+
+
+@event_type("triage_carrier.changed", 1)
+class TriageCarrierChangedV1(EventPayload):
+    event_name: ClassVar[str] = "triage_carrier.changed"
+    schema_version: Literal[1] = 1
+    task_id: UUID
+    closed: bool

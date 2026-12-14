@@ -890,9 +890,11 @@ def _decided(p: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:  # noqa
             "question": extra.get("question"),
             "answer": extra.get("answer", reason),
         }
-    if item_kind == "proposal" and decision == "accept":
+    if item_kind == "proposal" and decision in {"accept", "edit"}:
         return "proposal_accepted", {
-            "proposal_id": _str(p.get("item_id")),
+            "proposal_id": _str(
+                p.get("target_id") if p.get("target_type") == "proposal" else p.get("item_id")
+            ),
             "created_task_id": _str(extra.get("task_id")),
         }
     return None

@@ -49,9 +49,10 @@ from dbos import DBOS
 from pydantic import ValidationError
 from sqlalchemy import Table, select
 
-from tumnis.core import fake_scripts
+from tumnis.core import agent_surface, fake_scripts
 from tumnis.core.clock import SystemClock
 from tumnis.core.errors import ProblemError
+from tumnis.core.principal import Principal
 from tumnis.core.tenancy import WorkspaceContext, current, tenant_session
 from tumnis.core.types import ActorRef
 from tumnis.core.versioning import NotFound
@@ -70,6 +71,7 @@ from tumnis.modules.agents.adapters.port import AgentUnavailable
 from tumnis.modules.agents.models import AgentProfile, RunRow
 from tumnis.modules.agents.packet_builder import TaskPacket
 from tumnis.modules.agents.rules import artifact_refusal
+from tumnis.modules.auth import api as auth
 from tumnis.modules.tasks import api as tasks
 
 _log = logging.getLogger(__name__)
@@ -99,7 +101,7 @@ async def dispatched(packet: TaskPacket) -> None:
     if not steps:
         return
     playback = asyncio.get_running_loop().create_task(
-        _play(WorkspaceContext(ctx.workspace_id, FAKE_RUNNER_ACTOR), packet.run_id, steps)
+        _play(WorkspaceContext(ctx.workspace_id, FAKE_RUNNER_ACTOR), packet, steps)
     )
     _playing.add(playback)
     playback.add_done_callback(_done)
@@ -138,7 +140,33 @@ async def _next_run_steps(title: str) -> list[dict[str, Any]]:
     return [step.model_dump(mode="json", exclude_none=True) for step in script.runs[played]]
 
 
-async def _play(ctx: WorkspaceContext, run_id: UUID, steps: list[dict[str, Any]]) -> None:
+async def _propose(packet: TaskPacket, title: str, key: UUID) -> None:
+    """Exercise the task token and the same idempotent operation used over MCP."""
+    if packet.kind != "proposal" or not packet.callback or not packet.callback.task_token:
+        raise ValueError("a scripted proposal needs a proposal run")
+    now = SystemClock().now()
+    principal = await auth.authenticate_bearer(packet.callback.task_token, now=now)
+    if not isinstance(principal, Principal):
+        raise ValueError("invalid scripted run")
+    await agent_surface.invoke(
+        agent_surface.get_op("create_task"),
+        await agent_surface.resolve_caller(principal),
+        {
+            "project_id": packet.body["project"]["id"],
+            "title": title,
+            "label": "human",
+            "estimate_minutes": 20,
+            "first_action": "Read the client brief",
+            "idempotency_key": str(key),
+            "context_item_ids": [packet.body["context_items"][0]["item"]],
+        },
+        door="mcp",
+        now=now,
+    )
+
+
+async def _play(ctx: WorkspaceContext, packet: TaskPacket, steps: list[dict[str, Any]]) -> None:
+    run_id = packet.run_id
     seq = 0
     answer: str | None = None
     for index, step in enumerate(steps):
@@ -148,7 +176,9 @@ async def _play(ctx: WorkspaceContext, run_id: UUID, steps: list[dict[str, Any]]
             await _result(ctx, run_id, _with_answer(step["result"], answer))
             return
         await asyncio.sleep(STEP_PAUSE_S)
-        if "ask_human" in step:
+        if "propose" in step:
+            await _propose(packet, step["propose"], message_id)
+        elif "ask_human" in step:
             answer = await _ask(ctx, run_id, step["ask_human"])
             if answer is None:  # refused, or the run ended while it waited
                 return
@@ -240,7 +270,7 @@ def _with_answer(result: dict[str, Any], answer: str | None) -> dict[str, Any]:
 
 
 async def _result(ctx: WorkspaceContext, run_id: UUID, result: dict[str, Any]) -> None:
-    """The run's result through `api.accept_result`, as the runner's handler posts a
+    """The run's result through `api.accept_runner_result`, as the runner's handler posts a
     dispatch_run run's result; a run already ended keeps its log and nothing else. A
     result invalid once `{answer}` is replaced (a summary past its limit) is logged."""
     try:
@@ -250,7 +280,7 @@ async def _result(ctx: WorkspaceContext, run_id: UUID, result: dict[str, Any]) -
         return
     try:
         async with tenant_session(ctx) as s:
-            await api.accept_result(s, ctx.actor, run_id, inp, now=SystemClock().now())
+            await api.accept_runner_result(s, ctx.actor, inp, now=SystemClock().now())
     except ProblemError as exc:
         _log.warning("the fake runner's result was not accepted", extra={"code": exc.code})
 

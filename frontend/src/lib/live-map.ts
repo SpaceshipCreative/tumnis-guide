@@ -205,6 +205,9 @@ export const LIVE_MAP: Record<
 export const NOT_LIVE = [
   // Full message text is fetched on demand when the reader opens.
   "messagesGetMessage",
+  // P3-07. Linked sources load on demand and are dropped when closed.
+  "integrationsGetContextItem",
+  "tasksGetTaskContextItems",
   "healthLive",
   "healthReady",
   "auditListAudit",

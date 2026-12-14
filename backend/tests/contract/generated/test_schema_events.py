@@ -187,6 +187,12 @@ CASES = [
     ),
     (
         "events",
+        "proposal.posted",
+        1,
+        "backend/tests/contract/fixtures/events/proposal.posted/v1.json",
+    ),
+    (
+        "events",
         "proposal.requested",
         1,
         "backend/tests/contract/fixtures/events/proposal.requested/v1.json",
@@ -274,6 +280,12 @@ CASES = [
         "test.ping",
         1,
         "backend/tests/contract/fixtures/events/test.ping/v1.json",
+    ),
+    (
+        "events",
+        "triage_carrier.changed",
+        1,
+        "backend/tests/contract/fixtures/events/triage_carrier.changed/v1.json",
     ),
 ]
 

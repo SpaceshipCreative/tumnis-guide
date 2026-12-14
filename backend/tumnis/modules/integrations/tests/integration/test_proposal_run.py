@@ -38,7 +38,6 @@ pytestmark = [
 
 @pytest.mark.req("FR-14.8", "SAF-1")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposal_run_requested_and_packet_built_by_builder(
     *,
     dbos: type[DBOS],
@@ -90,7 +89,6 @@ async def test_proposal_run_requested_and_packet_built_by_builder(
 
 @pytest.mark.req("SAF-5")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposal_run_respects_runaway_limit(
     dbos: type[DBOS],
     db: DbUrls,

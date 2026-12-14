@@ -7,7 +7,6 @@ from hypothesis import strategies as st
 
 @pytest.mark.wp("P3-07")
 @pytest.mark.req("UX 2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 @given(
     actors=st.lists(st.sampled_from(["agent", "system", "user"]), min_size=1),
     confidence=st.floats(min_value=0, max_value=1),

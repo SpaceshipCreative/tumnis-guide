@@ -415,7 +415,7 @@
     "write": true
   },
   {
-    "description": "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks need estimate_minutes (minutes of human time); AI tasks carry none. A subtask is laid out against the project's card threshold (layout).",
+    "description": "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks need estimate_minutes (minutes of human time); AI tasks carry none. A subtask is laid out against the project's card threshold (layout). Optional context_item_ids must belong to the task's project. In proposal mode supply context_item_ids with the one source ID, label and first_action. Only a pending suggestion is created.",
     "input_schema": {
       "$defs": {
         "Label": {
@@ -441,6 +441,15 @@
           ],
           "default": null,
           "title": "Acceptance Criteria"
+        },
+        "context_item_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Context Item Ids",
+          "type": "array"
         },
         "due_on": {
           "anyOf": [
@@ -578,6 +587,190 @@
           "title": "Label",
           "type": "string"
         },
+        "ProposalOut": {
+          "properties": {
+            "acceptance_criteria": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Acceptance Criteria"
+            },
+            "accepted_task_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Accepted Task Id"
+            },
+            "accepted_task_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Accepted Task Version"
+            },
+            "checked_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Checked At"
+            },
+            "context_item_id": {
+              "format": "uuid",
+              "title": "Context Item Id",
+              "type": "string"
+            },
+            "decided_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decided At"
+            },
+            "decided_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decided By"
+            },
+            "duplicate_of_task_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duplicate Of Task Id"
+            },
+            "duplicate_prob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duplicate Prob"
+            },
+            "estimate_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimate Minutes"
+            },
+            "first_action": {
+              "title": "First Action",
+              "type": "string"
+            },
+            "id": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "enum": [
+                "ai",
+                "human",
+                "hybrid"
+              ],
+              "title": "Label",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "run_id": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            },
+            "source_key": {
+              "title": "Source Key",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "tainted": {
+              "title": "Tainted",
+              "type": "boolean"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "title",
+            "label",
+            "first_action",
+            "id",
+            "project_id",
+            "run_id",
+            "context_item_id",
+            "source_key",
+            "status",
+            "duplicate_of_task_id",
+            "duplicate_prob",
+            "checked_at",
+            "tainted",
+            "accepted_task_id",
+            "accepted_task_version",
+            "decided_by",
+            "decided_at",
+            "version"
+          ],
+          "title": "ProposalOut",
+          "type": "object"
+        },
         "Status": {
           "enum": [
             "backlog",
@@ -589,354 +782,364 @@
           ],
           "title": "Status",
           "type": "string"
-        }
-      },
-      "description": "A task as the agent surface answers it (P2-01): where a subtask shows against its\nproject's card threshold (`card`, a `checklist` item on its parent's card, or\n`nested_ai` for AI work); null for a root task.",
-      "properties": {
-        "acceptance_criteria": {
-          "anyOf": [
-            {
+        },
+        "TaskWithLayoutOut": {
+          "description": "A task as the agent surface answers it (P2-01): where a subtask shows against its\nproject's card threshold (`card`, a `checklist` item on its parent's card, or\n`nested_ai` for AI work); null for a root task.",
+          "properties": {
+            "acceptance_criteria": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acceptance Criteria"
+            },
+            "actual_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actual Minutes"
+            },
+            "assigned_agent_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assigned Agent Id"
+            },
+            "board_rank": {
+              "title": "Board Rank",
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Acceptance Criteria"
-        },
-        "actual_minutes": {
-          "anyOf": [
-            {
+            "change_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change Id"
+            },
+            "client_contact": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Contact"
+            },
+            "column_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Column Id"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "due_on": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Due On"
+            },
+            "enrichment_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Enrichment Status"
+            },
+            "estimate_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estimate Minutes"
+            },
+            "first_action": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Action"
+            },
+            "first_action_source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Action Source"
+            },
+            "id": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "label_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Label Reason"
+            },
+            "label_source": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "user",
+                    "jev",
+                    "agent",
+                    "fallback"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Label Source"
+            },
+            "label_suggestion": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "layout": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "card",
+                    "checklist",
+                    "nested_ai"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Layout"
+            },
+            "parent_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            },
+            "priority": {
+              "enum": [
+                "low",
+                "normal",
+                "high",
+                "urgent"
+              ],
+              "title": "Priority",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "rollover_count": {
+              "title": "Rollover Count",
               "type": "integer"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Actual Minutes"
-        },
-        "assigned_agent_id": {
-          "anyOf": [
-            {
-              "format": "uuid",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Assigned Agent Id"
-        },
-        "board_rank": {
-          "title": "Board Rank",
-          "type": "string"
-        },
-        "change_id": {
-          "anyOf": [
-            {
-              "format": "uuid",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Change Id"
-        },
-        "client_contact": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Contact"
-        },
-        "column_id": {
-          "anyOf": [
-            {
-              "format": "uuid",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Column Id"
-        },
-        "completed_at": {
-          "anyOf": [
-            {
-              "format": "date-time",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Completed At"
-        },
-        "created_at": {
-          "format": "date-time",
-          "title": "Created At",
-          "type": "string"
-        },
-        "due_on": {
-          "anyOf": [
-            {
-              "format": "date",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Due On"
-        },
-        "enrichment_status": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Enrichment Status"
-        },
-        "estimate_minutes": {
-          "anyOf": [
-            {
+            "schema_version": {
+              "const": 1,
+              "default": 1,
+              "title": "Schema Version",
               "type": "integer"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Estimate Minutes"
-        },
-        "first_action": {
-          "anyOf": [
-            {
+            "source": {
+              "title": "Source",
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "First Action"
-        },
-        "first_action_source": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "First Action Source"
-        },
-        "id": {
-          "format": "uuid",
-          "title": "Id",
-          "type": "string"
-        },
-        "label": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Label"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "label_reason": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Label Reason"
-        },
-        "label_source": {
-          "anyOf": [
-            {
-              "enum": [
-                "user",
-                "jev",
-                "agent",
-                "fallback"
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
+              "title": "Started At"
+            },
+            "status": {
+              "$ref": "#/$defs/Status"
+            },
+            "tainted": {
+              "title": "Tainted",
+              "type": "boolean"
+            },
+            "title": {
+              "title": "Title",
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Label Source"
-        },
-        "label_suggestion": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Label"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "layout": {
-          "anyOf": [
-            {
-              "enum": [
-                "card",
-                "checklist",
-                "nested_ai"
+            "unattended_queued_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string"
+              "default": null,
+              "title": "Unattended Queued At"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Layout"
-        },
-        "parent_id": {
-          "anyOf": [
-            {
-              "format": "uuid",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Parent Id"
-        },
-        "priority": {
-          "enum": [
-            "low",
-            "normal",
-            "high",
-            "urgent"
-          ],
-          "title": "Priority",
-          "type": "string"
-        },
-        "project_id": {
-          "format": "uuid",
-          "title": "Project Id",
-          "type": "string"
-        },
-        "rollover_count": {
-          "title": "Rollover Count",
-          "type": "integer"
-        },
-        "schema_version": {
-          "const": 1,
-          "default": 1,
-          "title": "Schema Version",
-          "type": "integer"
-        },
-        "source": {
-          "title": "Source",
-          "type": "string"
-        },
-        "started_at": {
-          "anyOf": [
-            {
+            "updated_at": {
               "format": "date-time",
+              "title": "Updated At",
               "type": "string"
             },
-            {
-              "type": "null"
+            "version": {
+              "title": "Version",
+              "type": "integer"
             }
+          },
+          "required": [
+            "schema_version",
+            "id",
+            "project_id",
+            "parent_id",
+            "title",
+            "label",
+            "label_source",
+            "label_reason",
+            "label_suggestion",
+            "status",
+            "priority",
+            "due_on",
+            "estimate_minutes",
+            "first_action",
+            "first_action_source",
+            "acceptance_criteria",
+            "enrichment_status",
+            "assigned_agent_id",
+            "column_id",
+            "board_rank",
+            "rollover_count",
+            "started_at",
+            "completed_at",
+            "actual_minutes",
+            "tainted",
+            "source",
+            "unattended_queued_at",
+            "client_contact",
+            "version",
+            "created_at",
+            "updated_at",
+            "change_id",
+            "layout"
           ],
-          "title": "Started At"
-        },
-        "status": {
-          "$ref": "#/$defs/Status"
-        },
-        "tainted": {
-          "title": "Tainted",
-          "type": "boolean"
-        },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        },
-        "unattended_queued_at": {
-          "anyOf": [
-            {
-              "format": "date-time",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Unattended Queued At"
-        },
-        "updated_at": {
-          "format": "date-time",
-          "title": "Updated At",
-          "type": "string"
-        },
-        "version": {
-          "title": "Version",
-          "type": "integer"
+          "title": "TaskWithLayoutOut",
+          "type": "object"
         }
       },
-      "required": [
-        "schema_version",
-        "id",
-        "project_id",
-        "parent_id",
-        "title",
-        "label",
-        "label_source",
-        "label_reason",
-        "label_suggestion",
-        "status",
-        "priority",
-        "due_on",
-        "estimate_minutes",
-        "first_action",
-        "first_action_source",
-        "acceptance_criteria",
-        "enrichment_status",
-        "assigned_agent_id",
-        "column_id",
-        "board_rank",
-        "rollover_count",
-        "started_at",
-        "completed_at",
-        "actual_minutes",
-        "tainted",
-        "source",
-        "unattended_queued_at",
-        "client_contact",
-        "version",
-        "created_at",
-        "updated_at",
-        "change_id",
-        "layout"
-      ],
-      "title": "TaskWithLayoutOut",
-      "type": "object"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskWithLayoutOut"
+        },
+        {
+          "$ref": "#/$defs/ProposalOut"
+        }
+      ]
     },
     "rest": {
       "method": "POST",

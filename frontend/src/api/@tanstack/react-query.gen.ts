@@ -86,6 +86,7 @@ import {
   githubWebhook,
   healthLive,
   healthReady,
+  integrationsGetContextItem,
   knowledgeAddLink,
   knowledgeConfirmHostKey,
   knowledgeConnectObsidianVault,
@@ -188,6 +189,7 @@ import {
   tasksGetRecurrence,
   tasksGetReviewCount,
   tasksGetTask,
+  tasksGetTaskContextItems,
   tasksGetUnattended,
   tasksLinkContextItem,
   tasksLinkPullRequest,
@@ -203,11 +205,14 @@ import {
   tasksListReviewKinds,
   tasksListTaskHistory,
   tasksListTasks,
+  tasksMarkReviewShown,
   tasksMoveTask,
   tasksPutColumns,
   tasksPutRecurrence,
   tasksPutUnattended,
+  tasksReviewBulk,
   tasksTrashTask,
+  tasksUndoProposals,
   tasksUndoTask,
   tasksUpdateEstimate,
   tasksUpdateTask,
@@ -436,6 +441,9 @@ import type {
   HealthLiveData,
   HealthLiveResponse,
   HealthReadyData,
+  IntegrationsGetContextItemData,
+  IntegrationsGetContextItemError,
+  IntegrationsGetContextItemResponse,
   KnowledgeAddLinkData,
   KnowledgeAddLinkError,
   KnowledgeAddLinkResponse,
@@ -736,6 +744,9 @@ import type {
   TasksGetReviewCountData,
   TasksGetReviewCountError,
   TasksGetReviewCountResponse,
+  TasksGetTaskContextItemsData,
+  TasksGetTaskContextItemsError,
+  TasksGetTaskContextItemsResponse,
   TasksGetTaskData,
   TasksGetTaskError,
   TasksGetTaskResponse,
@@ -784,6 +795,9 @@ import type {
   TasksListTasksData,
   TasksListTasksError,
   TasksListTasksResponse,
+  TasksMarkReviewShownData,
+  TasksMarkReviewShownError,
+  TasksMarkReviewShownResponse,
   TasksMoveTaskData,
   TasksMoveTaskError,
   TasksMoveTaskResponse,
@@ -796,9 +810,15 @@ import type {
   TasksPutUnattendedData,
   TasksPutUnattendedError,
   TasksPutUnattendedResponse,
+  TasksReviewBulkData,
+  TasksReviewBulkError,
+  TasksReviewBulkResponse,
   TasksTrashTaskData,
   TasksTrashTaskError,
   TasksTrashTaskResponse,
+  TasksUndoProposalsData,
+  TasksUndoProposalsError,
+  TasksUndoProposalsResponse,
   TasksUndoTaskData,
   TasksUndoTaskError,
   TasksUndoTaskResponse,
@@ -2745,6 +2765,34 @@ export const githubWebhookMutation = (
   };
   return mutationOptions;
 };
+
+export const integrationsGetContextItemQueryKey = (
+  options: Options<IntegrationsGetContextItemData>,
+) => createQueryKey("integrationsGetContextItem", options);
+
+/**
+ * Get Context Item
+ */
+export const integrationsGetContextItemOptions = (
+  options: Options<IntegrationsGetContextItemData>,
+) =>
+  queryOptions<
+    IntegrationsGetContextItemResponse,
+    IntegrationsGetContextItemError,
+    IntegrationsGetContextItemResponse,
+    ReturnType<typeof integrationsGetContextItemQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await integrationsGetContextItem({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: integrationsGetContextItemQueryKey(options),
+  });
 
 export const tasksListJustAddedQueryKey = (
   options?: Options<TasksListJustAddedData>,
@@ -5435,8 +5483,7 @@ export const tasksListInboxQueryKey = (options: Options<TasksListInboxData>) =>
 /**
  * List Inbox
  *
- * The project's Inbox (FR-2.6): the tasks its agent proposes, waiting for a decision
- * (`proposal` review items; P3-07 fills it). 404 for an unknown project.
+ * The project's open communication proposals and questions (FR-2.6).
  */
 export const tasksListInboxOptions = (options: Options<TasksListInboxData>) =>
   queryOptions<
@@ -5465,8 +5512,7 @@ export const tasksListInboxInfiniteQueryKey = (
 /**
  * List Inbox
  *
- * The project's Inbox (FR-2.6): the tasks its agent proposes, waiting for a decision
- * (`proposal` review items; P3-07 fills it). 404 for an unknown project.
+ * The project's open communication proposals and questions (FR-2.6).
  */
 export const tasksListInboxInfiniteOptions = (
   options: Options<TasksListInboxData>,
@@ -6032,6 +6078,33 @@ export const tasksListReviewInfiniteOptions = (
   return opts as Omit<typeof opts, "initialData">;
 };
 
+/**
+ * Review Bulk
+ */
+export const tasksReviewBulkMutation = (
+  options?: Partial<Options<TasksReviewBulkData>>,
+): UseMutationOptions<
+  TasksReviewBulkResponse,
+  TasksReviewBulkError,
+  Options<TasksReviewBulkData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksReviewBulkResponse,
+    TasksReviewBulkError,
+    Options<TasksReviewBulkData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksReviewBulk({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
 export const tasksGetReviewCountQueryKey = (
   options?: Options<TasksGetReviewCountData>,
 ) => createQueryKey("tasksGetReviewCount", options);
@@ -6091,6 +6164,60 @@ export const tasksListReviewKindsOptions = (
     },
     queryKey: tasksListReviewKindsQueryKey(options),
   });
+
+/**
+ * Mark Review Shown
+ */
+export const tasksMarkReviewShownMutation = (
+  options?: Partial<Options<TasksMarkReviewShownData>>,
+): UseMutationOptions<
+  TasksMarkReviewShownResponse,
+  TasksMarkReviewShownError,
+  Options<TasksMarkReviewShownData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksMarkReviewShownResponse,
+    TasksMarkReviewShownError,
+    Options<TasksMarkReviewShownData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksMarkReviewShown({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Undo Proposals
+ */
+export const tasksUndoProposalsMutation = (
+  options?: Partial<Options<TasksUndoProposalsData>>,
+): UseMutationOptions<
+  TasksUndoProposalsResponse,
+  TasksUndoProposalsError,
+  Options<TasksUndoProposalsData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TasksUndoProposalsResponse,
+    TasksUndoProposalsError,
+    Options<TasksUndoProposalsData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await tasksUndoProposals({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
 
 /**
  * Decide Review
@@ -7159,6 +7286,34 @@ export const tasksAddCommentMutation = (
   };
   return mutationOptions;
 };
+
+export const tasksGetTaskContextItemsQueryKey = (
+  options: Options<TasksGetTaskContextItemsData>,
+) => createQueryKey("tasksGetTaskContextItems", options);
+
+/**
+ * Get Task Context Items
+ */
+export const tasksGetTaskContextItemsOptions = (
+  options: Options<TasksGetTaskContextItemsData>,
+) =>
+  queryOptions<
+    TasksGetTaskContextItemsResponse,
+    TasksGetTaskContextItemsError,
+    TasksGetTaskContextItemsResponse,
+    ReturnType<typeof tasksGetTaskContextItemsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksGetTaskContextItems({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksGetTaskContextItemsQueryKey(options),
+  });
 
 /**
  * Link Context Item

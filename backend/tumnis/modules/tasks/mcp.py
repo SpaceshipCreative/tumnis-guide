@@ -18,9 +18,10 @@ from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_serializer, model_validator
 
 from tumnis.core import agent_surface as surface
+from tumnis.core.errors import ProblemError
 from tumnis.core.pagination import LIMIT_DEFAULT, LIMIT_MAX
 from tumnis.core.tenancy import WorkspaceContext
 from tumnis.core.versioning import Version
@@ -45,6 +46,7 @@ class TaskCreate(surface.SurfaceInput):
 
     project_id: UUID
     parent_id: UUID | None = None  # a subtask; the server lays it out against the threshold
+    context_item_ids: list[UUID] = Field(default_factory=list, max_length=50)
     title: api.Title
     label: api.Label | None = None  # None = pending (R-08)
     priority: api.Priority = "normal"
@@ -103,19 +105,59 @@ async def _list(call: surface.SurfaceCall, data: ListTasksIn) -> api.TaskPage:
     )
 
 
-async def _create(call: surface.SurfaceCall, data: CreateTaskIn) -> api.TaskWithLayoutOut:
+class CreatedWork(BaseModel):
+    """The same tool returns the pending proposal for a proposal token."""
+
+    # Expose taint on the common output model. MCP stores and replays the flat
+    # task or proposal, so validate that union and serialize it without a wrapper.
+    root: api.TaskWithLayoutOut | api.ProposalOut
+    tainted: bool = Field(default_factory=lambda data: data["root"].tainted)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_wire(cls, value: object) -> dict[str, object]:
+        return {"root": value}
+
+    @model_serializer
+    def _to_wire(self) -> api.TaskWithLayoutOut | api.ProposalOut:
+        return self.root
+
+
+def _run_id(call: surface.SurfaceCall) -> UUID | None:
+    if call.caller.principal.kind == "task_token" and call.caller.run_id is None:
+        raise ProblemError(403, "token_revoked", "This run no longer has a valid token")
+    return call.caller.run_id
+
+
+async def _create(
+    call: surface.SurfaceCall, data: CreateTaskIn
+) -> api.TaskWithLayoutOut | api.ProposalOut:
+    run_id = _run_id(call)
+    carrier = await api.proposal_carrier(call.session, run_id)
+    fields = api.TaskCreate(**_fields(data, "context_item_ids"))
+    if carrier is not None and run_id is not None:
+        return await api.propose_task(
+            call.session,
+            fields,
+            run_id=run_id,
+            carrier_id=carrier,
+            context_ids=data.context_item_ids,
+            now=call.now,
+        )
     created = await api.create_task(
         call.session,
         call.actor,
-        api.TaskCreate(**_fields(data)),
+        fields,
         now=call.now,
         tainted=call.tainted,
-        run_id=call.caller.run_id,  # a run's task token counts against its limit (P2-09)
+        context_item_ids=data.context_item_ids,
+        run_id=run_id,  # a run's task token counts against its limit (P2-09)
     )
     return await api.with_layout(call.session, created)
 
 
 async def _status(call: surface.SurfaceCall, data: UpdateTaskStatusIn) -> api.TaskWithLayoutOut:
+    await api.require_task_write(call.session, _run_id(call))
     moved = await api.change_status(
         call.session, call.actor, data.task_id, data.to, data.version, now=call.now
     )
@@ -123,6 +165,7 @@ async def _status(call: surface.SurfaceCall, data: UpdateTaskStatusIn) -> api.Ta
 
 
 async def _estimate(call: surface.SurfaceCall, data: UpdateEstimateIn) -> api.TaskWithLayoutOut:
+    await api.require_task_write(call.session, _run_id(call))
     updated = await api.update_estimate(
         call.session,
         call.actor,
@@ -170,11 +213,14 @@ CREATE_TASK = surface.register_op(
         description=(
             "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks"
             " need estimate_minutes (minutes of human time); AI tasks carry none. A subtask"
-            " is laid out against the project's card threshold (layout)."
+            " is laid out against the project's card threshold (layout). Optional context_item_ids"
+            " must belong to the task's project. In proposal mode supply"
+            " context_item_ids with the one source ID, label and first_action. Only a pending"
+            " suggestion is created."
         ),
         scope="tasks:write",
         input_model=CreateTaskIn,
-        output_model=api.TaskWithLayoutOut,
+        output_model=CreatedWork,
         rest_method="POST",
         rest_path="/v1/tasks",
         write=True,

@@ -651,7 +651,7 @@ async def _profile_facts(
     if run is None:
         return None
     # P2-08: what a tainted run writes is tainted (SAF-1).
-    return surface.CallerFacts(profile_id=run.profile_id, run_tainted=run.tainted)
+    return surface.CallerFacts(profile_id=run.profile_id, run_id=run_id, run_tainted=run.tainted)
 
 
 surface.register_caller_facts("agents.profile", _profile_facts)

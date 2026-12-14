@@ -79,6 +79,8 @@ class Task(TenantBase, Base):
     unattended_queued_at: Mapped[datetime | None]
     unattended_queued_by: Mapped[str | None]
     client_contact: Mapped[str | None]
+    system_role: Mapped[str | None]
+    triage_id: Mapped[UUID | None]
 
 
 class ClientExpectation(TenantBase, Base):
@@ -138,6 +140,8 @@ class ReviewItem(TenantBase, Base):
     jev_factor: Mapped[float | None]  # P1-13, revision tasks_0005
     decision_id: Mapped[UUID | None]  # P1-13: the blocking-impact decision that set it
     snoozed_until: Mapped[datetime | None]
+    shown_at: Mapped[datetime | None]
+    capture_seconds: Mapped[float | None]
     decided_at: Mapped[datetime | None]
     decision: Mapped[str | None]
     flags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'::text[]"))

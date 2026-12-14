@@ -10,7 +10,6 @@ from tumnis.modules.agents.rules import RunKind
 
 @pytest.mark.req("SAF-1", "J5")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 def test_existing_task_title_cannot_end_a_proposal_block() -> None:
     """T-P3-07-25"""
     nonce = "u-0123456789abcdef"

@@ -6,7 +6,6 @@ import pytest
 
 @pytest.mark.req("FR-6.2")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 def test_visible_time_ignores_background_tabs_and_counts_a_group_once() -> None:
     """T-P3-07-43"""
     rules = import_module("tumnis.modules.tasks.rules")

@@ -161,6 +161,18 @@ const SLOTS: Record<string, KindSlot> = {
         : {}),
     }),
   },
+  proposal: {
+    name: "Proposal",
+    title: ({ payload }) => text(payload.title),
+    summary: ({ payload }) =>
+      [
+        labelText(payload.label),
+        minutes(payload.estimate_minutes),
+        text(payload.first_action),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+  },
   project_match: {
     name: "Project match",
     title: ({ payload }) => text(payload.subject),

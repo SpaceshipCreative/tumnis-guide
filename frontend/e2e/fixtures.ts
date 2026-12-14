@@ -50,8 +50,8 @@ export type SeedSetName = "seed" | "load" | "ten_projects" | "acceptance";
  */
 export const ACCEPTANCE_ANCHOR = "2026-03-09";
 
-/** A phase 1 or phase 2 acceptance tag (`@A1.1` to `@A2.7`). */
-const ACCEPTANCE_TAG = /^@A[12]\.\d+$/;
+/** A phase 1, 2 or 3 acceptance tag. */
+const ACCEPTANCE_TAG = /^@A[123]\.\d+$/;
 
 /**
  * The set a test's `seededApp` resets to before it runs, chosen by its tags: the phase 1

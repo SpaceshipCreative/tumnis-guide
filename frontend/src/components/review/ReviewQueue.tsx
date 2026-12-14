@@ -8,6 +8,8 @@
 import {
   useInfiniteQuery,
   type InfiniteData,
+  type UseInfiniteQueryResult,
+  type QueryKey,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -25,11 +27,13 @@ import {
 
 import type {
   ReviewItemOut,
+  Problem,
   TasksListReviewResponse,
 } from "../../api/types.gen";
 import { ApiError, apiWrite, ConflictError, useWrite } from "../../lib/fetch";
+import { isComposing } from "../../lib/focusTrap";
 import { snoozeUntil, type SnoozeChoice } from "../../lib/time";
-import { BUTTON_SECONDARY, CARD } from "../common/ui";
+import { BUTTON_SECONDARY, BUTTON_QUIET, CARD } from "../common/ui";
 import { workingHoursQuery, workspaceQuery } from "../settings/queries";
 import {
   invalidateReviewReads,
@@ -49,6 +53,17 @@ import {
   type Mode,
   type SnoozeKey,
 } from "./ReviewItemCard";
+import {
+  ProposalGroup,
+  bulkDecision,
+  groupBySource,
+  type ReviewGroup,
+  type BulkAction,
+} from "./ProposalGroup";
+import { useProjectChoices } from "./ProjectAnswer";
+import { KeyMap, Shortcuts } from "./KeyMap";
+import { useProposalTiming } from "./useProposalTiming";
+import { useProposalUndo } from "./useProposalUndo";
 import { LABELS, offeredActions } from "./slots";
 
 /** Marked once the queue has rendered with its data and takes input (P0-29 times it). */
@@ -59,15 +74,6 @@ const SNOOZE_CHOICE: Record<SnoozeKey, SnoozeChoice> = {
   "3": "3h",
   t: "tomorrow",
 };
-
-const HINTS: readonly { keys: string[]; text: string }[] = [
-  { keys: ["Enter"], text: "primary action" },
-  { keys: ["e"], text: "edit" },
-  { keys: ["r"], text: "reject" },
-  { keys: ["s"], text: "snooze (1, 3, t)" },
-  { keys: ["o"], text: "open" },
-  { keys: ["j", "k"], text: "next, previous" },
-];
 
 function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -120,29 +126,6 @@ function rerankedOnly(seen: ReviewItemOut, error: unknown): number | null {
   return unchanged ? row.version : null;
 }
 
-function Shortcuts() {
-  return (
-    <section
-      aria-label="Keyboard shortcuts"
-      className="hidden flex-wrap gap-x-4 gap-y-1 text-xs text-muted md:flex"
-    >
-      {HINTS.map((hint) => (
-        <span key={hint.text} className="inline-flex items-center gap-1">
-          {hint.keys.map((key) => (
-            <kbd
-              key={key}
-              className="rounded border border-border bg-surface px-1.5 font-mono shadow-card"
-            >
-              {key}
-            </kbd>
-          ))}
-          <span>{hint.text}</span>
-        </span>
-      ))}
-    </section>
-  );
-}
-
 function isTyping(target: EventTarget): boolean {
   return (
     target instanceof HTMLElement &&
@@ -184,7 +167,6 @@ export function ReviewQueue({
   kind: string | undefined;
   item: string | undefined;
 }) {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const queue = useInfiniteQuery({
     ...reviewQueueQuery(kind),
@@ -192,12 +174,82 @@ export function ReviewQueue({
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const count = useQuery(reviewCountQuery());
+  const open = useCallback(
+    (item: ReviewItemOut) => {
+      if (item.target_type === "task" && item.project_id !== null) {
+        void navigate({
+          to: "/projects/$projectId",
+          params: { projectId: item.project_id },
+          search: { task: item.target_id },
+        });
+      } else if (item.target_type === "project") {
+        void navigate({
+          to: "/projects/$projectId",
+          params: { projectId: item.target_id },
+        });
+      }
+    },
+    [navigate],
+  );
+
+  return (
+    <ReviewList
+      queue={queue}
+      queryKey={reviewQueueQuery(kind).queryKey}
+      chosen={chosen}
+      total={count.data?.count ?? 0}
+      open={open}
+      empty={
+        <p className={`${CARD} px-4 py-6 text-center text-sm text-muted`}>
+          Nothing waits for you.
+        </p>
+      }
+    />
+  );
+}
+
+export function ReviewList({
+  queue,
+  queryKey,
+  chosen,
+  total,
+  open,
+  projectId,
+  empty,
+}: {
+  queue: UseInfiniteQueryResult<InfiniteData<TasksListReviewResponse>, Problem>;
+  queryKey: QueryKey;
+  chosen?: string | undefined;
+  total?: number;
+  open?: (item: ReviewItemOut) => void;
+  projectId?: string;
+  empty: ReactNode;
+}) {
+  const queryClient = useQueryClient();
   const workspace = useQuery(workspaceQuery());
   const hours = useQuery(workingHoursQuery());
-  const items = useMemo(
-    () => queue.data?.pages.flatMap((page) => page.items) ?? [],
-    [queue.data],
+  const groups = useMemo(
+    () =>
+      groupBySource(
+        queue.data?.pages
+          .flatMap((page) => page.items)
+          .filter((item) => !projectId || item.project_id === projectId) ?? [],
+      ),
+    [queue.data, projectId],
   );
+  const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const { choices } = useProjectChoices(
+    items.some((item) => item.kind === "project_match"),
+  );
+  const suggestions = choices.slice(0, 9);
+  const [selected, setSelected] = useState(new Set<string>());
+  const toggle = (id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   // A deep link is a request for a particular decision. Resolve it before
   // choosing a keyboard target, even when it falls on a later page.
   const [target, setTarget] = useState(chosen);
@@ -210,10 +262,14 @@ export function ReviewQueue({
 
   const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>("idle");
+  const [showKeys, setShowKeys] = useState(false);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const focusUndo = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
+  useProposalTiming(items, cards);
 
-  const ready = queue.isSuccess && !missing;
+  const ready = !projectId && queue.isSuccess && !missing;
   const marked = useRef(false);
   useLayoutEffect(() => {
     if (!ready || marked.current) return;
@@ -223,12 +279,12 @@ export function ReviewQueue({
 
   // The first item, or the one `item` names, takes focus once the queue has loaded.
   useEffect(() => {
-    if (items.length === 0 || missing) return;
+    if (items.length === 0 || missing || (projectId && !focusedId)) return;
     if (focusedId !== undefined && items.some((i) => i.id === focusedId))
       return;
     setFocusedId(target ?? items[0]?.id);
     setMode("idle");
-  }, [items, focusedId, target, missing]);
+  }, [items, focusedId, target, missing, projectId]);
 
   useEffect(() => {
     if (focusedId === undefined) return;
@@ -251,17 +307,80 @@ export function ReviewQueue({
     [items, focusedId],
   );
 
+  const failed = (error: Error) => {
+    setMessage(
+      error instanceof ConflictError
+        ? "That item changed elsewhere; the queue is up to date now."
+        : error instanceof ApiError
+          ? (error.problem.detail ?? error.message)
+          : "That did not work.",
+    );
+    setMode("idle");
+  };
+  const undo = useProposalUndo(projectId, failed);
+  const finish = (rows: ReviewItemOut[], action: string) => {
+    undo.remember(rows, action);
+    setMessage(rows.length ? null : "These proposals are no longer available.");
+    const decided = new Set(rows.map((row) => row.id));
+    const at = items.findIndex((i) => decided.has(i.id));
+    const remaining = items.filter((i) => !decided.has(i.id));
+    queryClient.setQueryData<InfiniteData<TasksListReviewResponse>>(
+      queryKey,
+      (data) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.filter((row) => !decided.has(row.id)),
+          })),
+        },
+    );
+    setSelected(
+      (current) => new Set([...current].filter((id) => !decided.has(id))),
+    );
+    focusUndo.current = remaining.length === 0 && rows[0]?.kind === "proposal";
+    setTarget(undefined);
+    setFocusedId(
+      remaining[Math.min(Math.max(at, 0), remaining.length - 1)]?.id,
+    );
+    setMode("idle");
+  };
+  const bulk = useWrite<
+    {
+      body: NonNullable<ReturnType<typeof bulkDecision>>;
+      idempotencyKey?: string;
+    },
+    { items: ReviewItemOut[] }
+  >({
+    mutationFn: ({ body, idempotencyKey }) =>
+      apiWrite({
+        kind: "create",
+        method: "POST",
+        path: "/review/bulk",
+        body,
+        idempotencyKey,
+      }),
+    onSuccess: (response, { body }) => {
+      finish(response.items, body.action);
+    },
+    onError: failed,
+    onSettled: () => {
+      void invalidateReviewReads(queryClient);
+    },
+  });
   const decide = useWrite<Decision, ReviewItemOut>({
     mutationFn: async ({ item, action, payload, snooze, idempotencyKey }) => {
       const until =
-        snooze === undefined
-          ? undefined
-          : snoozeUntil(
-              SNOOZE_CHOICE[snooze],
-              new Date(),
-              hours.data?.days ?? [],
-              workspace.data?.timezone ?? deviceTimeZone(),
-            ).toISOString();
+        item.kind === "proposal" && action === "snooze"
+          ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+          : snooze === undefined
+            ? undefined
+            : snoozeUntil(
+                SNOOZE_CHOICE[snooze],
+                new Date(),
+                hours.data?.days ?? [],
+                workspace.data?.timezone ?? deviceTimeZone(),
+              ).toISOString();
       const send = (version: number, key: string) =>
         apiWrite<ReviewItemOut>({
           kind: "update",
@@ -280,61 +399,32 @@ export function ReviewQueue({
         return send(version, crypto.randomUUID());
       }
     },
-    onSuccess: (_row, { item }) => {
-      setMessage(null);
-      const at = items.findIndex((i) => i.id === item.id);
-      const rest = items.filter((i) => i.id !== item.id);
-      const next = rest[Math.min(Math.max(at, 0), rest.length - 1)];
-      queryClient.setQueryData<InfiniteData<TasksListReviewResponse>>(
-        reviewQueueQuery(kind).queryKey,
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              items: page.items.filter((row) => row.id !== item.id),
-            })),
-          },
-      );
-      setTarget(undefined);
-      setFocusedId(next?.id);
-      setMode("idle");
+    onSuccess: (row, { action }) => {
+      finish([row], action);
     },
-    onError: (error) => {
-      setMessage(
-        error instanceof ConflictError
-          ? "That item changed elsewhere; the queue is up to date now."
-          : error instanceof ApiError
-            ? (error.problem.detail ?? error.message)
-            : "That did not work.",
-      );
-      setMode("idle");
-    },
+    onError: failed,
     onSettled: () => {
       void invalidateReviewReads(queryClient);
     },
   });
 
-  const open = useCallback(
-    (item: ReviewItemOut) => {
-      if (item.target_type === "task" && item.project_id !== null) {
-        void navigate({
-          to: "/projects/$projectId",
-          params: { projectId: item.project_id },
-          search: { task: item.target_id },
-        });
-      } else if (item.target_type === "project") {
-        void navigate({
-          to: "/projects/$projectId",
-          params: { projectId: item.target_id },
-        });
-      }
-    },
-    [navigate],
-  );
-
+  const busy = decide.isPending || bulk.isPending || undo.pending;
+  useEffect(() => {
+    if (focusUndo.current && !busy && undo.summary) {
+      undoButton.current?.focus();
+      focusUndo.current = false;
+    }
+  }, [busy, undo.summary]);
+  const decideGroup = (
+    group: ReviewGroup,
+    action: BulkAction,
+    selection?: Set<string>,
+  ) => {
+    const body = bulkDecision(group, action, selection);
+    if (!busy && body) bulk.mutate({ body });
+  };
   const run = (item: ReviewItemOut, decision: DecideAction) => {
-    if (decide.isPending) return; // the buttons are disabled too; keys land here
+    if (busy) return; // the buttons are disabled too; keys land here
     if (!offeredActions(item).includes(decision.action)) return;
     decide.mutate({ ...decision, item });
   };
@@ -347,12 +437,27 @@ export function ReviewQueue({
     else setMode("edit");
   };
 
+  const openItem = (item: ReviewItemOut) => {
+    if (item.kind === "proposal") {
+      setFocusedId(item.id);
+      setMode(item.id === focusedId && mode === "context" ? "idle" : "context");
+    } else open?.(item);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const item = items.find((i) => i.id === focusedId);
     if (item === undefined || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
-    if (event.key === "Escape" && mode !== "idle") {
+    if (isComposing(event)) return;
+    if (event.repeat && !["j", "k", "ArrowDown", "ArrowUp"].includes(event.key))
+      return;
+    if (
+      event.key === "Escape" &&
+      mode !== "idle" &&
+      cards.current.get(item.id)?.contains(event.target as Node)
+    ) {
+      if (mode === "reject") run(item, { action: "reject" });
       setMode("idle");
       cards.current.get(item.id)?.focus();
       return;
@@ -363,7 +468,9 @@ export function ReviewQueue({
     }
     const key = event.key;
     let handled = true;
-    if (mode === "snooze") {
+    if (key === "?") {
+      setShowKeys(true);
+    } else if (mode === "snooze") {
       if (key === "1" || key === "3" || key === "t") {
         run(item, { action: "snooze", snooze: key });
       } else handled = false;
@@ -371,6 +478,24 @@ export function ReviewQueue({
       const label = LABELS.find((l) => l.key === key);
       if (label === undefined) handled = false;
       else run(item, { action: "edit", payload: { label: label.value } });
+    } else if (
+      item.kind === "proposal" &&
+      event.shiftKey &&
+      ["a", "r"].includes(key.toLowerCase())
+    ) {
+      const group = groups.find((g) => g.items.includes(item));
+      if (group)
+        decideGroup(group, key.toLowerCase() === "a" ? "accept" : "reject");
+    } else if (item.kind === "project_match" && key === "p") {
+      setMode("answer");
+    } else if (item.kind === "project_match" && /^[1-9]$/.test(key)) {
+      const choice = suggestions[Number(key) - 1];
+      if (choice)
+        run(item, { action: "answer", payload: { project_id: choice.id } });
+    } else if (key === "x" && item.kind === "proposal") {
+      toggle(item.id);
+    } else if (key === "u" && undo.summary && !busy) {
+      undo.undo();
     } else if (key === "Enter") {
       const primary = item.primary_action ?? item.actions[0];
       if (primary === "edit") edit(item);
@@ -381,12 +506,16 @@ export function ReviewQueue({
     } else if (key === "e" && item.actions.includes("edit")) {
       edit(item);
     } else if (key === "r") {
-      const refuse = item.actions.includes("reject") ? "reject" : "deny";
-      run(item, { action: refuse });
+      if (item.kind === "proposal") setMode("reject");
+      else
+        run(item, {
+          action: item.actions.includes("reject") ? "reject" : "deny",
+        });
     } else if (key === "s" && item.actions.includes("snooze")) {
-      setMode("snooze");
+      if (item.kind === "proposal") run(item, { action: "snooze" });
+      else setMode("snooze");
     } else if (key === "o" && canOpen(item)) {
-      open(item);
+      openItem(item);
     } else if (key === "j" || key === "ArrowDown") {
       move(1);
     } else if (key === "k" || key === "ArrowUp") {
@@ -395,16 +524,141 @@ export function ReviewQueue({
     if (handled) event.preventDefault();
   };
 
-  const total = count.data?.count ?? 0;
+  const renderItem = (item: ReviewItemOut) =>
+    item.kind === "result" ||
+    item.kind === "approval" ||
+    item.kind === "question" ? (
+      <KindItem
+        key={item.id}
+        item={item}
+        current={item.id === chosen && item.id === focusedId}
+        busy={busy}
+        articleRef={(node) => {
+          if (node === null) cards.current.delete(item.id);
+          else cards.current.set(item.id, node);
+        }}
+        onFocus={() => {
+          if (item.id !== focusedId) {
+            setFocusedId(item.id);
+            setMode("idle");
+          }
+        }}
+        onDecide={(action, payload) => {
+          run(item, payload === undefined ? { action } : { action, payload });
+        }}
+        onSnooze={() => {
+          setFocusedId(item.id);
+          setMode("snooze");
+        }}
+      >
+        {item.id === focusedId && mode === "snooze" && (
+          <SnoozeChoices
+            busy={busy}
+            onPick={(key) => {
+              run(item, { action: "snooze", snooze: key });
+            }}
+            onCancel={() => {
+              setMode("idle");
+            }}
+          />
+        )}
+      </KindItem>
+    ) : (
+      <ReviewItemCard
+        suggestions={
+          item.kind === "project_match" && item.id === focusedId
+            ? suggestions
+            : []
+        }
+        key={item.id}
+        selection={
+          item.kind === "proposal" && item.payload.source_key
+            ? {
+                checked: selected.has(item.id),
+                toggle: () => {
+                  toggle(item.id);
+                },
+              }
+            : undefined
+        }
+        item={item}
+        current={item.id === chosen && item.id === focusedId}
+        mode={item.id === focusedId ? mode : "idle"}
+        busy={busy}
+        articleRef={(node) => {
+          if (node === null) cards.current.delete(item.id);
+          else cards.current.set(item.id, node);
+        }}
+        onFocus={() => {
+          if (item.id !== focusedId) {
+            setFocusedId(item.id);
+            setMode("idle");
+          }
+        }}
+        onMode={(next) => {
+          setFocusedId(item.id);
+          setMode(next);
+        }}
+        onDecide={(decision) => {
+          run(item, decision);
+        }}
+        onOpen={() => {
+          openItem(item);
+        }}
+      />
+    );
   return (
     <section className="flex max-w-3xl flex-col gap-4">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">{`${String(total)} to review`}</h1>
-        <Shortcuts />
-      </header>
+      {total !== undefined ? (
+        <header className="flex flex-col gap-2">
+          <h1 className="text-2xl font-semibold">{`${String(total)} to review`}</h1>
+          <Shortcuts
+            onHelp={() => {
+              setShowKeys(true);
+            }}
+          />
+        </header>
+      ) : items.length > 0 ? (
+        <h2 className="text-lg font-semibold">Proposals and requests</h2>
+      ) : null}
+      {showKeys && (
+        <KeyMap
+          onClose={() => {
+            setShowKeys(false);
+            if (focusedId) cards.current.get(focusedId)?.focus();
+          }}
+        />
+      )}
       <p role="status" className="text-sm text-muted empty:hidden">
         {message}
       </p>
+      {undo.summary && (
+        <div
+          role="status"
+          className="sticky top-[calc(var(--tg-header-h)+0.5rem)] z-10 flex min-h-11 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-sm shadow-card"
+        >
+          {undo.summary}
+          <button
+            type="button"
+            className={BUTTON_QUIET}
+            disabled={busy}
+            ref={undoButton}
+            onKeyDown={(event) => {
+              if (
+                event.key === "u" &&
+                !event.repeat &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey
+              )
+                undo.undo();
+            }}
+            onClick={undo.undo}
+          >
+            Undo
+          </button>
+        </div>
+      )}
       {queue.isError ? (
         <div
           role="alert"
@@ -435,86 +689,25 @@ export function ReviewQueue({
           resolved, snoozed or filtered out.
         </p>
       ) : null}
-      {!missing && queue.isSuccess && items.length === 0 && (
-        <p className={`${CARD} px-4 py-6 text-center text-sm text-muted`}>
-          Nothing waits for you.
-        </p>
-      )}
+      {!missing && queue.isSuccess && items.length === 0 && empty}
       <ul
-        aria-label="Review queue"
+        aria-label={projectId ? "Inbox" : "Review queue"}
         className="flex flex-col gap-3"
         onKeyDown={onKeyDown}
       >
-        {items.map((item) => (
-          <li key={item.id}>
-            {item.kind === "result" ||
-            item.kind === "approval" ||
-            item.kind === "question" ? (
-              <KindItem
-                item={item}
-                current={item.id === chosen && item.id === focusedId}
-                busy={decide.isPending}
-                articleRef={(node) => {
-                  if (node === null) cards.current.delete(item.id);
-                  else cards.current.set(item.id, node);
-                }}
-                onFocus={() => {
-                  if (item.id !== focusedId) {
-                    setFocusedId(item.id);
-                    setMode("idle");
-                  }
-                }}
-                onDecide={(action, payload) => {
-                  run(
-                    item,
-                    payload === undefined ? { action } : { action, payload },
-                  );
-                }}
-                onSnooze={() => {
-                  setFocusedId(item.id);
-                  setMode("snooze");
-                }}
-              >
-                {item.id === focusedId && mode === "snooze" && (
-                  <SnoozeChoices
-                    busy={decide.isPending}
-                    onPick={(key) => {
-                      run(item, { action: "snooze", snooze: key });
-                    }}
-                    onCancel={() => {
-                      setMode("idle");
-                    }}
-                  />
-                )}
-              </KindItem>
-            ) : (
-              <ReviewItemCard
-                item={item}
-                current={item.id === chosen && item.id === focusedId}
-                mode={item.id === focusedId ? mode : "idle"}
-                busy={decide.isPending}
-                articleRef={(node) => {
-                  if (node === null) cards.current.delete(item.id);
-                  else cards.current.set(item.id, node);
-                }}
-                onFocus={() => {
-                  if (item.id !== focusedId) {
-                    setFocusedId(item.id);
-                    setMode("idle");
-                  }
-                }}
-                onMode={(next) => {
-                  setFocusedId(item.id);
-                  setMode(next);
-                }}
-                onDecide={(decision) => {
-                  run(item, decision);
-                }}
-                onOpen={() => {
-                  open(item);
-                }}
-              />
-            )}
+        {groups.map((group) => (
+          <li key={group.key}>
+            <ProposalGroup
+              group={group}
+              selected={selected}
+              busy={busy}
+              timeZone={workspace.data?.timezone ?? deviceTimeZone()}
+              onBulk={(action, selection) => {
+                decideGroup(group, action, selection);
+              }}
+            >
+              {group.items.map(renderItem)}
+            </ProposalGroup>
           </li>
         ))}
       </ul>

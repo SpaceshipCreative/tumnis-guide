@@ -6,7 +6,6 @@ test(
   "T-P3-07-40 review a client thread together and assign an ambiguous request",
   { tag: ["@P3-07", "@J4", "@FR-14.8", "@FR-6.2", "@A3.1"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const fixture = await proposals(page, "email");
     expect(fixture.source_key).toMatch(/^thread:/);
     await page.goto("/review");

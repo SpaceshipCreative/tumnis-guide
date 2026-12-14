@@ -6,6 +6,8 @@
 // below; the item the `item` search param names has an accent border.
 import { useId, useState, type Ref } from "react";
 
+import { ContextItemPanel } from "../task/ContextItemPanel";
+import { ProposalForm } from "./ProposalForm";
 import { ProjectAnswer } from "./ProjectAnswer";
 import type { ReviewItemOut } from "../../api/types.gen";
 import {
@@ -29,7 +31,7 @@ import {
   type Editor,
 } from "./slots";
 
-export type Mode = "idle" | "edit" | "answer" | "snooze";
+export type Mode = "idle" | "edit" | "answer" | "snooze" | "reject" | "context";
 export type Action = DecideAction["action"];
 export type SnoozeKey = "1" | "3" | "t";
 
@@ -53,6 +55,8 @@ function actionText(action: string): string {
 /** Whether `o` (and the Open button) can open this item's target. */
 export function canOpen(item: ReviewItemOut): boolean {
   return (
+    (item.kind === "proposal" &&
+      typeof item.payload.context_item_id === "string") ||
     (item.target_type === "task" && item.project_id !== null) ||
     item.target_type === "project"
   );
@@ -163,6 +167,8 @@ export function SnoozeChoices({
 
 export interface ReviewItemCardProps {
   item: ReviewItemOut;
+  suggestions?: { id: string; name: string }[];
+  selection?: { checked: boolean; toggle: () => void } | undefined;
   current: boolean;
   mode: Mode;
   busy: boolean;
@@ -175,6 +181,8 @@ export interface ReviewItemCardProps {
 
 export function ReviewItemCard({
   item,
+  selection,
+  suggestions,
   current,
   mode,
   busy,
@@ -187,10 +195,19 @@ export function ReviewItemCard({
   const titleId = useId();
   const slot = slotFor(item.kind);
   const editor = editorFor(item, mode);
+  const details = mode === "idle" || mode === "context";
   const offered = offeredActions(item);
   const notOffered = Object.values(unavailableActions(item));
 
   const press = (action: Action) => {
+    if (item.kind === "proposal" && action === "reject") {
+      onMode("reject");
+      return;
+    }
+    if (item.kind === "proposal" && action === "snooze") {
+      onDecide({ action });
+      return;
+    }
     if (action === "edit" && editsAtOnce(item)) {
       onDecide({ action });
       return;
@@ -211,13 +228,33 @@ export function ReviewItemCard({
       onFocus={(event) => {
         if (event.target === event.currentTarget) onFocus();
       }}
-      className={`${CARD} aria-[current=true]:border-accent`}
+      className={
+        selection
+          ? "min-w-0 rounded-xl wrap-anywhere aria-[current=true]:bg-accent-soft"
+          : `${CARD} aria-[current=true]:border-accent`
+      }
     >
-      <header className={CARD_HEADER}>
+      <header
+        className={
+          selection ? "flex items-center gap-1 px-3 pt-1" : CARD_HEADER
+        }
+      >
+        {selection && (
+          <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+            <input
+              type="checkbox"
+              className="size-5 accent-accent"
+              aria-label={`Select ${slot.title?.(item) ?? "proposal"}`}
+              checked={selection.checked}
+              onChange={selection.toggle}
+              disabled={busy}
+            />
+          </label>
+        )}
         <h2 id={titleId} className={CARD_TITLE}>
           {item.target_title ?? slot.title?.(item) ?? slot.name}
         </h2>
-        {slot.tag === undefined ? (
+        {selection ? null : slot.tag === undefined ? (
           <span className={badge("neutral")}>{slot.name}</span>
         ) : (
           <span className="flex shrink-0 flex-wrap justify-end gap-1">
@@ -226,11 +263,46 @@ export function ReviewItemCard({
           </span>
         )}
       </header>
-      <div className={CARD_BODY}>
+      <div
+        className={
+          selection ? "flex min-w-0 flex-col gap-2 px-4 pt-1 pb-3" : CARD_BODY
+        }
+      >
         <p className="text-sm text-muted">{slot.summary(item)}</p>
-        {item.target_tainted && (
+        {selection && typeof item.payload.duplicate_of_task_id === "string" && (
+          <p className={`${badge("warning", { wrap: true })} self-start`}>
+            Looks like{" "}
+            {typeof item.payload.duplicate_title === "string"
+              ? item.payload.duplicate_title
+              : "an existing task"}
+          </p>
+        )}
+        {!selection && item.target_tainted && (
           <div>
             <TaintBadge />
+          </div>
+        )}
+
+        {mode === "idle" && suggestions && suggestions.length > 0 && (
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Quick project choices"
+          >
+            {suggestions.map((p, index) => (
+              <button
+                type="button"
+                key={p.id}
+                className={`${BUTTON_SECONDARY} max-w-full text-left wrap-anywhere`}
+                disabled={busy}
+                onClick={() => {
+                  onDecide({ action: "answer", payload: { project_id: p.id } });
+                }}
+              >
+                <kbd className="text-xs text-muted">{index + 1}</kbd>
+                {p.name}
+              </button>
+            ))}
           </div>
         )}
 
@@ -238,7 +310,16 @@ export function ReviewItemCard({
           <p className="sr-only">{notOffered.join(" ")}</p>
         )}
 
-        {mode === "idle" && (
+        {details &&
+          item.kind === "proposal" &&
+          typeof item.payload.acceptance_criteria === "string" &&
+          item.payload.acceptance_criteria && (
+            <p className="text-sm whitespace-pre-wrap">
+              <span className="text-muted">Acceptance criteria · </span>
+              {item.payload.acceptance_criteria}
+            </p>
+          )}
+        {details && (
           <div className="flex flex-wrap gap-2">
             {offered.map((action) => (
               <button
@@ -254,7 +335,9 @@ export function ReviewItemCard({
                   press(action as Action);
                 }}
               >
-                {slot.actionWords?.[action] ?? actionText(action)}
+                {item.kind === "proposal" && action === "snooze"
+                  ? "Snooze 1 day"
+                  : (slot.actionWords?.[action] ?? actionText(action))}
               </button>
             ))}
             {canOpen(item) && (
@@ -263,12 +346,31 @@ export function ReviewItemCard({
                 className={BUTTON_SECONDARY}
                 onClick={onOpen}
               >
-                Open
+                {item.kind === "proposal"
+                  ? mode === "context"
+                    ? "Hide source"
+                    : "View source"
+                  : "Open"}
               </button>
             )}
           </div>
         )}
 
+        {mode === "context" &&
+          typeof item.payload.context_item_id === "string" && (
+            <ContextItemPanel id={item.payload.context_item_id} />
+          )}
+        {item.kind === "proposal" && (mode === "edit" || mode === "reject") && (
+          <ProposalForm
+            item={item}
+            reject={mode === "reject"}
+            busy={busy}
+            onDecide={onDecide}
+            onCancel={() => {
+              onMode("idle");
+            }}
+          />
+        )}
         {mode === "snooze" && (
           <SnoozeChoices
             busy={busy}

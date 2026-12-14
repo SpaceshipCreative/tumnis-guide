@@ -18,6 +18,7 @@ from tumnis.core.clock import Clock
 from tumnis.core.errors import ProblemError
 from tumnis.core.outbox import emit
 from tumnis.core.tenancy import WorkspaceContext, tenant_session
+from tumnis.core.versioning import NotFound
 from tumnis.modules.integrations import rules
 from tumnis.modules.integrations.models import (
     Connection,
@@ -478,3 +479,16 @@ async def _update_copies(s: AsyncSession, ctx: WorkspaceContext, row: TriageItem
         copy.route = row.route
         copy.decided_at = row.decided_at
         await _apply(s, ctx, copy)
+
+
+async def publish_seed(s: AsyncSession, ctx: WorkspaceContext, row: TriageItem) -> None:
+    """Start at the same handoff as a completed assessment in the acceptance seed."""
+    await _apply(s, ctx, row)
+    if row.project_id is None:
+        target = TriageTarget(
+            KindAdapter.validate_python(row.item_type), row.item_id, row.content_version
+        )
+        source = await _source(s, target)
+        if source is None:
+            raise NotFound("triage_items", row.id)
+        await _queue(s, target, row, source, None, paused=False)

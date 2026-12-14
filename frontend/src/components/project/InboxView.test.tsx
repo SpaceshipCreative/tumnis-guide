@@ -58,34 +58,31 @@ test("[P2-17][FR-2.6] T-P2-17-09 empty state until proposals exist", async () =>
   expect(screen.queryByText("No proposals yet")).toBeNull();
 });
 
-test.fails(
-  "[P3-07][FR-2.6] T-P3-07-15 project Inbox lists this project's groups",
-  async () => {
-    const { InboxView } = await load<InboxViewModule>("./InboxView");
-    const project = makeProject({ name: "Acme site" });
-    const source = `note:${crypto.randomUUID()}`;
-    const items = [
-      proposal("Send revised timeline", project.id, source),
-      proposal("Update copy", project.id, source),
-      proposal(
-        "Private action",
-        crypto.randomUUID(),
-        `thread:${crypto.randomUUID()}`,
-      ),
-    ];
-    server.use(
-      http.get(`/v1/projects/${project.id}/inbox`, () =>
-        HttpResponse.json({ items, next_cursor: null }),
-      ),
-    );
-    renderWithProviders(<InboxView projectId={project.id} />, {
-      viewport: "phone",
-    });
-    const inbox = within(await screen.findByRole("list", { name: "Inbox" }));
-    expect(inbox.getByText("Launch meeting")).toBeVisible();
-    expect(inbox.getByText("Send revised timeline")).toBeVisible();
-    expect(inbox.getByText("Update copy")).toBeVisible();
-    expect(inbox.getByRole("button", { name: /Accept all/ })).toBeVisible();
-    expect(inbox.queryByText("Private action")).toBeNull();
-  },
-);
+test("[P3-07][FR-2.6] T-P3-07-15 project Inbox lists this project's groups", async () => {
+  const { InboxView } = await load<InboxViewModule>("./InboxView");
+  const project = makeProject({ name: "Acme site" });
+  const source = `note:${crypto.randomUUID()}`;
+  const items = [
+    proposal("Send revised timeline", project.id, source),
+    proposal("Update copy", project.id, source),
+    proposal(
+      "Private action",
+      crypto.randomUUID(),
+      `thread:${crypto.randomUUID()}`,
+    ),
+  ];
+  server.use(
+    http.get(`/v1/projects/${project.id}/inbox`, () =>
+      HttpResponse.json({ items, next_cursor: null }),
+    ),
+  );
+  renderWithProviders(<InboxView projectId={project.id} />, {
+    viewport: "phone",
+  });
+  const inbox = within(await screen.findByRole("list", { name: "Inbox" }));
+  expect(inbox.getByText("Launch meeting")).toBeVisible();
+  expect(inbox.getByText("Send revised timeline")).toBeVisible();
+  expect(inbox.getByText("Update copy")).toBeVisible();
+  expect(inbox.getByRole("button", { name: /Accept all/ })).toBeVisible();
+  expect(inbox.queryByText("Private action")).toBeNull();
+});
