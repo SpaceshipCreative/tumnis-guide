@@ -529,6 +529,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Workspace Messages (P3-16) | `integrations_0008` adds `message_reads`. Signed-in endpoints under `/v1/messages` provide the list, `/unread-count`, `/{message_id}` text and `POST /{message_id}/read`. Live entity `message` invalidates the count and feeds. The `/messages` route and project Inbox share the message reader. `message.read_changed` signals a change without content. `GET /v1/meeting-notes` and `GET /v1/meeting-notes/{note_id}` show existing notes, refreshed by live entity `meeting_note`. |
 | Meeting follow-ups (P3-17) | `tasks_0013` adds `task_context_items.meeting_action_id`. Optional `MeetingDetails.follow_up` carries `MeetingFollowUp` with eligible contacts and `MeetingAction` records. `FollowUpIn.meeting` takes `MeetingActionRef`. `integrations.api.register_meeting_tasks` registers a batched task lookup. |
 | Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
+| Daily communication digest (P3-19) | Planning owns the session-only `GET /v1/communication-digest`, `CommunicationDigest` and `digest_calendar`. It uses `tasks.api.due_client_work` and `projects.api.client_directory`. Dashboard and Messages share `useCommunicationDigest`. The Messages search parameter `digest` accepts `all`, `promises` and `check-ins`. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -16113,13 +16114,30 @@ The PATCH takes `version` and `action`. Only `check_later` takes a date, strictl
 
 Use the existing [versioned writer](../backend/tumnis/core/versioning.py), [tenant migration helper](../backend/tumnis/core/migration_helpers.py), [PostgreSQL foreign key actions](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK) and [TanStack Query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations). Verify an unrelated message does not change an expectation. Thread suggestions depend on a verified mail connector.
 
-#### P3-19 to P3-21 · Communication backlog
+#### P3-19 · Daily communication digest
+
+**Goal.** Show the same daily client work in a compact Dashboard section and an actionable list under Messages. Keep the unread mailbox badge independent. The [communication plan](plan/communication.md) covers the user journey.
+
+**Interface.** Planning composes `GET /v1/communication-digest` using the signed-in workspace, its working hours, timezone and the request clock. Return `day`, `is_workday`, the next local midnight as `refresh_at`, `reply_status`, `promises` and `check_ins`. The lists are complete so each count is the length of the list it opens. Show outstanding work on days off, without moving deadlines. Refresh at midnight and after source changes.
+
+Return open client follow-ups and waiting requests through today for projects outside the archive lifecycle. Within each group, put overdue items first, then the oldest request or creation, breaking ties deterministically. Resolve names per project and fall back to the recorded address or domain when a link has gone. Open the exact task or act directly on the versioned request. Until a verified reply source or explicit flag exists, reply status is unavailable even if old messages have synced. No delivery, persistent digest or inference from unread mail.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-19-01 | `planning/tests/unit/test_communication_digest.py` | Compute workspace dates, configured workdays and the next midnight on both DST transitions. |
+| T-P3-19-02 | `backend/tests/integration/test_communication_digest.py` | Compose current work from the owning modules. Exercise deduplication, ordering, stale mail, source links, rescheduling, receipt, completion and archiving. Regenerate the client. |
+| T-P3-19-03 | `frontend/e2e/communication-digest.spec.ts` | On phone and laptop, open both counts, reload a filter, record receipt, compare totals and open the correct task. |
+
+Use [workspace clock conversion](../backend/tumnis/core/clock.py), [router search parameters](https://tanstack.com/router/latest/docs/framework/react/guide/search-params) and [query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation).
+
+#### P3-20 to P3-21 · Communication backlog
 
 The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
 
 | WP | Deliverable | First acceptance scenario |
 | --- | --- | --- |
-| P3-19 | An in-app, workspace-local communication digest | Due work rolls over at local midnight even without a mailbox. Offline reply data is labelled. |
 | P3-20 | Sourced brief from a calendar event | An attendee shared by two projects cannot silently pull either project's private context. |
 | P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
 
