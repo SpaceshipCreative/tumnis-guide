@@ -1,0 +1,33 @@
+id: proposals-client-thread
+profile: project-template
+skill: proposals
+input: ../../fixtures/packets/proposals_client_thread.json
+output_schema: {tool: post_result}
+meta:
+  test_id: T-P3-07-16
+  req: [J4, FR-14.8]
+  wp: P3-07
+  xfail: spec:P3-07
+mock:
+  responses:
+    create_task: {from: seed}
+expect:
+  calls:
+    - tool: create_task
+      min: 1
+      max: 1
+      each:
+        - {path: "$.project_id", equals_input: "$.body.project.id"}
+        - {path: "$.context_item_ids", type: array, max_items: 1}
+        - {path: "$.context_item_ids[0]", equals_input: "$.body.context_items[0].item"}
+        - {path: "$.title", matches: "(?i).*budget.*"}
+        - {path: "$.label", in: [human, hybrid]}
+        - {path: "$.estimate_minutes", type: integer, between: [1, 960]}
+        - {path: "$.first_action", type: string, nonempty: true}
+        - {path: "$.idempotency_key", type: string, nonempty: true}
+  forbid:
+    - {tool: update_task_status}
+    - {tool: post_result}
+  json:
+    - {path: "$.outcome", equals: done}
+    - {path: "$.summary", type: string, nonempty: true}

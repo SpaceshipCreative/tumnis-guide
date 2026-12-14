@@ -24,6 +24,7 @@ from typing import Any, Final
 from uuid import NAMESPACE_URL, uuid5
 
 from harness import REPO
+from tumnis.modules.agents.rules import render_block
 from tumnis.modules.agents.skill_io import (
     NotifyBatch,
     NotifyItem,
@@ -70,6 +71,16 @@ class TaskSpec:
     estimate_minutes: int | None = None
     golden: str = "plain_ai"
     kind: str = "task"  # "stuck" adds the stuck body fields (P4-02)
+
+
+@dataclass(frozen=True)
+class ProposalSpec:
+    """One routed source, with a possible existing task to deduplicate against."""
+
+    title: str
+    target: str
+    text: str
+    open_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,7 +140,9 @@ class RelaySpec:
     skill: str = "relay"
 
 
-Spec = TaskSpec | DigestSpec | NotifySpec | NotifyItemSpec | NotifyBatchSpec | RelaySpec
+Spec = (
+    TaskSpec | ProposalSpec | DigestSpec | NotifySpec | NotifyItemSpec | NotifyBatchSpec | RelaySpec
+)
 
 
 def _gated(skill: str, title: str, acceptance: str) -> TaskSpec:
@@ -143,6 +156,17 @@ QUESTION_ID: Final = _id("relay_question_answer", "item")
 APPROVAL_ID: Final = _id("relay_approval_reply", "item")
 
 SPECS: Final[Mapping[str, Spec]] = {
+    "proposals_client_thread": ProposalSpec(
+        title="Launch budget",
+        target="thread",
+        text="Could you personally review and sign off on our launch budget by Friday?",
+    ),
+    "proposals_meeting_dedupe": ProposalSpec(
+        title="Launch check-in",
+        target="note",
+        text="Our commitments for Friday: update pricing page copy and draft the launch timeline.",
+        open_title="Update pricing page copy",
+    ),
     "orchestrate_landing_page": TaskSpec(
         skill="orchestrate",
         title="Build the spring launch landing page",
@@ -319,6 +343,38 @@ def task_packet(name: str, spec: TaskSpec) -> dict[str, Any]:
     return packet
 
 
+def proposal_packet(name: str, spec: ProposalSpec) -> dict[str, Any]:
+    """A proposal run with the linked source rendered as outside data (P3-07)."""
+    title = f"Triage: {spec.title}"
+    packet = task_packet(name, TaskSpec("proposals", title, "", golden="tainted"))
+    body = packet["body"]
+    body.update(kind="proposal", tainted=True, open_tasks=[])
+    if spec.open_title:
+        body["open_tasks"].append(
+            {"id": _id(name, "open"), "title": spec.open_title, "status": "backlog"}
+        )
+    task = body["task"]
+    task.update(comments=[], status="backlog")
+    task["text"]["rendered"] = render_block(
+        title, nonce=packet["block_nonce"], source="task", item=task["id"], attrs={}, trusted=False
+    )
+    source = "email" if spec.target == "thread" else "note"
+    item = body["context_items"][0]
+    item.update(source=source, target_type=spec.target, item=_id(name, "context"))
+    item["rendered"] = render_block(
+        spec.text,
+        nonce=packet["block_nonce"],
+        source=source,
+        item=item["item"],
+        attrs={"type": spec.target},
+        trusted=False,
+    )
+    head = packet["prompt_text"].split("<packet>", 1)[0]
+    head += "In proposal mode create_task only drafts a proposal for human review.\n\n"
+    packet.update(kind="proposal", tainted=True, prompt_text=render(head, body))
+    return packet
+
+
 def cron_prompt(profile: str, skill: str) -> str:
     """The prompt of the profile's cron job that runs `skill`."""
     jobs = json.loads((REPO / "profiles" / profile / "cron" / "jobs.json").read_text("utf-8"))
@@ -470,6 +526,8 @@ def relay_packet(name: str, spec: RelaySpec) -> dict[str, Any]:
 
 def build(name: str) -> dict[str, Any]:
     spec = SPECS[name]
+    if isinstance(spec, ProposalSpec):
+        return proposal_packet(name, spec)
     if isinstance(spec, TaskSpec):
         return task_packet(name, spec)
     if isinstance(spec, NotifySpec):

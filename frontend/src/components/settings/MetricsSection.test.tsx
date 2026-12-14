@@ -92,3 +92,19 @@ test("[P1-18][Success metrics] Settings lists Metrics and opens it", async () =>
     await screen.findByRole("region", { name: "Planned days in a row" }),
   ).toHaveTextContent("of 10 working days");
 });
+
+test.fails(
+  "[P3-07][FR-6.2] T-P3-07-31 capture time is shown in seconds per accepted task",
+  async () => {
+    const summary = { ...METRICS, human_seconds_per_captured_task: 6.67 };
+    server.use(metricsSummary(summary));
+    renderWithProviders(<MetricsSection />, { viewport: "phone" });
+    await screen.findByRole("region", { name: "Success metrics" });
+    expect(row("Review time per captured task")).toHaveTextContent(
+      "6.67 seconds",
+    );
+    expect(row("Review time per captured task")).toHaveTextContent(
+      "under 30 seconds",
+    );
+  },
+);
