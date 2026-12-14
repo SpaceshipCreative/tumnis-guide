@@ -31,7 +31,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_matched_and_actionable_starts_proposal_run(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-04"""
     project = await inbox.project()
@@ -43,7 +42,6 @@ async def test_matched_and_actionable_starts_proposal_run(inbox: Inbox, dbos: DB
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_unmatched_asks_which_project(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-05"""
     project = await inbox.project()
@@ -68,7 +66,6 @@ async def test_unmatched_asks_which_project(inbox: Inbox, dbos: DBOS) -> None:
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_same_email_two_mailboxes_same_project_once(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-06"""
     project = await inbox.project()
@@ -94,7 +91,6 @@ async def test_same_email_two_mailboxes_same_project_once(inbox: Inbox, dbos: DB
 
 
 @pytest.mark.req("FR-11.4", "FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_local_only_project_items_never_reach_jev(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-08"""
     await inbox.project(private=True)
@@ -108,7 +104,6 @@ async def test_local_only_project_items_never_reach_jev(inbox: Inbox, dbos: DBOS
 
 
 @pytest.mark.req("FR-11.3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_decisions_down_goes_to_review(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-09"""
     await inbox.project()
@@ -123,7 +118,6 @@ async def test_decisions_down_goes_to_review(inbox: Inbox, dbos: DBOS) -> None:
 
 @pytest.mark.slow
 @pytest.mark.req("FR-11.9")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_triage_burst_stays_under_jev_limit(
     inbox: Inbox, dbos: DBOS, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,7 +153,6 @@ async def test_triage_burst_stays_under_jev_limit(
 
 
 @pytest.mark.req("REL-3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_replayed_event_triages_once(
     inbox: Inbox, dbos: DBOS, dbos_client: DBOSClient
 ) -> None:
@@ -180,7 +173,6 @@ async def test_replayed_event_triages_once(
 
 
 @pytest.mark.req("FR-11.5")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_every_triage_decision_logged(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-13"""
     await inbox.project()
@@ -194,7 +186,6 @@ async def test_every_triage_decision_logged(inbox: Inbox, dbos: DBOS) -> None:
 
 
 @pytest.mark.req("REL-3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_triage_resumes_after_commit(
     inbox: Inbox, worker_killer: WorkerKillerFactory, master_key_file: MasterKeyFile
 ) -> None:
@@ -216,7 +207,6 @@ async def test_triage_resumes_after_commit(
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_only_latest_incoming_and_edited_notes(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-16"""
 

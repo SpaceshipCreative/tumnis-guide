@@ -18,6 +18,8 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, Field, model_validator
 
+GRANOLA_NOTICE_VERSION: Final = 1
+
 RecordOwner = Literal["integrations", "calendar", "knowledge"]
 
 

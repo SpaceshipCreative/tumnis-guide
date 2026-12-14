@@ -29,6 +29,11 @@ def _core_db_on_the_test_database(request: pytest.FixtureRequest) -> None:
     at the same database again after this runs (autouse goes first)."""
     if "db" not in request.fixturenames:
         return
+    if "dbos" in request.fixturenames:
+        # Mirror the worker, including the review subscribers, even when
+        # this process has not yet used the app or the fakes fixture.
+        import tumnis.wiring  # noqa: F401, PLC0415
+
     from tumnis.core import db as core_db  # noqa: PLC0415
 
     db: DbUrls = request.getfixturevalue("db")

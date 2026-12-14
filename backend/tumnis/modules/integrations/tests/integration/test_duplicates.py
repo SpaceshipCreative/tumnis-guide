@@ -16,7 +16,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-06")
 @pytest.mark.req("FR-11.4")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_duplicate_detected_against_open_tasks(inbox: Inbox) -> None:
     """T-P3-06-10"""
     project = await inbox.project()

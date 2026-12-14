@@ -16,7 +16,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-06")
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 async def test_recorded_inboxes_route_as_expected(inbox: Inbox, dbos: DBOS) -> None:
     """T-P3-06-14"""
     await inbox.project()

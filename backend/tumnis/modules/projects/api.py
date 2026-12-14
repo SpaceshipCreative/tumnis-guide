@@ -1180,3 +1180,41 @@ async def seed_project(workspace_id: UUID, rec: ProjectSeed) -> UUID:
 
 
 register_seed_writer("project", seed_project)
+
+
+class MatchingProject(BaseModel):
+    id: UUID
+    name: str
+    client: str | None
+    goal: str | None
+    local_only: bool
+    archived: bool
+    people: tuple[str, ...]
+    domains: tuple[str, ...]
+
+
+async def matching_projects(s: AsyncSession) -> list[MatchingProject]:
+    """One directory for privacy routing and Choice options. Even an inactive
+    client's links must be checked before any content goes off-site."""
+    p = _projects.c
+    rows = (
+        await s.execute(
+            select(p.id, p.name, p.client, p.goal, p.local_decisions_only, p.archived_at, p.status)
+            .where(_live())
+            .order_by(p.updated_at.desc(), p.id)
+        )
+    ).all()
+    links = await _links_of(s, [r.id for r in rows])
+    return [
+        MatchingProject(
+            id=r.id,
+            name=r.name,
+            client=r.client,
+            goal=r.goal,
+            local_only=r.local_decisions_only,
+            archived=r.archived_at is not None or r.status != "active",
+            people=tuple(a.value.casefold() for a in links[r.id] if a.kind == "person"),
+            domains=tuple(a.value.casefold() for a in links[r.id] if a.kind == "domain"),
+        )
+        for r in rows
+    ]

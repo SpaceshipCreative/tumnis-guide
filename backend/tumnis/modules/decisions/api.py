@@ -62,7 +62,9 @@ from tumnis.modules.decisions.adapters.port import (
 )
 from tumnis.modules.decisions.catalog import (
     CATALOGUE,
+    MAX_DUPLICATE_CANDIDATES,
     DecisionPoint,
+    DecisionRequestTooLarge,
     OutboundRequest,
     QuestionSpec,
     build_request,
@@ -121,6 +123,7 @@ from tumnis.modules.decisions.rules import (
     label_outcome,
     low_route,
     main_answer,
+    option_key,
     route,
     speech_route,
     value_text,
@@ -141,7 +144,9 @@ from tumnis.modules.decisions.speech_slot import (
     use_speech,
     voice_settings,
 )
+from tumnis.modules.integrations import api as integrations
 from tumnis.modules.projects import api as projects
+from tumnis.modules.search import api as search
 from tumnis.modules.tasks import api as tasks
 from tumnis.settings import GenerationSettings
 
@@ -381,7 +386,7 @@ class SubjectRef(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    type: Literal["task", "message", "note", "review_item", "focus_session", "run"]
+    type: Literal["task", "message", "note", "review_item", "focus_session", "run", "proposal"]
     id: UUID
 
 
@@ -400,6 +405,7 @@ class Decision(BaseModel):
     fallback_reason: FallbackReason | None
     model_version: str | None
     cached: bool
+    threshold: Threshold
 
 
 @dataclass(frozen=True)
@@ -747,6 +753,8 @@ async def decide(  # the plan's signature plus the injected providers and clock
     project_id: UUID | None,
     providers: Providers | None = None,
     clock: Clock | None = None,
+    queue_unavailable: bool = True,
+    force_local: bool = False,
 ) -> Decision:
     """Worker-only. Order: local-only check, cache, limiter before each Jev call (R-32),
     primary, fallback, route, log, emit. Runs in the current workspace context."""
@@ -755,7 +763,9 @@ async def decide(  # the plan's signature plus the injected providers and clock
     spec = CATALOGUE[point]
     req = build_request(point, inputs)  # refuses a bad request before anything is asked
     config = await get_provider_config(ctx, "decisions")
-    local_only = project_id is not None and await projects.local_decisions_only(project_id)
+    local_only = force_local or (
+        project_id is not None and await projects.local_decisions_only(project_id)
+    )
     vllm_setting = await get_setting(ctx, "decisions.vllm", VllmSettings)
     vllm = VllmSettings() if vllm_setting is None else vllm_setting.value
     if providers is None:
@@ -811,7 +821,7 @@ async def decide(  # the plan's signature plus the injected providers and clock
             )
             .returning(DecisionLog.id)
         )
-        if provider == "none" and outcome is Route.REVIEW:
+        if queue_unavailable and provider == "none" and outcome is Route.REVIEW:
             await tasks.add_review_item(
                 "decision_unavailable",
                 target=tasks.TargetRef(type=subject.type, id=subject.id),
@@ -857,6 +867,7 @@ async def decide(  # the plan's signature plus the injected providers and clock
         fallback_reason=reason,
         model_version=model_version,
         cached=asked.cached,
+        threshold=eff,
     )
 
 
@@ -1257,3 +1268,116 @@ async def ask_nudge_warranted(  # the Noul's fields, spelled out
     threshold = (await thresholds_in_force(ctx))[DecisionPoint.NUDGE_WARRANTED.value]
     eff = effective_threshold(threshold, fallback=decision.fallback)
     return _nudge_warranted.read_answer(decision.answers, fallback=decision.fallback, t_no=eff.t_no)
+
+
+async def _assess_communication(q: integrations.Questions, clock: Clock) -> integrations.Assessment:
+    """Worker callback. Project options are positional. Never resolve a key
+    against a new read of the project list or route by the source mailbox."""
+    if not q.options:
+        return integrations.Assessment()
+    subject = SubjectRef(
+        type="note" if q.source.item.kind == "note" else "message", id=q.source.subject_id
+    )
+    try:
+        match = await decide(
+            DecisionPoint.PROJECT_MATCH,
+            q.matching(),
+            subject=subject,
+            project_id=q.local_hint,
+            clock=clock,
+            queue_unavailable=False,
+            force_local=q.local_hint is not None,
+        )
+    except DecisionRequestTooLarge:
+        return integrations.Assessment()
+    answer = match.answers.get("project")
+    if not isinstance(answer, ChoiceAnswer):
+        return integrations.Assessment(match_id=match.decision_id)
+    project = next(
+        (
+            p.id
+            for index, p in enumerate(q.options, 1)
+            if match.route == Route.APPLY and option_key(index) == answer.choice
+        ),
+        None,
+    )
+    action = None
+    if not q.source.outgoing:
+        action = await decide(
+            DecisionPoint.ACTIONABILITY,
+            q.actionability(),
+            subject=subject,
+            project_id=project or q.local_hint,
+            clock=clock,
+            queue_unavailable=False,
+            force_local=q.local_hint is not None,
+        )
+    prob = action.answers.get("actionable") if action else None
+    return integrations.Assessment(
+        project_id=project,
+        confidence=answer.confidence,
+        threshold=match.threshold.min_confidence
+        if match.threshold.min_confidence is not None
+        else 1,
+        probability=prob.noul if isinstance(prob, NoulAnswer) else None,
+        yes=action.threshold.t_yes if action and action.threshold.t_yes is not None else 1,
+        no=action.threshold.t_no if action and action.threshold.t_no is not None else 0,
+        provider=match.provider,
+        match_id=match.decision_id,
+        action_id=action.decision_id if action else None,
+    )
+
+
+integrations.register_assessor(_assess_communication)
+
+
+async def _duplicates(
+    draft: integrations.ProposalDraft, project_id: UUID
+) -> list[integrations.DuplicateHit]:
+    """One numbered Noul per open task. Re-read candidates to discard stale
+    search results and keep their project and status boundaries intact."""
+    now = SystemClock().now()
+    text_query = " ".join([draft.title, draft.first_action or ""]).strip()
+    candidates: list[tasks.TaskOut] = []
+    async with tenant_session(_context()) as s:
+        cursor = None
+        while True:
+            page = await search.search(
+                s, text_query, scope="tasks", project_ids={project_id}, cursor=cursor, now=now
+            )
+            ids = [hit.entity_id for hit in page.items]
+            live = {
+                t.id: t
+                for t in await tasks.tasks_by_ids(s, ids)
+                if t.project_id == project_id and t.status != "done"
+            }
+            candidates.extend(live[i] for i in ids if i in live)
+            cursor = page.next_cursor
+            if len(candidates) >= MAX_DUPLICATE_CANDIDATES or cursor is None:
+                break
+    if not candidates:
+        return []
+    candidates = candidates[:MAX_DUPLICATE_CANDIDATES]
+    decision = await decide(
+        DecisionPoint.DUPLICATE,
+        {
+            "proposal_title": draft.title,
+            "proposal_first_action": draft.first_action or "",
+            "candidates": [
+                {"title": task.title, "acceptance_criteria": task.acceptance_criteria or ""}
+                for task in candidates
+            ],
+        },
+        project_id=project_id,
+        subject=SubjectRef(type="proposal", id=draft.id),
+    )
+    return [
+        integrations.DuplicateHit(task_id=task.id, probability=answer.noul)
+        for n, task in enumerate(candidates, 1)
+        if isinstance((answer := decision.answers.get(f"dup_{n}")), NoulAnswer)
+        and decision.threshold.t_yes is not None
+        and answer.noul >= decision.threshold.t_yes
+    ]
+
+
+integrations.register_duplicate_check(_duplicates)

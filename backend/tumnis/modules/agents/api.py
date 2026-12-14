@@ -157,6 +157,7 @@ from tumnis.modules.agents.skill_io import (
     ProjectAgentEntry,
 )
 from tumnis.modules.auth import api as auth
+from tumnis.modules.integrations import api as integrations
 from tumnis.modules.knowledge import api as knowledge
 from tumnis.modules.projects import api as projects
 from tumnis.modules.tasks import api as tasks
@@ -3357,3 +3358,10 @@ async def _seed_cancel_provision(project_id: UUID) -> None:
 
 register_seed_writer("runner", seed_runner)
 register_seed_writer("agent", seed_agent)
+
+
+async def _triage_paused(s: AsyncSession, project_id: UUID) -> bool:
+    return await pause_state_for(s, project_id) != "running"
+
+
+integrations.register_triage_pause(_triage_paused)

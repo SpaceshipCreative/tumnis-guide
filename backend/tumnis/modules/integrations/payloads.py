@@ -74,3 +74,14 @@ class ItemsPurgedV1(EventPayload):
     purge_id: UUID
     record_type: Literal["message", "thread", "note"]
     ids: list[UUID]
+
+
+@event_type("proposal.requested", 1)
+class ProposalRequestedV1(EventPayload):
+    """Durable handoff to the project proposal runner (P3-07)."""
+
+    event_name: ClassVar[str] = "proposal.requested"
+    schema_version: Literal[1] = 1
+    triage_id: UUID
+    project_id: UUID
+    context_item_id: UUID

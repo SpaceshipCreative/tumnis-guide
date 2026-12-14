@@ -1,5 +1,5 @@
 """integrations SQLAlchemy tables owned by this module (mirrors of revisions
-integrations_0001 to integrations_0006)."""
+integrations_0001 to integrations_0010)."""
 
 from datetime import datetime
 from typing import Any
@@ -162,3 +162,26 @@ class Purge(TenantBase, Base):
     batches: Mapped[int] = mapped_column(server_default=text("0"))
     status: Mapped[str] = mapped_column(server_default=text("'queued'"))
     finished_at: Mapped[datetime | None]
+
+
+class TriageItem(TenantBase, Base):
+    """The result for one source version. No body or cleartext Message-ID."""
+
+    __tablename__ = "triage_items"
+
+    item_type: Mapped[str]
+    item_id: Mapped[UUID]
+    content_version: Mapped[str]
+    message_key: Mapped[bytes | None]
+    duplicate_of: Mapped[UUID | None]
+    project_id: Mapped[UUID | None]
+    route: Mapped[str]
+    match_conf: Mapped[float | None]
+    actionable_prob: Mapped[float | None]
+    actionable_yes: Mapped[float | None]
+    actionable_no: Mapped[float | None]
+    outgoing: Mapped[bool]
+    provider: Mapped[str]
+    decided_at: Mapped[datetime]
+    reviewed_by: Mapped[str | None]
+    action_decision_id: Mapped[UUID | None]

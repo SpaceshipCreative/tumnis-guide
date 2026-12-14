@@ -1,0 +1,37 @@
+{
+  "$id": "https://tumnis.dev/schemas/events/v1/proposal.requested.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Durable handoff to the project proposal runner (P3-07).",
+  "properties": {
+    "context_item_id": {
+      "format": "uuid",
+      "title": "Context Item Id",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "triage_id": {
+      "format": "uuid",
+      "title": "Triage Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "triage_id",
+    "project_id",
+    "context_item_id"
+  ],
+  "title": "ProposalRequestedV1",
+  "type": "object"
+}

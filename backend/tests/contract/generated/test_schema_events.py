@@ -187,6 +187,12 @@ CASES = [
     ),
     (
         "events",
+        "proposal.requested",
+        1,
+        "backend/tests/contract/fixtures/events/proposal.requested/v1.json",
+    ),
+    (
+        "events",
         "purge.requested",
         1,
         "backend/tests/contract/fixtures/events/purge.requested/v1.json",

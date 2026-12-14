@@ -548,3 +548,40 @@ async def granola_after_meeting(
             await handle.get_result()
         if not await granola_missing(workspace_id, event_id, end):
             return
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=1)
+async def assess_item(
+    workspace_id: str, item_type: api.TriageKind, item_id: str, content_version: str
+) -> str:
+    target = api.TriageTarget(item_type, UUID(item_id), content_version)
+    route = await api.process_triage(_ctx(workspace_id), target, _now_clock())
+    faults.killpoint("triage.after_commit")
+    return route
+
+
+@DBOS.workflow()
+async def triage_item(
+    workspace_id: str, item_type: api.TriageKind, item_id: str, content_version: str
+) -> str:
+    return await assess_item(workspace_id, item_type, item_id, content_version)
+
+
+async def schedule_triage(workspace_id: str, item_ids: list[UUID]) -> None:
+    targets = await api.triage_targets(_ctx(workspace_id), item_ids)
+
+    async def enqueue() -> None:
+        for t in targets:
+            job = f"triage:{t.item_type}:{t.item_id}:{t.content_version}"
+            with SetWorkflowID(job):
+                await DBOS.enqueue_workflow_async(
+                    "decisions",
+                    triage_item,
+                    workspace_id,
+                    t.item_type,
+                    str(t.item_id),
+                    t.content_version,
+                )
+
+    # An outbox subscriber is itself a DBOS step, so enqueue in a fresh context.
+    await asyncio.get_running_loop().create_task(enqueue(), context=contextvars.Context())

@@ -19,6 +19,7 @@ from tumnis.modules.integrations.payloads import (
     ItemsIngestedV1,
     ItemsPurgedV1,
     MessageReadChangedV1,
+    ProposalRequestedV1,
     PurgeRequestedV1,
 )
 
@@ -28,6 +29,7 @@ __all__ = [
     "ItemsIngestedV1",
     "ItemsPurgedV1",
     "MessageReadChangedV1",
+    "ProposalRequestedV1",
     "PurgeRequestedV1",
 ]
 
@@ -52,4 +54,11 @@ async def schedule_granola(envelope: EventEnvelope) -> None:
         UUID(str(envelope.payload["connection_id"])),
         datetime.fromisoformat(window["start"]),
         datetime.fromisoformat(window["end"]),
+    )
+
+
+@subscribe("items.ingested", name="integrations.triage_ingested")
+async def triage_ingested(envelope: EventEnvelope) -> None:
+    await _workflows().schedule_triage(
+        str(envelope.workspace_id), [UUID(str(i)) for i in envelope.payload["item_ids"]]
     )

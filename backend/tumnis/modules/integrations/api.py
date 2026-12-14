@@ -77,7 +77,7 @@ from tumnis.core.settings_store import (
 from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
 from tumnis.core.types import ActorRef
 from tumnis.core.versioning import NotFound, StaleVersion, Version, update_versioned
-from tumnis.modules.integrations import mailbox, retention, rules
+from tumnis.modules.integrations import mailbox, retention, rules, triage
 from tumnis.modules.integrations.models import (
     Artifact,
     Connection,
@@ -1856,7 +1856,7 @@ async def _row(s: AsyncSession, connection_id: UUID, *, lock: bool = False) -> A
     return row
 
 
-GRANOLA_NOTICE_VERSION: Final = 1
+GRANOLA_NOTICE_VERSION: Final = rules.GRANOLA_NOTICE_VERSION
 
 
 def _check_consent(row: Any) -> None:
@@ -3321,3 +3321,59 @@ async def seed_link(workspace_id: UUID, task_id: UUID, rec: LinkSeed) -> UUID:
 
 
 register_seed_writer("link", seed_link)
+
+
+# Worker callbacks point down the dependency graph (ADR-0001).
+TriageKind = triage.Kind
+TriageTarget = triage.TriageTarget
+Assessment = triage.Assessment
+Questions = triage.Questions
+triage_targets = triage.triage_targets
+process_triage = triage.process_triage
+register_assessor = triage.register_assessor
+TriageReview = triage.Review
+review_triage = triage.review_triage
+register_triage_pause = triage.register_triage_pause
+register_triage_review = triage.register_triage_review
+
+
+async def _triage_link(
+    s: AsyncSession, ctx: WorkspaceContext, project_id: UUID, kind: TriageKind, item_id: UUID
+) -> UUID:
+    link = await link_context(
+        ctx,
+        owner_type="project",
+        owner_id=project_id,
+        target_type=kind,
+        target_id=item_id,
+        added_by="system",
+        session=s,
+    )
+    return link.id
+
+
+triage.register_link(_triage_link)
+
+
+class ProposalDraft(BaseModel):
+    id: UUID
+    title: str = Field(min_length=1)
+    first_action: str | None = None
+
+
+class DuplicateHit(BaseModel):
+    task_id: UUID
+    probability: float
+
+
+DuplicateCheck = Callable[[ProposalDraft, UUID], Awaitable[list[DuplicateHit]]]
+_duplicate_check: list[DuplicateCheck] = []
+
+
+def register_duplicate_check(check: DuplicateCheck) -> None:
+    _duplicate_check[:] = [check]
+
+
+async def check_duplicates(proposal: ProposalDraft, project_id: UUID) -> list[DuplicateHit]:
+    """Worker-only. The decisions module owns the search and provider calls."""
+    return await _duplicate_check[0](proposal, project_id)
