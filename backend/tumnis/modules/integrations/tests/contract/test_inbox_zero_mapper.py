@@ -11,7 +11,6 @@ CASES = Path(__file__).resolve().parents[1] / "recordings" / "inbox_zero"
 pytestmark = [pytest.mark.contract, pytest.mark.wp("P3-03"), pytest.mark.req("FR-14.1")]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 def test_recordings_map_to_expected_records() -> None:
     """T-P3-03-01"""
     mapper = import_module("tumnis.modules.integrations.adapters.inbox_zero")
@@ -20,7 +19,6 @@ def test_recordings_map_to_expected_records() -> None:
 
 
 @pytest.mark.req("SEC-4")
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 def test_html_is_sanitized_and_remote_images_blocked() -> None:
     """T-P3-03-02"""
     mapper = import_module("tumnis.modules.integrations.adapters.inbox_zero")

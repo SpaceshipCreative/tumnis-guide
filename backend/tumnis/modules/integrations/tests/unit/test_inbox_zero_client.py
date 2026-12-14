@@ -17,7 +17,6 @@ pytestmark = [pytest.mark.wp("P3-03"), pytest.mark.req("FR-14.9")]
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 def test_message_key_same_across_mailboxes() -> None:
     """T-P3-03-06"""
     key = import_module("tumnis.modules.integrations.adapters.inbox_zero").message_key
@@ -35,7 +34,6 @@ def test_message_key_same_across_mailboxes() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-03")
 def test_no_send_method_exists() -> None:
     """T-P3-03-09"""
     assert TOOL_ALLOWLISTS["inbox_zero"] == {"list_email_accounts", "search_inbox", "read_thread"}

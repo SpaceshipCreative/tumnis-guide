@@ -35,8 +35,8 @@ TIMEOUT_S: Final = 30.0  # plan default for one tool call
 TOOL_ALLOWLISTS: Final[Mapping[str, frozenset[str]]] = {
     # The framework's scriptable provider.
     "fake": frozenset({"list_messages", "read_message"}),
-    # Inbox Zero (P3-03): search and read, plus the one write, a draft (never a send).
-    "inbox_zero": frozenset({"search_inbox", "read_thread", "create_draft"}),
+    # Inbox Zero (P3-03): verify the selected mailbox before reading its threads.
+    "inbox_zero": frozenset({"list_email_accounts", "search_inbox", "read_thread"}),
     # Granola (P3-04): read identity first, then only lists and notes.
     "granola": frozenset({"get_account_info", "list_meetings", "get_meetings"}),
 }

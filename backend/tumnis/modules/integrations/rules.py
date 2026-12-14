@@ -355,3 +355,15 @@ def post_meeting_schedule(
     event_end: datetime, offsets: Iterable[timedelta] = POST_MEETING_OFFSETS
 ) -> list[datetime]:
     return [event_end + offset for offset in offsets]
+
+
+def mail_subject(subject: str) -> str:
+    """Keep the full subject on the message, normalizing just its thread title."""
+    return re.sub(r"^(?:(?:re|fw|fwd):\s*)+", "", subject.strip(), flags=re.IGNORECASE)
+
+
+def mail_labels(labels: list[str], sender: str | None, mailbox: str) -> list[str]:
+    # Inbox Zero's compact read_thread result can omit folder metadata.
+    if sender == mailbox.lower() and "sent" not in {label.lower() for label in labels}:
+        return [*labels, "SENT"]
+    return labels
