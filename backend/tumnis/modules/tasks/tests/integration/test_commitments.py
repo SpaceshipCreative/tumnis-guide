@@ -39,7 +39,6 @@ def _link(item: Any, task: Any, choice: str | None = None) -> dict[str, Any]:
 
 
 @pytest.mark.req("FR-14.8", "FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_rank_eligible_commitments_and_keep_proposed_date(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient, set_status: Any
 ) -> None:
@@ -69,7 +68,6 @@ async def test_rank_eligible_commitments_and_keep_proposed_date(
 
 
 @pytest.mark.req("FR-14.2", "FR-14.8", "SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_link_choose_date_retry_and_undo_leave_task_and_request_intact(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:
@@ -133,7 +131,6 @@ async def test_link_choose_date_retry_and_undo_leave_task_and_request_intact(
 
 
 @pytest.mark.req("FR-14.2", "SAF-1", "FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_link_rechecks_project_task_and_source_and_preserves_prior_evidence(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient, set_status: Any
 ) -> None:

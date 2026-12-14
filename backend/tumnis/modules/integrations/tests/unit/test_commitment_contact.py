@@ -7,7 +7,6 @@ import pytest
 
 @pytest.mark.req("FR-14.8")
 @pytest.mark.wp("P3-21")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 def test_contact_is_one_external_address_or_unknown() -> None:
     """T-P3-21-09"""
     contact = import_module("tumnis.modules.integrations.rules").commitment_contact

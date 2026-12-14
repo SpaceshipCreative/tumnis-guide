@@ -1479,18 +1479,17 @@ async def start_proposal_run(
             await request_run(task_id, RunKind.PROPOSAL, ctx=ctx, session=s, now=now)
 
 
-async def _proposal_run(s: AsyncSession, run_id: UUID) -> UUID | None:
+async def _proposal_run(s: AsyncSession, run_id: UUID, for_write: bool) -> UUID | None:
     """A proposal token can draft against its carrier only while the run is active.
     Serialize posts against the run's end and the SAF-5 counter."""
-    row = (
-        await s.execute(
-            select(_runs.c.task_id, _runs.c.status)
-            .where(_runs.c.id == run_id, _runs.c.kind == RunKind.PROPOSAL.value)
-            .with_for_update()
-        )
-    ).first()
+    stmt = select(_runs.c.task_id, _runs.c.status).where(
+        _runs.c.id == run_id, _runs.c.kind == RunKind.PROPOSAL.value
+    )
+    row = (await s.execute(stmt.with_for_update() if for_write else stmt)).first()
     if row is None:
         return None
+    if not for_write:
+        return row.task_id if isinstance(row.task_id, UUID) else None
     if row.task_id is None or row.status != RunStatus.RUNNING.value:
         raise ProblemError(409, "run_not_active", "The proposal run is no longer running")
     carrier_id: UUID = row.task_id

@@ -42,6 +42,7 @@ export const LIVE_MAP: Record<
     lists: [
       "planningGetMeetingBrief",
       "tasksListTasks",
+      "tasksGetCommitments", // Review compares the current open tasks (P3-21).
       "tasksListJustAdded", // the dashboard's Just added list (A1.1, decision 83)
       "tasksGetBoard",
       "tasksListMessages",

@@ -33,6 +33,17 @@ def client_owners(links: Iterable[tuple[UUID, str]]) -> dict[str, UUID | None]:
     return owners
 
 
+def commitment_contact(addresses: Iterable[object], own_accounts: Iterable[str]) -> str | None:
+    """A single identifiable external contact. Never guess between participants."""
+    own = {account.strip().lower() for account in own_accounts}
+    contacts = {
+        address.strip().lower()
+        for address in addresses
+        if isinstance(address, str) and re.fullmatch(r"[^@\s]+@[^@\s]+", address.strip())
+    } - own
+    return contacts.pop() if len(contacts) == 1 else None
+
+
 def meeting_project(
     attendees: Iterable[str],
     addresses: Mapping[str, UUID | None],

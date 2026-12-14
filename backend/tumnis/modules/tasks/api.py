@@ -44,6 +44,7 @@ from pydantic import (
     RootModel,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 from pydantic_core import PydanticUndefined
 from sqlalchemy import (
@@ -3661,7 +3662,7 @@ async def consume_unattended(s: AsyncSession, task_id: UUID) -> bool:
 
 
 # The agents module owns runs and registers its lookup here to keep this dependency one-way.
-ProposalRunLookup = Callable[[AsyncSession, UUID], Awaitable[UUID | None]]
+ProposalRunLookup = Callable[[AsyncSession, UUID, bool], Awaitable[UUID | None]]
 _proposal_runs: list[ProposalRunLookup] = []
 
 
@@ -3669,12 +3670,14 @@ def register_proposal_run(lookup: ProposalRunLookup) -> None:
     _proposal_runs[:] = [lookup]
 
 
-async def proposal_carrier(s: AsyncSession, run_id: UUID | None) -> UUID | None:
+async def proposal_carrier(
+    s: AsyncSession, run_id: UUID | None, *, for_write: bool = True
+) -> UUID | None:
     if run_id is None:
         return None
     if not _proposal_runs:
         raise ProblemError(503, "run_lookup_unavailable", "Cannot verify this run")
-    return await _proposal_runs[0](s, run_id)
+    return await _proposal_runs[0](s, run_id, for_write)
 
 
 async def require_task_write(s: AsyncSession, run_id: UUID | None) -> None:
@@ -3710,6 +3713,7 @@ async def propose_task(
     fields = integrations.ProposalFields(
         title=data.title,
         label=data.label.value,
+        due_on=data.due_on,
         first_action=data.first_action.strip(),
         estimate_minutes=_estimate(data.label, data.estimate_minutes, ActorKind.AGENT),
         acceptance_criteria=data.acceptance_criteria,
@@ -3728,7 +3732,102 @@ async def propose_task(
     return posted
 
 
+class CommitmentCandidate(BaseModel):
+    id: UUID
+    version: int
+    title: str
+    label: Label | None
+    client_contact: str | None
+    due_on: date | None
+    reason: rules.CommitmentReason
+
+
+class CommitmentOptions(BaseModel):
+    contact: str | None
+    items: list[CommitmentCandidate]
+
+
+async def _commitment_source(
+    s: AsyncSession,
+    proposal: ProposalOut,
+    payload: Mapping[str, Any],
+    *,
+    lock: bool,
+) -> integrations.CommitmentSource:
+    await _require_client_project(s, proposal.project_id)
+    source = await integrations.commitment_source(
+        s, proposal.context_item_id, proposal.project_id, lock=lock
+    )
+    # Older review rows predate these snapshots. For new rows a change to a
+    # message inside an otherwise unchanged thread must also stop acceptance.
+    if (
+        payload.get("source_version", source.version) != source.version
+        or payload.get("source_revision", source.revision) != source.revision
+    ):
+        raise ProblemError(
+            409,
+            "source_changed",
+            "The original changed. Review the latest request before accepting.",
+        )
+    return source
+
+
+async def get_commitments(s: AsyncSession, item_id: UUID) -> CommitmentOptions:
+    """Only project-local, open user tasks are eligible for explicit linking."""
+    item = await get_review_item(s, item_id)
+    if item.kind != PROPOSAL or item.decided_at is not None:
+        raise NotFound("review_items", item_id)
+    p = await integrations.get_proposal(s, item.target_id)
+    if p.project_id != item.project_id:
+        raise NotFound("review_items", item_id)
+    source = await _commitment_source(s, p, item.payload, lock=False)
+    carrier = await proposal_carrier(s, p.run_id, for_write=False)
+    t, link = _tasks.c, _links.c
+    linked = (
+        select(link.id)
+        .where(link.task_id == t.id, link.context_item_id.in_(source.context_ids), _live(_links))
+        .exists()
+    )
+    rows = await s.execute(
+        select(
+            t.id, t.version, t.title, t.label, t.client_contact, t.due_on, linked.label("same")
+        ).where(
+            _live(_tasks), t.project_id == p.project_id, t.status != Status.DONE, t.id != carrier
+        )
+    )
+    candidates = [
+        CommitmentCandidate(
+            id=row.id,
+            version=row.version,
+            title=row.title,
+            label=row.label,
+            client_contact=row.client_contact,
+            due_on=row.due_on,
+            reason=rules.commitment_reason(
+                same_source=row.same,
+                suggested=row.id == p.duplicate_of_task_id,
+                title=p.title,
+                task_title=row.title,
+                contact=source.contact,
+                task_contact=row.client_contact,
+            ),
+        )
+        for row in rows
+    ]
+    candidates.sort(
+        key=lambda task: (
+            rules.COMMITMENT_ORDER.index(task.reason),
+            p.due_on is not None and task.due_on != p.due_on,
+            task.title.casefold(),
+            task.id,
+        )
+    )
+    return CommitmentOptions(contact=source.contact, items=candidates)
+
+
 class ProposalReview(integrations.ProposalFields):
+    source_version: int | None = None
+    source_revision: str | None = None
     context_item_id: UUID
     source_key: str
     source_title: str
@@ -3765,6 +3864,9 @@ async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datet
         if posted is None:
             return
         source = await integrations.get_context_item(s, posted.context_item_id)
+        evidence = await integrations.commitment_source(
+            s, posted.context_item_id, posted.project_id
+        )
         event_title = None
         if source.event_id:
             # The occurrence might have been removed or the calendar disconnected.
@@ -3774,6 +3876,8 @@ async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datet
             {
                 **posted.model_dump(),
                 "source_title": source.title,
+                "source_version": evidence.version,
+                "source_revision": evidence.revision,
                 "event_title": event_title,
                 "source_at": source.source_at,
                 "duplicate_title": live[match.task_id] if match else None,
@@ -3789,7 +3893,14 @@ async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datet
         )
 
 
+class ProposalLink(BaseModel, extra="forbid"):
+    task_id: UUID
+    version: Version
+    date_choice: rules.DateChoice | None = None
+
+
 class ProposalEdit(BaseModel, extra="forbid"):
+    link: ProposalLink | None = None
     title: Title | None = None
     label: Label | None = None
     first_action: (
@@ -3799,9 +3910,59 @@ class ProposalEdit(BaseModel, extra="forbid"):
     estimate_minutes: Estimate | None = None
     acceptance_criteria: LongText | None = None
 
+    @model_validator(mode="after")
+    def _one_decision(self) -> "ProposalEdit":
+        if self.link is not None and self.model_fields_set != {"link"}:
+            raise ValueError("Choose an existing task or edit a new task")
+        return self
+
 
 class ProposalReject(BaseModel, extra="forbid"):
     reason: str | None = Field(default=None, max_length=1000)
+
+
+async def _set_deadline(
+    s: AsyncSession, actor: ActorRef, task: TaskOut, due_on: date | None, now: datetime
+) -> TaskOut:
+    if due_on == task.due_on:
+        return task
+    patch = TaskPatch(due_on=due_on, version=task.version)
+    return await update_task(s, actor, task.id, patch, task.version, now=now)
+
+
+async def _link_proposal(
+    s: AsyncSession,
+    d: Deciding,
+    p: ProposalOut,
+    link: ProposalLink,
+    source: integrations.CommitmentSource,
+) -> tuple[TaskOut, integrations.ProposalLinkUndo]:
+    row = await _row(s, link.task_id, lock=True)
+    task = _out(row)
+    if (
+        task.project_id != p.project_id
+        or task.status == Status.DONE
+        or task.id == await proposal_carrier(s, p.run_id, for_write=False)
+    ):
+        raise NotFound("tasks", link.task_id)
+    if task.version != link.version:
+        raise _stale(row)
+    try:
+        due = rules.commitment_date(task.due_on, p.due_on, link.date_choice)
+    except ValueError as exc:
+        raise ProblemError(409, "date_choice_required", str(exc)) from None
+    existing = await context_item_ids(s, task.id)
+    undo = integrations.ProposalLinkUndo(
+        added=set(existing).isdisjoint(source.context_ids),
+        previous_due_on=task.due_on,
+        changed_date=due != task.due_on,
+    )
+    task = await _set_deadline(s, d.actor, task, due, d.now)
+    if undo.added:
+        await link_context_item(s, d.actor, task.id, p.context_item_id, now=d.now)
+        # Raising the task's taint can advance its version.
+        task = await get_task(s, task.id)
+    return task, undo
 
 
 async def _review_proposal(s: AsyncSession, d: Deciding) -> str | None:
@@ -3810,27 +3971,33 @@ async def _review_proposal(s: AsyncSession, d: Deciding) -> str | None:
     p = await integrations.get_proposal(s, d.target_id, lock=True)
     fields = integrations.ProposalFields.model_validate(p.model_dump())
     change = d.payload or {}
-    created = None
+    task = None
+    undo = None
     if d.action in {"accept", "edit"}:
-        data = TaskCreate.model_validate(
-            {
-                "project_id": p.project_id,
-                **fields.model_dump(),
-                **{key: value for key, value in change.items() if value is not None},
-            }
-        )
-        data.estimate_minutes = _estimate(data.label, data.estimate_minutes, ActorKind.AGENT)
-        fields = integrations.ProposalFields.model_validate(data.model_dump())
-        created = await create_task(
-            s,
-            d.actor,
-            data,
-            now=d.now,
-            source="proposal",
-            context_item_ids=[p.context_item_id],
-            tainted=True,
-        )
-        d.event_fields.update(task_id=str(created.id), project_id=str(p.project_id))
+        source = await _commitment_source(s, p, d.item_payload, lock=True)
+        if change.get("link") is not None:
+            link = ProposalLink.model_validate(change["link"])
+            task, undo = await _link_proposal(s, d, p, link, source)
+        else:
+            data = TaskCreate.model_validate(
+                {
+                    "project_id": p.project_id,
+                    **fields.model_dump(),
+                    **{key: value for key, value in change.items() if value is not None},
+                }
+            )
+            data.estimate_minutes = _estimate(data.label, data.estimate_minutes, ActorKind.AGENT)
+            fields = integrations.ProposalFields.model_validate(data.model_dump())
+            task = await create_task(
+                s,
+                d.actor,
+                data,
+                now=d.now,
+                source="proposal",
+                context_item_ids=[p.context_item_id],
+                tainted=True,
+            )
+        d.event_fields.update(task_id=str(task.id), project_id=str(p.project_id))
     await integrations.decide_proposal(
         s,
         p,
@@ -3838,8 +4005,9 @@ async def _review_proposal(s: AsyncSession, d: Deciding) -> str | None:
         actor=str(d.actor),
         now=d.now,
         fields=fields,
-        task_id=created.id if created else None,
-        task_version=created.version if created else None,
+        task_id=task.id if task else None,
+        task_version=task.version if task else None,
+        link_undo=undo,
     )
     return str(change["reason"]) if change.get("reason") else None
 
@@ -3949,7 +4117,20 @@ async def undo_proposals(
         if row is None:
             raise NotFound("review_items", ref.id)
         proposal = await integrations.get_proposal(s, row.target_id, lock=True)
-        if proposal.accepted_task_id is not None and proposal.accepted_task_version is not None:
+        if proposal.link_undo is not None:
+            if proposal.accepted_task_id is None:
+                raise ProblemError(409, "link_changed", "This task link is no longer available")
+            task_row = await _row(s, proposal.accepted_task_id, lock=True)
+            task = _out(task_row)
+            if task.project_id != proposal.project_id:
+                raise NotFound("tasks", task.id)
+            if task.version != proposal.accepted_task_version:
+                raise _stale(task_row)
+            if proposal.link_undo.added:
+                await unlink_context_item(s, actor, task.id, proposal.context_item_id, now=now)
+            if proposal.link_undo.changed_date:
+                await _set_deadline(s, actor, task, proposal.link_undo.previous_due_on, now)
+        elif proposal.accepted_task_id is not None and proposal.accepted_task_version is not None:
             # Refuse to remove work that has changed since acceptance.
             await trash_task(
                 s, actor, proposal.accepted_task_id, proposal.accepted_task_version, now=now

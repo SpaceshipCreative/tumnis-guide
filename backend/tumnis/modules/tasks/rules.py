@@ -675,3 +675,42 @@ def shared_review_seconds(durations: list[float | None]) -> float | None:
     """A batch shares one review interval. Simultaneous cards do not multiply it."""
     measured = [value for value in durations if value is not None]
     return max(measured) / len(durations) if measured else None
+
+
+# Commitment reconciliation (P3-21). Evidence orders the choices, never decides one.
+CommitmentReason = Literal["source", "suggested", "title", "contact", "other"]
+COMMITMENT_ORDER: Final = ("source", "suggested", "title", "contact", "other")
+DateChoice = Literal["task", "proposal"]
+
+
+def commitment_reason(
+    *,
+    same_source: bool,
+    suggested: bool,
+    title: str,
+    task_title: str,
+    contact: str | None,
+    task_contact: str | None,
+) -> CommitmentReason:
+    if same_source:
+        return "source"
+    if suggested:
+        return "suggested"
+    if title.casefold().split() == task_title.casefold().split():
+        return "title"
+    if contact and task_contact:
+        address = contact.casefold()
+        if task_contact.casefold() in (address, address.partition("@")[2]):
+            return "contact"
+    return "other"
+
+
+def commitment_date(
+    current: date | None, proposed: date | None, choice: DateChoice | None
+) -> date | None:
+    """A missing deadline is not evidence that an existing one should be removed."""
+    if proposed is None or proposed == current:
+        return current
+    if choice is None:
+        raise ValueError("Choose which due date to keep before linking this request.")
+    return proposed if choice == "proposal" else current

@@ -186,6 +186,7 @@ import {
   tasksDeleteRecurrence,
   tasksGetBoard,
   tasksGetColumns,
+  tasksGetCommitments,
   tasksGetRecurrence,
   tasksGetReviewCount,
   tasksGetTask,
@@ -738,6 +739,9 @@ import type {
   TasksGetColumnsData,
   TasksGetColumnsError,
   TasksGetColumnsResponse,
+  TasksGetCommitmentsData,
+  TasksGetCommitmentsError,
+  TasksGetCommitmentsResponse,
   TasksGetRecurrenceData,
   TasksGetRecurrenceError,
   TasksGetRecurrenceResponse,
@@ -6218,6 +6222,36 @@ export const tasksUndoProposalsMutation = (
   };
   return mutationOptions;
 };
+
+export const tasksGetCommitmentsQueryKey = (
+  options: Options<TasksGetCommitmentsData>,
+) => createQueryKey("tasksGetCommitments", options);
+
+/**
+ * Get Commitments
+ *
+ * Compare an open proposal with existing work in its project.
+ */
+export const tasksGetCommitmentsOptions = (
+  options: Options<TasksGetCommitmentsData>,
+) =>
+  queryOptions<
+    TasksGetCommitmentsResponse,
+    TasksGetCommitmentsError,
+    TasksGetCommitmentsResponse,
+    ReturnType<typeof tasksGetCommitmentsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await tasksGetCommitments({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: tasksGetCommitmentsQueryKey(options),
+  });
 
 /**
  * Decide Review

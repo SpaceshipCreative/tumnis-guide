@@ -5,7 +5,6 @@ test(
   "T-P3-21-08 link an email to an accepted meeting commitment and keep both sources",
   { tag: ["@P3-21", "@J4", "@J5", "@FR-14.2", "@A3.1", "@A3.2"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const meeting = await proposals(page, "meeting");
     expect(meeting.source_key).toMatch(/^note:/);
     await page.goto("/review?kind=proposal");

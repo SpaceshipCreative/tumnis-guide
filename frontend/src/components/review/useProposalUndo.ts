@@ -76,9 +76,11 @@ export function useProposalUndo(
             ? "snoozed"
             : "accepted";
       const summary =
-        items.length === 1
-          ? `Proposal ${verb}`
-          : `${String(items.length)} proposals ${verb}`;
+        action === "link"
+          ? "Source linked to task"
+          : items.length === 1
+            ? `Proposal ${verb}`
+            : `${String(items.length)} proposals ${verb}`;
       const entry: UndoEntry = {
         summary,
         projectId: first.project_id,

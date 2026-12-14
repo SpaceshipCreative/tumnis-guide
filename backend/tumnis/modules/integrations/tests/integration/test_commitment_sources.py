@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 @pytest.mark.req("FR-14.2", "SAF-1")
 @pytest.mark.parametrize("kind", ["thread", "message", "note"])
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_commitment_source_is_live_and_scoped_to_its_project(
     workspace: WorkspaceHandle,
     clock: FixedClock,
@@ -105,7 +104,6 @@ async def test_commitment_source_is_live_and_scoped_to_its_project(
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_link_decision_remembers_the_original_due_date_until_undo(
     workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -161,7 +159,6 @@ async def test_link_decision_remembers_the_original_due_date_until_undo(
 
 
 @pytest.mark.req("FR-14.2", "FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 async def test_thread_revision_follows_message_edits_but_not_repeated_sync(
     workspace: WorkspaceHandle, clock: FixedClock, fakes: Fakes
 ) -> None:

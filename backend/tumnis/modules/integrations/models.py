@@ -1,7 +1,7 @@
 """integrations SQLAlchemy tables owned by this module (mirrors of revisions
-integrations_0001 to integrations_0010)."""
+integrations_0001 to integrations_0012)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -208,5 +208,7 @@ class Proposal(TenantBase, Base):
     tainted: Mapped[bool] = mapped_column(server_default=text("true"))
     accepted_task_id: Mapped[UUID | None]
     accepted_task_version: Mapped[int | None]
+    due_on: Mapped[date | None]
+    link_undo: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     decided_by: Mapped[str | None]
     decided_at: Mapped[datetime | None]
