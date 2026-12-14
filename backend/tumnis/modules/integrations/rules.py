@@ -140,6 +140,47 @@ class ConnectionSettings(BaseModel):
     extra: dict[str, Any] = Field(default_factory=dict)
 
 
+def is_allowlisted(conversation_id: str, settings: ConnectionSettings) -> bool:
+    """Only the stable ID grants history access. An empty selection grants none."""
+    return conversation_id in settings.allowlist
+
+
+def thread_followup_open(last_reply: datetime, now: datetime, days: int = 7) -> bool:
+    return last_reply >= now - timedelta(days=days)
+
+
+DISCORD_BACKFILL_DAYS: Final = 30
+
+
+def discord_guild(settings: ConnectionSettings, previous: ConnectionSettings | None) -> str:
+    """The user chooses IDs. Discovery alone can supply display names and channel kinds."""
+    extra = settings.extra
+    guild = extra.get("guild_id")
+    if not isinstance(guild, str) or not re.fullmatch(r"[1-9][0-9]{16,19}", guild):
+        raise ValueError("Enter the numeric Discord server ID.")
+    if settings.backfill_days > DISCORD_BACKFILL_DAYS:
+        raise ValueError("Choose up to 30 days of Discord history.")
+    if previous is None:
+        if settings.allowlist or set(extra) != {"guild_id"}:
+            raise ValueError("Connect the server before selecting conversations.")
+    elif (
+        guild != previous.extra.get("guild_id")
+        or extra.keys() - {"guild_id", "conversations", "dm_ids"}
+        or extra.get("conversations") != previous.extra.get("conversations")
+    ):
+        raise ValueError("Reload channels from Discord. Create a new connection to change server.")
+    ids = settings.allowlist
+    dm_ids = extra.get("dm_ids", [])
+    if (
+        len(set(ids)) != len(ids)
+        or any(not re.fullmatch(r"[1-9][0-9]{16,19}", cid) for cid in ids)
+        or not isinstance(dm_ids, list)
+        or any(cid not in ids for cid in dm_ids)
+    ):
+        raise ValueError("Select each channel or bot DM by its numeric ID.")
+    return guild
+
+
 @dataclass(frozen=True)
 class ProviderLimit:
     requests: int
@@ -152,6 +193,7 @@ PROVIDER_LIMITS: Final[Mapping[str, ProviderLimit]] = {
     "fake": ProviderLimit(requests=10, period_s=60),
     "granola": ProviderLimit(requests=90, period_s=60),
     "inbox_zero": ProviderLimit(requests=60, period_s=60),
+    "discord": ProviderLimit(requests=5, period_s=1),  # conservative, plus route Retry-After
     "slack": ProviderLimit(requests=45, period_s=60),
     "google_drive": ProviderLimit(requests=300, period_s=60),
 }
@@ -163,6 +205,7 @@ DEFAULT_SYNC_MIN: Final[Mapping[str, int]] = {
     "inbox_zero": 5,  # PRD
     "granola": 30,
     "chat": 5,
+    "discord": 5,  # chat plan default
     "google_drive": 10,  # PRD
     "s3": 15,  # PRD
 }
@@ -210,7 +253,13 @@ def backfill_start(
 
 
 def next_sync_at(
-    now: datetime, last: datetime | None, every_min: int, failures: int, jitter_s: float = 0
+    now: datetime,
+    last: datetime | None,
+    every_min: int,
+    failures: int,
+    jitter_s: float = 0,
+    *,
+    retry_after_s: float | None = None,
 ) -> datetime:
     """When the next sync is due. After a success, one interval after the last sync (or
     now); after `failures` failures in a row, an exponential backoff from now, capped at
@@ -218,7 +267,8 @@ def next_sync_at(
     if failures <= 0:
         return (last or now) + timedelta(minutes=every_min)
     backoff = min(MAX_BACKOFF_MIN, every_min * 2 ** min(failures, 16))
-    return now + timedelta(minutes=backoff, seconds=jitter_s)
+    seconds = max(backoff * 60 + jitter_s, retry_after_s or 0)
+    return now + timedelta(seconds=seconds)
 
 
 def status_after(prev: ConnectionStatus, outcome: SyncOutcome) -> ConnectionStatus:
@@ -446,6 +496,7 @@ class CanonicalItem:
     thread_subject: str | None = None
     participants: tuple[str, ...] = ()
     body: str = ""
+    channel: str | None = None
 
 
 @dataclass(frozen=True)
@@ -458,6 +509,7 @@ class ProjectLite:
     client: str | None = None
     goal: str | None = None
     archived: bool = False
+    chat_channels: tuple[str, ...] = ()
 
     def option(self) -> dict[str, Any]:
         data: dict[str, Any] = {"name": self.name[:120]}
@@ -492,6 +544,8 @@ def match_inputs(item: CanonicalItem) -> dict[str, Any]:
 
 
 def _linked(item: CanonicalItem, project: ProjectLite) -> bool:
+    if item.channel:
+        return item.channel in project.chat_channels
     for address in (item.sender_email or "", *item.participants):
         email = address.strip().casefold()
         if email and email in project.people:
@@ -513,6 +567,12 @@ def match_options(
     item: CanonicalItem, projects: list[ProjectLite], *, local: bool
 ) -> list[ProjectLite]:
     """Keep even the names of private projects out of hosted Choice options."""
+    if item.channel:
+        linked = [p for p in projects if _linked(item, p)]
+        # Conflicting links require human routing. Fall back to keyword
+        # matching only for a channel with no link at all.
+        if linked:
+            projects = linked if len(linked) == 1 else []
     options = [p for p in projects if not p.archived and (local or not p.local_only)]
     if len(options) > MAX_MATCH_OPTIONS:  # the last Choice option is reserved for unknown
         return sorted(options, key=lambda p: not _linked(item, p))[:50]

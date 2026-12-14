@@ -135,7 +135,6 @@ def test_status_transitions_table() -> None:
 
 @pytest.mark.wp("P3-05")
 @pytest.mark.req("Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 def test_allowlist_matches_ids_not_names() -> None:
     """T-P3-05-03"""
     from datetime import UTC, datetime, timedelta  # noqa: PLC0415

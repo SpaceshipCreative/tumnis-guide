@@ -407,11 +407,19 @@ export function FollowUpForm({
           required
         >
           {chooseClient && <option value="">Choose a client</option>}
-          {clients.map((client, index) => (
-            <option key={index} value={client.value.toLowerCase()}>
-              {client.name ? `${client.name} · ${client.value}` : client.value}
+          {message?.contact.startsWith("discord:") ? (
+            <option value={message.contact}>
+              Discord · {message.from_addr}
             </option>
-          ))}
+          ) : (
+            clients.map((client, index) => (
+              <option key={index} value={client.value.toLowerCase()}>
+                {client.name
+                  ? `${client.name} · ${client.value}`
+                  : client.value}
+              </option>
+            ))
+          )}
         </select>
       </div>
       <label className={FIELD_LABEL}>

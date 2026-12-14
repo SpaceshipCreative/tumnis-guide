@@ -42,7 +42,6 @@ def message(mid: int, channel: str = PARENT) -> dict[str, Any]:
     }
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_client_has_no_write_methods() -> None:
     """T-P3-05-06"""
     discord = import_module(MODULE)
@@ -71,7 +70,6 @@ async def test_client_has_no_write_methods() -> None:
     assert waits == [True]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_permissions_and_retry_after_are_safe() -> None:
     """T-P3-05-12"""
     discord = import_module(MODULE)
@@ -104,7 +102,6 @@ async def test_permissions_and_retry_after_are_safe() -> None:
     assert not responses
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 @pytest.mark.req("FR-14.3")
 async def test_backfill_resumes_per_conversation_without_page_loss(clock: FixedClock) -> None:
     """T-P3-05-10"""
@@ -125,7 +122,6 @@ async def test_backfill_resumes_per_conversation_without_page_loss(clock: FixedC
     assert history[1]["before"] == message(1)["id"]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 @pytest.mark.req("FR-14.3")
 async def test_private_unselected_and_forwarded_content_never_leaves_reader(
     clock: FixedClock,
@@ -163,7 +159,6 @@ async def test_private_unselected_and_forwarded_content_never_leaves_reader(
     assert [path for path, _params in source.calls if path.endswith("/messages")] == [HISTORY]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_only_a_verified_bot_dm_can_import_outside_the_guild(clock: FixedClock) -> None:
     """T-P3-05-19"""
     discord = import_module(MODULE)
@@ -179,3 +174,78 @@ async def test_only_a_verified_bot_dm_can_import_outside_the_guild(clock: FixedC
     assert page.items[0].payload["conversation_id"] == DM
     msg = source.map(page.items[0])[-1]
     assert msg.provider_url == f"https://discord.com/channels/@me/{DM}/{message(1)['id']}"
+
+
+@pytest.mark.req("FR-14.3")
+async def test_old_root_with_recent_discord_reply_is_still_followed(clock: FixedClock) -> None:
+    """T-P3-05-20"""
+    discord = import_module(MODULE)
+    source = discord.DiscordFake(settings=settings(PARENT), clock=clock)
+    last_reply = str((int(clock.now().timestamp() * 1000) - 1420070400000) << 22)
+    source.script(
+        THREADS,
+        {
+            "threads": [
+                {
+                    "id": THREAD,
+                    "parent_id": PARENT,
+                    "type": 11,
+                    "name": "proof",
+                    "last_message_id": last_reply,
+                    "thread_metadata": {"create_timestamp": "2025-01-01T01:00:00Z"},
+                }
+            ]
+        },
+    )
+    source.script(f"/channels/{THREAD}/messages", [message(1, THREAD) | {"id": last_reply}])
+    first = await source.sync(None)
+    assert first.has_more
+    reply = await source.sync(first.next_cursor)
+    assert [msg.external_id for msg in reply.items] == [f"{GUILD}:{last_reply}"]
+    assert source.map(reply.items[0])[-1].labels == [f"discord:{PARENT}"]
+
+
+@pytest.mark.req("FR-14.3")
+async def test_backfilling_old_replies_never_rewinds_the_thread(clock: FixedClock) -> None:
+    """T-P3-05-21"""
+    discord = import_module(MODULE)
+    source = discord.DiscordFake(settings=settings(PARENT), clock=clock)
+    source.script(
+        THREADS,
+        {
+            "threads": [
+                {
+                    "id": THREAD,
+                    "parent_id": PARENT,
+                    "type": 11,
+                    "name": "proof",
+                    "thread_metadata": {"create_timestamp": "2026-03-08T01:00:00Z"},
+                }
+            ]
+        },
+    )
+    path = f"/channels/{THREAD}/messages"
+    source.script(path, [message(idx, THREAD) for idx in range(100, 0, -1)])
+    source.script(path, [message(0, THREAD) | {"timestamp": "2026-03-08T03:00:00Z"}])
+    start = await source.sync(None)
+    latest = await source.sync(start.next_cursor)
+    older = await source.sync(latest.next_cursor)
+    records = [rec for page in (latest, older) for item in page.items for rec in source.map(item)]
+    threads = [rec for rec in records if rec.record_type == "thread"]
+    messages = [rec for rec in records if rec.record_type == "message"]
+    assert len(threads) == 1
+    assert threads[0].last_message_at.isoformat() == "2026-03-09T11:00:00+00:00"
+    assert len(messages) == 101
+    assert all(rec.thread_external_id == threads[0].external_id for rec in messages)
+
+
+@pytest.mark.req("FR-14.4")
+async def test_manual_dm_cannot_select_a_server_channel_by_mistake(clock: FixedClock) -> None:
+    """T-P3-05-22"""
+    discord = import_module(MODULE)
+    connection = settings(PARENT)
+    connection.extra["dm_ids"] = [PARENT]
+    source = discord.DiscordFake(settings=connection, clock=clock)
+    with pytest.raises(discord.DiscordResponseError):
+        await source.sync(None)
+    assert all("/messages" not in path for path, _ in source.calls)

@@ -11,8 +11,9 @@ import {
 } from "../../../api/@tanstack/react-query.gen";
 import { connectionsOauthUrl } from "../../../api/sdk.gen";
 import type {
+  ConnectionCreateWritable,
   ConnectionOut,
-  ConnectionSettings,
+  ConnectionPatchWritable,
   ConnectionsOAuthStart,
 } from "../../../api/types.gen";
 import { ApiError, apiWrite, ConflictError } from "../../../lib/fetch";
@@ -47,12 +48,7 @@ export function dropConnection(queryClient: QueryClient, id: string): void {
 }
 
 export function createConnection(
-  body: {
-    provider: string;
-    account_label: string;
-    consent_acknowledged: boolean;
-    settings?: ConnectionSettings;
-  },
+  body: ConnectionCreateWritable,
   idempotencyKey: string,
 ): Promise<ConnectionOut> {
   return apiWrite<ConnectionOut>({
@@ -66,7 +62,7 @@ export function createConnection(
 
 export function updateConnection(
   connection: ConnectionOut,
-  body: { account_label?: string; settings?: ConnectionSettings },
+  body: Omit<ConnectionPatchWritable, "version">,
   idempotencyKey: string,
 ): Promise<ConnectionOut> {
   return apiWrite<ConnectionOut>({

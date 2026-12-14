@@ -59,8 +59,8 @@ export function ClientMessages({
         </p>
       ) : items.length === 0 ? (
         <p className={HINT}>
-          No matching messages. Inbox Zero isn’t connected yet. You can still
-          add follow-ups from calls, email or chat.
+          No messages match this project yet. Check the account and selected
+          channels in Settings → Connections.
         </p>
       ) : (
         <>

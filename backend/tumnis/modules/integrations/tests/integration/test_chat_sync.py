@@ -12,6 +12,7 @@ import pytest
 from tumnis.core.tenancy import tenant_session
 from tumnis.modules.integrations import api
 from tumnis.modules.integrations.tests.integration._connections import (
+    advancing_sleep,
     rows,
     run_sync,
     text_of,
@@ -75,7 +76,6 @@ def msg(channel: str = CHANNEL, mid: str = MID, content: str = "First draft") ->
     }
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 @pytest.mark.req("FR-14.4", "SEC-3")
 async def test_private_bot_credential_rotation_and_disconnect(
     session_client: SessionClient, workspace: WorkspaceHandle, db: DbUrls
@@ -116,7 +116,6 @@ async def test_private_bot_credential_rotation_and_disconnect(
     assert await create(client) != cid
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_channel_metadata_is_server_owned_and_no_unverified_defaults(
     session_client: SessionClient,
 ) -> None:
@@ -152,7 +151,6 @@ async def test_channel_metadata_is_server_owned_and_no_unverified_defaults(
         assert r.status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_discovery_reads_metadata_only(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -174,7 +172,6 @@ async def test_discovery_reads_metadata_only(
     assert not rows(db, "select 1 from raw_payloads")
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_non_allowlisted_items_dropped_before_storage(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -203,7 +200,6 @@ async def test_non_allowlisted_items_dropped_before_storage(
     assert not rows(db, "select 1 from people")
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_removing_channel_from_allowlist_stops_ingest(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -227,7 +223,6 @@ async def test_removing_channel_from_allowlist_stops_ingest(
     assert len(rows(db, "select 1 from raw_payloads")) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_cursor_per_channel_and_thread_followup(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -269,7 +264,6 @@ async def test_cursor_per_channel_and_thread_followup(
     assert len(rows(db, "select 1 from messages")) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_edit_updates_and_delete_tombstones(
     session_client: SessionClient,
     workspace: WorkspaceHandle,
@@ -297,7 +291,6 @@ async def test_edit_updates_and_delete_tombstones(
     assert not rows(db, "select 1 from threads where deleted_at is null")
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_revocation_before_persistence_discards_inflight_page(
     session_client: SessionClient, workspace: WorkspaceHandle, db: DbUrls, clock: FixedClock
 ) -> None:
@@ -328,7 +321,6 @@ async def test_revocation_before_persistence_discards_inflight_page(
     assert not rows(db, "select 1 from raw_payloads")
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 async def test_retry_after_is_a_floor_and_revoked_access_requires_replacement(
     session_client: SessionClient, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -353,3 +345,64 @@ async def test_retry_after_is_a_floor_and_revoked_access_requires_replacement(
                 f"{URL}/{cid}", json={"version": current.version, "bot_token": "synthetic-new"}
             )
         ).json()["status"] == "ok"
+
+
+async def test_deleting_discord_root_keeps_live_replies_accessible(
+    session_client: SessionClient,
+    workspace: WorkspaceHandle,
+    dbos: DBOS,
+    db: DbUrls,
+    clock: FixedClock,
+) -> None:
+    """T-P3-05-23
+    A public thread's ID equals the original message's ID. Deleting one leaves
+    the conversation visible as long as there are still replies.
+    """
+    cid = await create(session_client)
+    await select_channels(session_client, cid, CHANNEL)
+    fake = import_module(ADAPTER).DiscordFake(clock=clock)
+    fake.script(
+        f"/guilds/{SERVER}/threads/active",
+        {
+            "threads": [
+                {
+                    "type": 11,
+                    "parent_id": CHANNEL,
+                    "id": THREAD,
+                    "name": "Proofs",
+                    "thread_metadata": {"create_timestamp": "2026-03-09T11:00:00Z"},
+                }
+            ]
+        },
+    )
+    fake.script(HISTORY, [msg(mid=THREAD)])
+    fake.script(REPLIES, [msg(THREAD)])
+    with wired(clock, sources={"discord": fake}, sleep=advancing_sleep(clock)):
+        assert await run_sync(workspace.id, cid) == {"status": "ok"}
+        fake.script(HISTORY, [])
+        fake.script(f"{HISTORY}/{THREAD}", {"code": 10008})
+        fake.script(REPLIES, [msg(THREAD)])
+        assert await run_sync(workspace.id, cid) == {"status": "ok"}
+        assert rows(
+            db,
+            "select m.external_id from messages m join threads t on t.id=m.thread_id "
+            "where m.deleted_at is null and t.deleted_at is null",
+        ) == [{"external_id": f"{SERVER}:{MID}"}]
+        fake.script(HISTORY, [])
+        fake.script(REPLIES, [])
+        fake.script(f"{REPLIES}/{MID}", {"code": 10008})
+        assert await run_sync(workspace.id, cid) == {"status": "ok"}
+    assert not rows(db, "select 1 from threads where deleted_at is null")
+
+
+async def test_channel_selection_does_not_keep_an_empty_discovery_prompt(
+    session_client: SessionClient, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
+) -> None:
+    """T-P3-05-24"""
+    cid = await create(session_client)
+    with wired(clock):
+        assert await run_sync(workspace.id, cid) == {"status": "ok"}
+    await select_channels(session_client, cid, CHANNEL)
+    current = await api.get_connection(workspace.ctx, cid)
+    assert current.settings.allowlist == [CHANNEL]
+    assert current.status_detail is None

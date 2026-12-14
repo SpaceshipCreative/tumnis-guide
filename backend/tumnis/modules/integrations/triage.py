@@ -135,29 +135,37 @@ async def _source(s: AsyncSession, t: TriageTarget) -> Source | None:  # noqa: P
     c = await s.get(Connection, m.connection_id)
     if c is None or c.deleted_at or c.status in ("disabled", "pending_auth"):
         return None
+    return await _message_source(s, c, m, thread)
+
+
+async def _message_source(
+    s: AsyncSession, c: Connection, m: Message, thread: Thread | None
+) -> Source | None:
     participants = [*(thread.participants if thread else ()), *m.to_addrs]
-    name = await s.scalar(
-        select(Person.display_name).where(
-            Person.connection_id == c.id,
-            Person.primary_email == m.from_addr,
-            Person.deleted_at.is_(None),
+    channel = None
+    if c.kind == "chat" and c.provider == "discord":
+        if not m.labels or not m.labels[0].startswith("discord:"):
+            return None
+        channel = m.labels[0].removeprefix("discord:")
+        name = m.from_addr
+    else:
+        name = await s.scalar(
+            select(Person.display_name).where(
+                Person.connection_id == c.id,
+                Person.primary_email == m.from_addr,
+                Person.deleted_at.is_(None),
+            )
         )
-    )
     item = rules.CanonicalItem(
         kind=c.kind,
-        sender_email=m.from_addr,
+        channel=channel,
+        sender_email=None if channel else m.from_addr,
         sender_name=name,
         subject=m.subject,
         thread_subject=thread.subject if thread else None,
         participants=tuple(dict.fromkeys(a for a in participants if isinstance(a, str))),
         body=m.body_text or "",
     )
-    return await _message_source(s, c, m, item)
-
-
-async def _message_source(
-    s: AsyncSession, c: Connection, m: Message, item: rules.CanonicalItem
-) -> Source:
     sent = "sent" in {label.casefold() for label in m.labels}
     key = None
     if c.kind == "email":
@@ -410,7 +418,7 @@ async def _queue(
             row.project_id,
             kind,
             (source.item.subject or "Untitled")[:300],
-            source.item.sender_email,
+            source.item.sender_email or source.item.sender_name,
             match_id if kind == "project_match" else row.action_decision_id,
             row.decided_at,
             paused,

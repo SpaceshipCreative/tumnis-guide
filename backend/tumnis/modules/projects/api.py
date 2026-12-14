@@ -18,7 +18,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import structlog
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import Table, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -76,7 +76,7 @@ _policies: Table = ProjectPolicy.__table__  # type: ignore[assignment]
 _archives: Table = ProjectArchive.__table__  # type: ignore[assignment]
 
 LIVE_ENTITY: Final = "project"
-LinkKind = Literal["person", "domain", "repo", "coolify_app"]
+LinkKind = Literal["person", "domain", "repo", "coolify_app", "chat_channel"]
 ProjectStatus = Literal["active", "on_hold", "completed"]
 ArchiveState = Literal["archiving", "archived", "unarchiving"]
 Name = Annotated[str, StringConstraints(min_length=1, max_length=120, strip_whitespace=True)]
@@ -91,6 +91,12 @@ class ProjectLinkIn(BaseModel):
     kind: LinkKind
     name: Name | None = Field(default=None, exclude_if=lambda value: value is None)
     value: Annotated[str, StringConstraints(min_length=1, max_length=320, strip_whitespace=True)]
+
+    @model_validator(mode="after")
+    def _channel_id(self) -> "ProjectLinkIn":
+        if self.kind == "chat_channel" and not re.fullmatch(r"[0-9]{17,20}", self.value):
+            raise ValueError("Enter a Discord channel ID of 17 to 20 digits.")
+        return self
 
 
 class ProjectCreate(BaseModel):
@@ -674,7 +680,7 @@ async def project_context(s: AsyncSession, project_id: UUID) -> ProjectContextOu
 
 
 async def project_links(s: AsyncSession, project_id: UUID) -> list[ProjectLinkIn]:
-    """A project's live links (person, domain, repo, coolify_app), in the order added."""
+    """A project's live links in the order added."""
     return (await _links_of(s, [project_id]))[project_id]
 
 
@@ -1173,7 +1179,13 @@ async def reorder_project(
 
 async def seed_project(workspace_id: UUID, rec: ProjectSeed) -> UUID:
     """A seed project, made as the system actor through create_project."""
-    data = ProjectCreate(name=rec.name, client=rec.client, goal=rec.goal, deadline=rec.deadline)
+    data = ProjectCreate(
+        name=rec.name,
+        client=rec.client,
+        goal=rec.goal,
+        deadline=rec.deadline,
+        links=[ProjectLinkIn(kind="chat_channel", value=channel) for channel in rec.chat_channels],
+    )
     async with tenant_session(WorkspaceContext(workspace_id, SYSTEM_ACTOR)) as s:
         out = await create_project(s, SYSTEM_ACTOR, data, sort_key=rec.sort_key)
     return out.id
@@ -1191,6 +1203,7 @@ class MatchingProject(BaseModel):
     archived: bool
     people: tuple[str, ...]
     domains: tuple[str, ...]
+    chat_channels: tuple[str, ...]
 
 
 async def matching_projects(s: AsyncSession) -> list[MatchingProject]:
@@ -1215,6 +1228,7 @@ async def matching_projects(s: AsyncSession) -> list[MatchingProject]:
             archived=r.archived_at is not None or r.status != "active",
             people=tuple(a.value.casefold() for a in links[r.id] if a.kind == "person"),
             domains=tuple(a.value.casefold() for a in links[r.id] if a.kind == "domain"),
+            chat_channels=tuple(a.value for a in links[r.id] if a.kind == "chat_channel"),
         )
         for r in rows
     ]

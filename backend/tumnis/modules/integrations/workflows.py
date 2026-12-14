@@ -59,6 +59,11 @@ from tumnis.core.types import SYSTEM_ACTOR
 from tumnis.core.workflows_ops import MAINTENANCE_QUEUE
 from tumnis.modules.integrations import api
 from tumnis.modules.integrations import archive as _archive  # noqa: F401
+from tumnis.modules.integrations.adapters.chat_discord import (
+    Discord,
+    DiscordClient,
+    DiscordResponseError,
+)
 from tumnis.modules.integrations.adapters.granola_payloads import GranolaResponseError
 from tumnis.modules.integrations.adapters.inbox_zero import MailResponseError
 from tumnis.modules.integrations.adapters.mcp_client import McpSource
@@ -141,6 +146,23 @@ def _oauth_port() -> OAuthPort:
 async def _connector(
     provider: str, ctx: WorkspaceContext, conn: UUID, clock: Clock
 ) -> api.Connector:
+    if provider == "discord":
+        settings = (await api.get_connection(ctx, conn)).settings
+        if _sources is not None and provider in _sources:
+            return Discord(source=_sources[provider], settings=settings, clock=clock)
+        if current_mode() == "fake":
+            return api.connector_for(provider, settings=settings, clock=clock)
+        credentials = await api.get_credentials(ctx, conn)
+        if not credentials or not credentials.get("bot_token"):
+            raise api.ReauthRequired(provider, "Connect the bot again")
+
+        async def wait() -> None:
+            await api.wait_for_slot(ctx, conn, clock, _sleep or asyncio.sleep)
+
+        reader = DiscordClient(
+            token=credentials["bot_token"], clock=clock, policy=_net_policy, wait=wait
+        )
+        return api.connector_for(provider, settings=settings, clock=clock, source=reader)
     if _sources is not None and provider in _sources:
         connector: api.Connector = _sources[provider]
         return connector
@@ -206,16 +228,21 @@ async def sync_page(
     if stored >= page_no:  # this page committed before a retry of the step
         return {"outcome": "more" if cursor is not None else "done"}
     clock = _now_clock()
-    connector = await _connector(provider, ctx, conn, clock)
     try:
+        connector = await _connector(provider, ctx, conn, clock)
         page = await api.fetch_page(
             ctx, conn, cursor, connector=connector, clock=clock, sleep=_sleep or asyncio.sleep
         )
     except api.ReauthRequired:
         return {"outcome": SyncOutcome.auth_error.value}
-    except (GranolaResponseError, MailResponseError) as exc:
+    except (GranolaResponseError, MailResponseError, DiscordResponseError) as exc:
         return {"outcome": SyncOutcome.transient_error.value, "reason": exc.message}
-    except AdapterUnavailable:
+    except AdapterUnavailable as exc:
+        if provider == "discord" and exc.retry_after_s is not None:
+            return {
+                "outcome": SyncOutcome.transient_error.value,
+                "retry_after_s": exc.retry_after_s,
+            }
         return {"outcome": SyncOutcome.transient_error.value}
     async with tenant_session(ctx) as s:
         persisted = await api.persist_page(
@@ -227,13 +254,18 @@ async def sync_page(
 
 @DBOS.step(name="integrations_sync_finish", **STEP_RETRY)
 async def sync_finish(
-    workspace_id: str, connection_id: str, outcome: str, reason: str | None = None
+    workspace_id: str,
+    connection_id: str,
+    outcome: str,
+    reason: str | None = None,
+    retry_after_s: float | None = None,
 ) -> str:
     finished = await api.finish_sync(
         _ctx(workspace_id),
         UUID(connection_id),
         SyncOutcome(outcome),
         reason=reason,
+        retry_after_s=retry_after_s,
         now=_now_clock().now(),
         jitter_s=secrets.randbelow(JITTER_S + 1),
     )
@@ -246,6 +278,7 @@ async def connector_sync(workspace_id: str, connection_id: str) -> dict[str, Any
     if started["status"] != "ready":
         return {"status": "skipped"}
     reason: str | None = None
+    retry_after_s: float | None = None
     outcome = SyncOutcome.success.value
     try:
         for scope in started["scopes"]:
@@ -255,17 +288,18 @@ async def connector_sync(workspace_id: str, connection_id: str) -> dict[str, Any
                 )
                 if result["outcome"] != "more":
                     break
-            if result["outcome"] == "more" and started["provider"] == "inbox_zero":
+            if result["outcome"] == "more" and started["provider"] in {"inbox_zero", "discord"}:
                 outcome = SyncOutcome.transient_error.value
                 reason = "The import reached its page limit. Run it again to continue"
                 break
             if result["outcome"] in {SyncOutcome.transient_error, SyncOutcome.auth_error}:
                 outcome = result["outcome"]
                 reason = result.get("reason")
+                retry_after_s = result.get("retry_after_s")
                 break
     except Exception:  # a step out of retries: the connection must not stay `syncing`
         outcome = SyncOutcome.transient_error.value
-    status = await sync_finish(workspace_id, connection_id, outcome, reason)
+    status = await sync_finish(workspace_id, connection_id, outcome, reason, retry_after_s)
     return {"status": status}
 
 

@@ -8,7 +8,6 @@ import pytest
 
 @pytest.mark.wp("P3-05")
 @pytest.mark.req("FR-11.4", "FR-14.8", "Integrations: Chat")
-@pytest.mark.xfail(strict=True, reason="spec:P3-05")
 def test_private_shared_and_unknown_channel_hints() -> None:
     """T-P3-05-32"""
     rules = import_module("tumnis.modules.integrations.rules")

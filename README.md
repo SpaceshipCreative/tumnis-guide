@@ -242,7 +242,7 @@ Then, in the app:
 - **Task proposals.** When a message or meeting needs action, the project's agent can suggest tasks in **Review** and the project **Inbox**. Open the source to check the request. Each accepted task links back to it and stays marked as outside content. **Accept all** skips possible duplicates and leaves them for you to decide. You can undo a decision while the new task is unchanged. **Settings → Metrics** shows review time per captured task.
 - **Review shortcuts.** Press **?** for the key map. Use **j/k** or the arrows to move, **Enter** to accept, **o** to open the source, **e** to edit, **r** to reject, **s** to snooze for one day and **u** to undo. Use **x** to select proposals, **Shift+A** to accept and **Shift+R** to reject within one thread or meeting. For an unmatched request, press **p** to search projects or **1–9** to pick a numbered project.
 - **Clients and follow-ups.** Open a project and choose **Clients** or **Inbox**. Choose **Add client** for a person (email) or company (domain). Use **Add follow-up** to turn a request or check-in into a task with a due date. The project header counts open follow-ups due today or overdue. Open a follow-up to work on it in the task drawer. Removing a client leaves existing tasks in place.
-- **Messages.** When a source has supplied messages, the project Inbox shows recent incoming mail and chat with matching sender addresses. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Tumnis read status stays local. Reply in your mail client.
+- **Messages.** When a source has supplied messages, the project Inbox shows incoming mail from linked clients and messages from linked Discord channels. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Tumnis read status stays local. Reply in your mail client or Discord.
 - **Inbox and Activity.** The Inbox also shows task proposals. Activity shows what happened in the project. **Ask the agent** sends a question to the project's agent.
 - **Search.** The Search page (`/search`), or Ctrl+K (Cmd+K on a Mac) on any screen, finds tasks and projects.
 
@@ -257,6 +257,10 @@ After deploying Inbox Zero, follow the [read-only mailbox setup](docs/plan/p3-03
 Run the API and worker with real adapters and set `PUBLIC_BASE_URL` to the browser address that should receive the sign-in callback. Open **Settings → Connections → Connect account**, choose **Granola**, name the connection and pick 1 to 30 days. Try one day first. Read the recording notice and acknowledge it before signing in. Confirm you are using the intended Granola account and active workspace.
 
 **Test connection** performs a real import. It saves summaries, private notes, attendee addresses and extracted actions on your server. It skips transcripts and attachments. After a successful test, the worker syncs every 30 minutes by default. Look under **Messages → Meeting notes** for the imported notes and use **Details** on the connection to adjust the interval or disconnect. This connector is ready for an account test. Its authenticated responses still need verification against Granola.
+
+### Test Discord chat
+
+In **Settings → Connections → Connect account**, choose **Discord**. Use a dedicated bot and copy the server ID from Discord. The first sync lists channels. Choose conversations in **Details**, save, then add their IDs to the project's **Connections**. Follow the [Discord setup and verification guide](docs/plan/p3-05-discord.md) for permissions, history limits and credential rotation.
 
 ### Project knowledge
 
@@ -337,7 +341,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 
 These are planned but not in this release:
 
-- **Chat connectors, automated task matching and proposals, and Google Docs as a source** await tests with live services. Discord is the first planned chat provider. Today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)).
+- **Google Docs as a source** is planned. Live verification of the communication connectors and the automated proposal workflow is still pending. The master agent continues to use its Hermes profile for Discord notifications ([Agents](#agents)).
 - **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 

@@ -9,6 +9,7 @@ schema_version: 1
 projects:
   - key: p_acme_site
     name: Acme site
+    chat_channels: ["111111111111111111"] # Synthetic studio channel in the Discord recordings
     sort_key: b0
     client: Acme
     goal: Ship the new site and the phase one invoice

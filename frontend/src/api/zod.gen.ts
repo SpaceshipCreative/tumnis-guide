@@ -257,6 +257,7 @@ export const zConnectionSettings = z.object({
  */
 export const zConnectionCreate = z.object({
   account_label: z.string().min(1).max(120),
+  bot_token: z.null().optional(),
   consent_acknowledged: z.boolean().optional().default(false),
   provider: z.string().min(1).max(60),
   settings: zConnectionSettings.optional(),
@@ -267,6 +268,7 @@ export const zConnectionCreate = z.object({
  */
 export const zConnectionPatch = z.object({
   account_label: z.string().min(1).max(120).nullish(),
+  bot_token: z.null().optional(),
   settings: zConnectionSettings.nullish(),
   version: z.int().gte(0).lte(2147483647),
 });
@@ -1553,7 +1555,7 @@ export const zProjectFolderOut = z.object({
  * ProjectLinkIn
  */
 export const zProjectLinkIn = z.object({
-  kind: z.enum(["person", "domain", "repo", "coolify_app"]),
+  kind: z.enum(["person", "domain", "repo", "coolify_app", "chat_channel"]),
   name: z.string().min(1).max(120).nullish(),
   value: z.string().min(1).max(320),
 });
@@ -1713,7 +1715,7 @@ export const zProposalOut = z.object({
  * ProviderOut
  */
 export const zProviderOut = z.object({
-  auth: z.enum(["oauth", "none"]),
+  auth: z.enum(["oauth", "none", "bot_token"]),
   backfill_cap_days: z.int().nullable(),
   consent_notice: z.string().nullable(),
   kind: z.enum([
@@ -3639,6 +3641,27 @@ export const zTumnisModulesProjectsRouterVersionIn = z.object({
 });
 
 /**
+ * ConnectionCreate
+ */
+export const zConnectionCreateWritable = z.object({
+  account_label: z.string().min(1).max(120),
+  bot_token: z.string().nullish(),
+  consent_acknowledged: z.boolean().optional().default(false),
+  provider: z.string().min(1).max(60),
+  settings: zConnectionSettings.optional(),
+});
+
+/**
+ * ConnectionPatch
+ */
+export const zConnectionPatchWritable = z.object({
+  account_label: z.string().min(1).max(120).nullish(),
+  bot_token: z.string().nullish(),
+  settings: zConnectionSettings.nullish(),
+  version: z.int().gte(0).lte(2147483647),
+});
+
+/**
  * Response Health Live
  *
  * Successful Response
@@ -3853,7 +3876,7 @@ export const zPlanningGetCommunicationDigestResponse = zCommunicationDigest;
  */
 export const zConnectionsListConnectionsResponse = z.array(zConnectionOut);
 
-export const zConnectionsCreateConnectionBody = zConnectionCreate;
+export const zConnectionsCreateConnectionBody = zConnectionCreateWritable;
 
 /**
  * Successful Response
@@ -3894,7 +3917,7 @@ export const zConnectionsGetConnectionPath = z.object({
  */
 export const zConnectionsGetConnectionResponse = zConnectionOut;
 
-export const zConnectionsUpdateConnectionBody = zConnectionPatch;
+export const zConnectionsUpdateConnectionBody = zConnectionPatchWritable;
 
 export const zConnectionsUpdateConnectionPath = z.object({
   connection_id: z.uuid(),

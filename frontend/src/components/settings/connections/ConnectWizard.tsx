@@ -16,7 +16,9 @@ import {
   providersQuery,
   signInUrl,
   storeConnection,
+  syncConnection,
 } from "./api";
+import { DISCORD_ID } from "./ChatAllowlist";
 
 const DEFAULT_BACKFILL_DAYS = 30;
 const MAX_BACKFILL_DAYS = 3650;
@@ -40,7 +42,7 @@ export function ConnectWizard({
   openUrl: (url: string) => void;
   pollMs?: number | undefined;
   /** Closes the wizard; `done` is what to tell the user when something was made. */
-  onClose: (done?: string) => void;
+  onClose: (done?: string, discovering?: ConnectionOut) => void;
 }) {
   const queryClient = useQueryClient();
   const providers = useQuery(providersQuery());
@@ -48,6 +50,8 @@ export function ConnectWizard({
   const ids = {
     provider: useId(),
     server: useId(),
+    guild: useId(),
+    token: useId(),
     mailbox: useId(),
     consent: useId(),
     label: useId(),
@@ -56,6 +60,11 @@ export function ConnectWizard({
   const first = useRef<HTMLSelectElement>(null);
   const [providerName, setProviderName] = useState("");
   const [server, setServer] = useState("");
+  const [guild, setGuild] = useState("");
+  // The secret lives only in the password field. It never enters mutation
+  // variables, the connection settings or the list cache.
+  const botToken = useRef<HTMLInputElement>(null);
+  const [hasToken, setHasToken] = useState(false);
   const [mailbox, setMailbox] = useState("");
   const [consent, setConsent] = useState(false);
   const [label, setLabel] = useState("");
@@ -67,6 +76,7 @@ export function ConnectWizard({
   const provider: ProviderOut | undefined =
     list.find((p) => p.provider === providerName) ?? list[0];
   const inbox = provider?.provider === "inbox_zero";
+  const discord = provider?.provider === "discord";
   const cap = Math.min(
     provider?.backfill_cap_days ?? MAX_BACKFILL_DAYS,
     MAX_BACKFILL_DAYS,
@@ -86,8 +96,14 @@ export function ConnectWizard({
           provider: chosen.provider,
           account_label: label.trim(),
           consent_acknowledged: chosen.consent_notice != null && consent,
+          ...(chosen.provider === "discord" && {
+            bot_token: botToken.current?.value.trim() ?? "",
+          }),
           settings: {
             backfill_days: Number(backfill),
+            ...(chosen.provider === "discord" && {
+              extra: { guild_id: guild.trim() },
+            }),
             ...(chosen.provider === "inbox_zero"
               ? {
                   extra: { server_url: server.trim(), mailbox: mailbox.trim() },
@@ -99,6 +115,21 @@ export function ConnectWizard({
       ),
     onSuccess: async (created, { provider: chosen }) => {
       storeConnection(queryClient, created);
+      if (chosen.provider === "discord") {
+        if (botToken.current) botToken.current.value = "";
+        try {
+          const next = await syncConnection(created.id, crypto.randomUUID());
+          onClose(
+            "Finding Discord channels. No messages are selected yet.",
+            next,
+          );
+        } catch {
+          onClose(
+            "Saved the Discord connection. Use Sync now to find channels.",
+          );
+        }
+        return;
+      }
       if (chosen.auth === "none") {
         onClose(`Connected ${created.account_label}.`);
         return;
@@ -123,6 +154,7 @@ export function ConnectWizard({
   const days = Number(backfill);
   const ready =
     provider !== undefined &&
+    (!discord || (DISCORD_ID.test(guild.trim()) && hasToken)) &&
     (provider.consent_notice == null || consent) &&
     (!inbox ||
       (validInboxServer(server) &&
@@ -138,7 +170,7 @@ export function ConnectWizard({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={DIALOG_PANEL}
+        className={`${DIALOG_PANEL} scroll-pb-20`}
         onKeyDown={(event) => {
           if (step === "form")
             dialogKeyDown(event, () => {
@@ -191,6 +223,9 @@ export function ConnectWizard({
                     ),
                   );
                   setProviderName(e.target.value);
+                  setGuild("");
+                  setHasToken(false);
+                  setError(null);
                   setConsent(false);
                 }}
               >
@@ -200,6 +235,58 @@ export function ConnectWizard({
                   </option>
                 ))}
               </select>
+              {discord && (
+                <>
+                  <p className={HINT}>
+                    Use a dedicated read-only bot. Pick channels after
+                    connecting.
+                  </p>
+                  <details className="text-sm">
+                    <summary className="min-h-11 cursor-pointer py-3 font-medium text-accent">
+                      Discord setup
+                    </summary>
+                    <p className={HINT}>
+                      Give the bot View Channels and Read Message History
+                      permissions. Enable Message Content Intent in the
+                      Developer Portal. In Discord, enable Developer Mode and
+                      use Copy Server ID.
+                    </p>
+                  </details>
+                  <label htmlFor={ids.guild} className={LABEL}>
+                    Server ID
+                  </label>
+                  <input
+                    id={ids.guild}
+                    className={INPUT}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="17–20 digits"
+                    value={guild}
+                    required
+                    onChange={(event) => {
+                      setGuild(event.target.value);
+                    }}
+                  />
+                  {guild && !DISCORD_ID.test(guild.trim()) && (
+                    <p className={ERROR}>Enter a 17–20 digit server ID.</p>
+                  )}
+                  <label htmlFor={ids.token} className={LABEL}>
+                    Bot token
+                  </label>
+                  <input
+                    id={ids.token}
+                    ref={botToken}
+                    className={INPUT}
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    onChange={(event) => {
+                      setHasToken(!!event.target.value.trim());
+                    }}
+                  />
+                </>
+              )}
               {inbox && (
                 <>
                   <p className="rounded-lg border border-border bg-surface-muted p-3 text-sm">
@@ -280,9 +367,11 @@ export function ConnectWizard({
                 className={INPUT}
                 maxLength={120}
                 placeholder={
-                  provider.provider === "granola"
-                    ? "Work meetings"
-                    : "Work mail"
+                  discord
+                    ? "Team chat"
+                    : provider.provider === "granola"
+                      ? "Work meetings"
+                      : "Work mail"
                 }
                 value={label}
                 onChange={(e) => {
