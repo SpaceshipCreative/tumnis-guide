@@ -37,6 +37,9 @@ class Followup(BaseModel):
 
 
 class History(BaseModel):
+    # The backfill limit applies when a channel is first selected. Moving that
+    # boundary on subsequent polls would drop messages after a long outage.
+    since: datetime
     # The last completed watermark must not advance until backfill catches up.
     oldest: str = "0"
     before: str | None = None
@@ -136,7 +139,7 @@ def _advance(pos: Position, history: History, ordered: list[dict[str, Any]]) -> 
     if (
         len(ordered) == PAGE_SIZE
         and int(ordered[0]["id"]) > int(history.oldest)
-        and _timestamp(ordered[0]["timestamp"]) >= pos.since
+        and _timestamp(ordered[0]["timestamp"]) >= history.since
     ):
         if history.before and int(ordered[0]["id"]) >= int(history.before):
             raise ValueError("History page did not advance")
@@ -177,7 +180,7 @@ class Discord:
             ):
                 continue
             tid = _snowflake(row["id"])
-            history = pos.channels.setdefault(parent, History())
+            history = pos.channels.setdefault(parent, History(since=pos.since))
             current = history.open_threads.get(tid)
             latest = _thread_activity(row)
             history.open_threads[tid] = Followup(
@@ -186,7 +189,7 @@ class Discord:
             )
         for parent in sorted(parents):
             # Keep polling recently active threads even after Discord archives them.
-            history = pos.channels.setdefault(parent, History())
+            history = pos.channels.setdefault(parent, History(since=pos.since))
             for tid, thread in list(history.open_threads.items()):
                 if not rules.thread_followup_open(thread.last_reply, now):
                     del history.open_threads[tid]
@@ -249,7 +252,8 @@ class Discord:
 
     async def _history(self, pos: Position, now: datetime) -> tuple[list[RawItem], list[str]]:
         target = pos.pending[0]
-        history = pos.channels.setdefault(target.channel_id, History())
+        parent = pos.channels.setdefault(target.conversation_id, History(since=pos.since))
+        history = pos.channels.setdefault(target.channel_id, History(since=parent.since))
         params = {"limit": str(PAGE_SIZE)}
         if history.before:
             params["before"] = history.before
@@ -268,7 +272,7 @@ class Discord:
             for row in ordered
             if row["type"] in (0, 19)
             and row["author"]["id"] != pos.bot_id
-            and _timestamp(row["timestamp"]) >= pos.since
+            and _timestamp(row["timestamp"]) >= history.since
         ]
         # The cursor contains no message text. An unchanged poll should not rewrite
         # a stored record, create a second proposal or resurrect a purged item.

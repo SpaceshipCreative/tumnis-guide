@@ -249,3 +249,34 @@ async def test_manual_dm_cannot_select_a_server_channel_by_mistake(clock: FixedC
     with pytest.raises(discord.DiscordResponseError):
         await source.sync(None)
     assert all("/messages" not in path for path, _ in source.calls)
+
+
+@pytest.mark.req("FR-14.3")
+async def test_outage_longer_than_backfill_never_skips_new_discord_messages(
+    clock: FixedClock,
+) -> None:
+    """T-P3-05-25"""
+    discord = import_module(MODULE)
+    connection = settings(PARENT)
+    connection.backfill_days = 1
+    source = discord.DiscordFake(settings=connection, clock=clock)
+    source.script(HISTORY, [message(1)])
+    first = await source.sync(None)
+    assert len(first.items) == 1
+
+    # While the worker is offline a client writes in the already selected channel.
+    # A second channel is added on restart and gets only the requested day.
+    clock.advance(days=3)
+    other = "666666666666666666"
+    connection.allowlist.append(other)
+    source.script(
+        f"/guilds/{GUILD}/channels",
+        [{"id": cid, "type": 0, "name": "studio"} for cid in (PARENT, other)],
+    )
+    source.script(HISTORY, [message(2) | {"timestamp": "2026-03-09T14:00:00Z"}, message(1)])
+    source.script(f"/channels/{other}/messages", [message(3, other)])
+    resumed = await source.sync(first.next_cursor)
+    assert [item.external_id for item in resumed.items] == [f"{GUILD}:{message(2)['id']}"]
+    added = await source.sync(resumed.next_cursor)
+    assert added.items == []
+    assert not added.has_more
