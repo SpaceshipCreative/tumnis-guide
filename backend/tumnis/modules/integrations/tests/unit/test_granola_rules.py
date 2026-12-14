@@ -13,7 +13,6 @@ rules = import_module("tumnis.modules.integrations.rules")
 NOW = datetime(2026, 3, 9, 12, tzinfo=UTC)
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 def test_extracts_items_from_known_headings() -> None:
     """T-P3-04-02"""
     for title in ("Action items", "Next steps", "To-dos", "Follow ups"):
@@ -28,7 +27,6 @@ def test_extracts_items_from_known_headings() -> None:
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 def test_no_heading_means_no_items() -> None:
     """T-P3-04-03"""
     assert rules.extract_action_items("# Agenda\n- Next steps for later\n- Book room") == []
@@ -40,7 +38,6 @@ def event(i: int, minutes: int, people: tuple[str, ...]) -> object:
     return rules.EventLite(UUID(int=i), str(i), start, start + timedelta(minutes=30), people)
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 def test_links_by_time_overlap_and_attendees() -> None:
     """T-P3-04-04"""
     people = ("jo@example.org",)
@@ -56,7 +53,6 @@ def test_links_by_time_overlap_and_attendees() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 @given(st.permutations([1, 2, 3]))
 def test_link_is_order_independent(order: list[int]) -> None:
     """T-P3-04-05"""
@@ -65,7 +61,6 @@ def test_link_is_order_independent(order: list[int]) -> None:
     assert rules.link_note_to_event(note, [event(i, i, people) for i in order]) == UUID(int=1)
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 def test_basic_plan_window_is_30_days() -> None:
     """T-P3-04-08"""
     for plan in ("basic", "unknown"):

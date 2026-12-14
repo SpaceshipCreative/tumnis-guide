@@ -13,7 +13,6 @@ CASES = Path(__file__).resolve().parents[1] / "recordings" / "granola"
 @pytest.mark.contract
 @pytest.mark.wp("P3-04")
 @pytest.mark.req("FR-14.5", "Integrations: Granola")
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 def test_recordings_map_to_notes() -> None:
     """T-P3-04-01"""
     mapper = import_module("tumnis.modules.integrations.adapters.granola")

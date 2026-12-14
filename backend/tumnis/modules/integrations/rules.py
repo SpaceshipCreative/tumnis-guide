@@ -258,3 +258,100 @@ def purge_candidates(item: IngestedLite, cutoff: datetime | None, project_archiv
     if cutoff is None or project_archived or item.linked_to_open_task:
         return False
     return item.at < cutoff
+
+
+# Granola (P3-04). Read suggestions from the summary, never from a transcript or
+# a person's private annotations. Keep attribution and dates in the original text.
+@dataclass(frozen=True)
+class ActionItem:
+    text: str
+    owner: str | None
+    due_hint: str | None
+
+
+_ACTION_HEADING = re.compile(r"action items|next steps|to-?dos?|follow[- ]?ups?", re.I)
+_BULLET = re.compile(r"^(\s*)(?:[-*+•]|\d+[.)])\s+(?:\[ \]\s*)?(.+)$")
+_OWNER = re.compile(r"^(?:@([\w.-]+)|([\w.-]+):\s|\(([^)]+)\))")
+_DUE = re.compile(r"\b(?:by|due)\s+[^;\n]+", re.I)
+
+
+def extract_action_items(markdown: str) -> list[ActionItem]:
+    active = False
+    lines: list[str] = []
+    parent: int | None = None
+    skip_children = False
+    for line in markdown.expandtabs(4).splitlines():
+        heading = line.strip(" *#:\t")
+        if _ACTION_HEADING.fullmatch(heading):
+            active, parent = True, None
+        elif line.lstrip().startswith(("#", "**")):
+            active = False
+        elif active and (match := _BULLET.match(line)):
+            indent, text = len(match[1]), match[2].strip()
+            if parent is not None and indent > parent:
+                if not skip_children:
+                    lines[-1] += "; " + text
+            else:
+                skip_children = text.lower().startswith("[x]")
+                if not skip_children:
+                    lines.append(text)
+                parent = indent
+    items = []
+    for text in lines:
+        owner, due = _OWNER.match(text), _DUE.search(text)
+        name = next(filter(None, owner.groups())) if owner else None
+        items.append(ActionItem(text, name, due[0] if due else None))
+    return items
+
+
+@dataclass(frozen=True)
+class NoteTimes:
+    start: datetime
+    end: datetime
+    attendees: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class EventLite:
+    id: UUID
+    external_id: str
+    start: datetime
+    end: datetime
+    attendees: tuple[str, ...]
+
+
+def link_note_to_event(
+    note: NoteTimes, events: Iterable[EventLite], *, slack_min: int = 15, min_jaccard: float = 0.5
+) -> UUID | None:
+    """No attendees or indistinguishable meetings means no automatic link."""
+    people = {p.strip().lower() for p in note.attendees if p.strip()}
+    slack = timedelta(minutes=slack_min)
+    matches: dict[UUID, tuple[float, timedelta]] = {}
+    for event in events:
+        if event.start >= note.end + slack or event.end <= note.start - slack:
+            continue
+        guests = {p.strip().lower() for p in event.attendees if p.strip()}
+        if not (people & guests):
+            continue
+        score = len(people & guests) / len(people | guests)
+        if score >= min_jaccard:
+            matches[event.id] = (score, -abs(event.start - note.start))
+    best = max(matches.values(), default=None)
+    winners = [k for k, value in matches.items() if value == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def granola_window_start(
+    now: datetime, plan: Literal["basic", "paid", "unknown"], backfill_days: int
+) -> datetime:
+    days = backfill_days if plan == "paid" else min(backfill_days, 30)
+    return now - timedelta(days=days)
+
+
+POST_MEETING_OFFSETS: Final = tuple(timedelta(minutes=i) for i in (5, 15, 45, 120))
+
+
+def post_meeting_schedule(
+    event_end: datetime, offsets: Iterable[timedelta] = POST_MEETING_OFFSETS
+) -> list[datetime]:
+    return [event_end + offset for offset in offsets]
