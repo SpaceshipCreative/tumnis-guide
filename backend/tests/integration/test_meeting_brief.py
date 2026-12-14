@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-20")
 @pytest.mark.req("FR-1.3", "FR-2.3", "FR-2.6", "FR-14.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-20")
 async def test_meeting_brief_rechecks_occurrence_project_and_each_source(  # noqa: PLR0915
     session_client: SessionClient, db: DbUrls, workspace: WorkspaceHandle
 ) -> None:

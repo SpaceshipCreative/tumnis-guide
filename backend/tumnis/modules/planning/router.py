@@ -73,8 +73,28 @@ def _clock(request: Request) -> Clock:
 
 @router.get("/{day}/calendar")
 @route_policy(RoutePolicy(auth="session"))
-async def get_day_calendar(day: date, ctx: Session) -> api.DayCalendarOut:
-    return await api.day_calendar(ctx, day)
+async def get_day_calendar(
+    day: date, ctx: Session, include_event_ids: bool = False
+) -> api.DayCalendarOut:
+    result = await api.day_calendar(ctx, day)
+    if not include_event_ids:
+        for event in result.events:
+            event.id = None
+    return result
+
+
+@router.get(
+    "/meetings/{event_id}/brief",
+    dependencies=[
+        Depends(modules.require_module("calendar")),
+        Depends(modules.require_module("integrations")),
+    ],
+)
+@route_policy(RoutePolicy(auth="session"))
+async def get_meeting_brief(
+    event_id: UUID, ctx: Session, project_id: UUID | None = None
+) -> api.MeetingBrief:
+    return await api.meeting_brief(ctx, event_id, project_id)
 
 
 @router.get("/week/{monday}")

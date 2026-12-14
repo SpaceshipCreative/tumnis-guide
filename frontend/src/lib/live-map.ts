@@ -40,6 +40,7 @@ export const LIVE_MAP: Record<
       "tasksGetUnattended", // its unattended queue flag (P4-04), consumed when it runs
     ],
     lists: [
+      "planningGetMeetingBrief",
       "tasksListTasks",
       "tasksListJustAdded", // the dashboard's Just added list (A1.1, decision 83)
       "tasksGetBoard",
@@ -74,6 +75,7 @@ export const LIVE_MAP: Record<
       "projectsGetPolicy", // a saved approval policy (the policy editor, P2-05)
     ],
     lists: [
+      "planningGetMeetingBrief",
       "projectsListProjects",
       "meetingsListMeetingNotes",
       "meetingsGetMeetingNote",
@@ -96,6 +98,7 @@ export const LIVE_MAP: Record<
   message: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "messagesGetUnreadCount",
       "tasksListMessages",
       "tasksListClientMessages",
@@ -109,12 +112,13 @@ export const LIVE_MAP: Record<
   // Refresh this project's Inbox and the workspace's daily check-ins.
   client_expectation: {
     details: ["tasksListClientExpectations"],
-    lists: ["planningGetCommunicationDigest"],
+    lists: ["planningGetMeetingBrief", "planningGetCommunicationDigest"],
   },
   // The review badge (P0-18) and the review queue (P1-13).
   review_item: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "tasksGetReviewCount",
       "tasksListReview",
       "tasksListInbox", // a project's open proposals (P2-17)
@@ -125,6 +129,7 @@ export const LIVE_MAP: Record<
   settings: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "settingsGetWorkspaceSettings",
       "settingsGetSection",
       "settingsListModules",
@@ -142,6 +147,7 @@ export const LIVE_MAP: Record<
   calendar_account: {
     details: [],
     lists: [
+      "planningGetMeetingBrief",
       "calendarListAccounts",
       "planningGetDayCalendar",
       "planningGetProjectWeek",
@@ -168,7 +174,12 @@ export const LIVE_MAP: Record<
   // includes the workspace items, so they all refresh.
   knowledge: {
     details: [],
-    lists: ["knowledgeListDocuments", "knowledgeGetQuota", "knowledgeSearch"],
+    lists: [
+      "planningGetMeetingBrief",
+      "knowledgeListDocuments",
+      "knowledgeGetQuota",
+      "knowledgeSearch",
+    ],
   },
   // A plan published, superseded or acted on (P1-11): its path names the day, not the
   // plan, so every plan message refreshes the day's plan, its alternates and the week.

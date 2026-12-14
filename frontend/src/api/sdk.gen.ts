@@ -385,6 +385,9 @@ import type {
   PlanningGetDaySummaryData,
   PlanningGetDaySummaryErrors,
   PlanningGetDaySummaryResponses,
+  PlanningGetMeetingBriefData,
+  PlanningGetMeetingBriefErrors,
+  PlanningGetMeetingBriefResponses,
   PlanningGetMetricsSummaryData,
   PlanningGetMetricsSummaryErrors,
   PlanningGetMetricsSummaryResponses,
@@ -728,6 +731,7 @@ import {
   zPlanningGetCommunicationDigestResponse,
   zPlanningGetDayCalendarResponse,
   zPlanningGetDaySummaryResponse,
+  zPlanningGetMeetingBriefResponse,
   zPlanningGetMetricsSummaryResponse,
   zPlanningGetPlanResponse,
   zPlanningGetProjectWeekResponse,
@@ -3233,6 +3237,27 @@ export const planningGetMetricsSummary = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zPlanningGetMetricsSummaryResponse.parseAsync(data),
     url: "/v1/metrics/summary",
+    ...options,
+  });
+
+/**
+ * Get Meeting Brief
+ */
+export const planningGetMeetingBrief = <ThrowOnError extends boolean = false>(
+  options: Options<PlanningGetMeetingBriefData, ThrowOnError>,
+): RequestResult<
+  PlanningGetMeetingBriefResponses,
+  PlanningGetMeetingBriefErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    PlanningGetMeetingBriefResponses,
+    PlanningGetMeetingBriefErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zPlanningGetMeetingBriefResponse.parseAsync(data),
+    url: "/v1/plan/meetings/{event_id}/brief",
     ...options,
   });
 

@@ -88,6 +88,7 @@ from tumnis.modules.tasks.models import (
     DayClose,
     RecurrenceRule,
     Result,
+    ReviewItem,
     Task,
     TaskChange,
     TaskComment,
@@ -1364,6 +1365,85 @@ async def due_client_work(
     ]
     await _expectation_sources(s, check_ins)
     return promises, check_ins
+
+
+class ClientPromise(BaseModel):
+    id: UUID
+    title: str
+    contact: str
+    due_on: date | None
+    created_at: datetime
+
+
+async def open_client_work(
+    s: AsyncSession, project_id: UUID
+) -> tuple[list[ClientPromise], list[ClientExpectationOut]]:
+    """The whole project's open commitments, including future and undated work."""
+    t, e = _tasks.c, _expectations.c
+    promises = await s.execute(
+        select(t.id, t.title, t.client_contact.label("contact"), t.due_on, t.created_at)
+        .where(
+            _live(_tasks),
+            t.project_id == project_id,
+            t.client_contact.is_not(None),
+            t.status != Status.DONE,
+        )
+        .order_by(t.due_on, t.created_at, t.id)
+    )
+    rows = await s.execute(
+        _expectation_query(project_id)
+        .where(e.status == "waiting")
+        .order_by(e.check_in_on, e.requested_on, e.id)
+    )
+    waiting = [ClientExpectationOut.model_validate(row) for row in rows.mappings()]
+    await _expectation_sources(s, waiting)
+    return [ClientPromise.model_validate(row) for row in promises.mappings()], waiting
+
+
+class ReviewExcerpt(BaseModel):
+    id: UUID
+    task_id: UUID
+    run_id: UUID
+    at: datetime
+    text: str
+
+
+async def meeting_reviews(
+    s: AsyncSession, project_id: UUID
+) -> tuple[list[ReviewExcerpt], list[ReviewExcerpt]]:
+    """Only approved actions and unanswered questions on tasks still in this project."""
+    review: Table = ReviewItem.__table__  # type: ignore[assignment]
+    r, t = review.c, _tasks.c
+    base = (
+        select(r.id, t.id.label("task_id"), r.payload["run_id"].astext.label("run_id"))
+        .select_from(review)
+        .join(_tasks, t.id == r.target_id)
+        .where(
+            _live(review),
+            _live(_tasks),
+            r.target_type == "task",
+            r.project_id == project_id,
+            t.project_id == project_id,
+        )
+    )
+    description = func.coalesce(
+        func.nullif(r.payload["description"].astext, ""), r.payload["action_class"].astext
+    )
+    decisions = await s.execute(
+        base.add_columns(description.label("text"), r.decided_at.label("at"))
+        .where(r.kind == "approval", r.decision == "approve", r.decided_at.is_not(None))
+        .order_by(r.decided_at.desc(), r.id.desc())
+        .limit(5)
+    )
+    questions = await s.execute(
+        base.add_columns(r.payload["prompt"].astext.label("text"), r.created_at.label("at"))
+        .where(r.kind == "question", r.decided_at.is_(None), r.decision.is_(None))
+        .order_by(r.created_at, r.id)
+    )
+    return (
+        [ReviewExcerpt.model_validate(row) for row in decisions.mappings()],
+        [ReviewExcerpt.model_validate(row) for row in questions.mappings()],
+    )
 
 
 async def _expectation_changed(

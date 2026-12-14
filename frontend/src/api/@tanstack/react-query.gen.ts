@@ -137,6 +137,7 @@ import {
   planningGetCommunicationDigest,
   planningGetDayCalendar,
   planningGetDaySummary,
+  planningGetMeetingBrief,
   planningGetMetricsSummary,
   planningGetPlan,
   planningGetProjectWeek,
@@ -584,6 +585,9 @@ import type {
   PlanningGetDaySummaryData,
   PlanningGetDaySummaryError,
   PlanningGetDaySummaryResponse,
+  PlanningGetMeetingBriefData,
+  PlanningGetMeetingBriefError,
+  PlanningGetMeetingBriefResponse,
   PlanningGetMetricsSummaryData,
   PlanningGetMetricsSummaryError,
   PlanningGetMetricsSummaryResponse,
@@ -4336,6 +4340,34 @@ export const planningGetMetricsSummaryOptions = (
       return data;
     },
     queryKey: planningGetMetricsSummaryQueryKey(options),
+  });
+
+export const planningGetMeetingBriefQueryKey = (
+  options: Options<PlanningGetMeetingBriefData>,
+) => createQueryKey("planningGetMeetingBrief", options);
+
+/**
+ * Get Meeting Brief
+ */
+export const planningGetMeetingBriefOptions = (
+  options: Options<PlanningGetMeetingBriefData>,
+) =>
+  queryOptions<
+    PlanningGetMeetingBriefResponse,
+    PlanningGetMeetingBriefError,
+    PlanningGetMeetingBriefResponse,
+    ReturnType<typeof planningGetMeetingBriefQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await planningGetMeetingBrief({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: planningGetMeetingBriefQueryKey(options),
   });
 
 /**

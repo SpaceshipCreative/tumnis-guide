@@ -400,6 +400,24 @@ export type BoardOut = {
 };
 
 /**
+ * BriefSource
+ */
+export type BriefSource = {
+  /**
+   * Body Md
+   */
+  body_md: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Updated At
+   */
+  updated_at: string;
+};
+
+/**
  * CalendarAccountOut
  */
 export type CalendarAccountOut = {
@@ -706,6 +724,32 @@ export type ClientMessage = {
 };
 
 /**
+ * ClientPromise
+ */
+export type ClientPromise = {
+  /**
+   * Contact
+   */
+  contact: string;
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Due On
+   */
+  due_on: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * ColumnIn
  */
 export type ColumnIn = {
@@ -1003,6 +1047,10 @@ export type DayEventOut = {
    * End
    */
   end: string;
+  /**
+   * Id
+   */
+  id?: string | null;
   /**
    * Start
    */
@@ -2527,6 +2575,45 @@ export type MeetingActionRef = {
 };
 
 /**
+ * MeetingBrief
+ */
+export type MeetingBrief = {
+  /**
+   * Attendees
+   */
+  attendees: Array<string>;
+  /**
+   * Choices
+   */
+  choices: Array<MeetingProject>;
+  /**
+   * End
+   */
+  end: string;
+  /**
+   * Event Id
+   */
+  event_id: string;
+  material: MeetingMaterial | null;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Timezone
+   */
+  timezone: string;
+  /**
+   * Title
+   */
+  title: string | null;
+};
+
+/**
  * MeetingDetails
  */
 export type MeetingDetails = {
@@ -2568,6 +2655,41 @@ export type MeetingFollowUp = {
 };
 
 /**
+ * MeetingMaterial
+ */
+export type MeetingMaterial = {
+  brief: BriefSource | null;
+  /**
+   * Decisions
+   */
+  decisions: Array<ReviewExcerpt>;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Promises
+   */
+  promises: Array<ClientPromise>;
+  /**
+   * Questions
+   */
+  questions: Array<ReviewExcerpt>;
+  /**
+   * Requests
+   */
+  requests: Array<ClientExpectationOut>;
+  /**
+   * Threads
+   */
+  threads: Array<ClientMessage>;
+};
+
+/**
  * MeetingPreview
  */
 export type MeetingPreview = {
@@ -2599,6 +2721,20 @@ export type MeetingPreview = {
    * Title
    */
   title: string | null;
+};
+
+/**
+ * MeetingProject
+ */
+export type MeetingProject = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Name
+   */
+  name: string;
 };
 
 /**
@@ -4876,6 +5012,32 @@ export type ReviewCountOut = {
 };
 
 /**
+ * ReviewExcerpt
+ */
+export type ReviewExcerpt = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Run Id
+   */
+  run_id: string;
+  /**
+   * Task Id
+   */
+  task_id: string;
+  /**
+   * Text
+   */
+  text: string;
+};
+
+/**
  * ReviewItemOut
  *
  * One item as the queue shows it: its kind's actions and primary action (Enter, R-04),
@@ -7071,6 +7233,10 @@ export type WeekEventOut = {
    * End
    */
   end: string;
+  /**
+   * Id
+   */
+  id?: string | null;
   /**
    * Matched
    */
@@ -13295,6 +13461,71 @@ export type PlanningGetMetricsSummaryResponses = {
 export type PlanningGetMetricsSummaryResponse =
   PlanningGetMetricsSummaryResponses[keyof PlanningGetMetricsSummaryResponses];
 
+export type PlanningGetMeetingBriefData = {
+  body?: never;
+  path: {
+    /**
+     * Event Id
+     */
+    event_id: string;
+  };
+  query?: {
+    /**
+     * Project Id
+     */
+    project_id?: string | null;
+  };
+  url: "/v1/plan/meetings/{event_id}/brief";
+};
+
+export type PlanningGetMeetingBriefErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type PlanningGetMeetingBriefError =
+  PlanningGetMeetingBriefErrors[keyof PlanningGetMeetingBriefErrors];
+
+export type PlanningGetMeetingBriefResponses = {
+  /**
+   * Successful Response
+   */
+  200: MeetingBrief;
+};
+
+export type PlanningGetMeetingBriefResponse =
+  PlanningGetMeetingBriefResponses[keyof PlanningGetMeetingBriefResponses];
+
 export type PlanningReplanData = {
   body: ReplanIn;
   path?: never;
@@ -13607,7 +13838,12 @@ export type PlanningGetDayCalendarData = {
      */
     day: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Include Event Ids
+     */
+    include_event_ids?: boolean;
+  };
   url: "/v1/plan/{day}/calendar";
 };
 

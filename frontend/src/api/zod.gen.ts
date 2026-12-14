@@ -98,6 +98,15 @@ export const zBlockOut = z.object({
 });
 
 /**
+ * BriefSource
+ */
+export const zBriefSource = z.object({
+  body_md: z.string().nullable(),
+  id: z.uuid(),
+  updated_at: z.iso.datetime(),
+});
+
+/**
  * CalendarOut
  */
 export const zCalendarOut = z.object({
@@ -199,6 +208,17 @@ export const zClientMessage = z.object({
   received_at: z.iso.datetime(),
   subject: z.string().nullable(),
   task_id: z.uuid().nullish(),
+});
+
+/**
+ * ClientPromise
+ */
+export const zClientPromise = z.object({
+  contact: z.string(),
+  created_at: z.iso.datetime(),
+  due_on: z.iso.date().nullable(),
+  id: z.uuid(),
+  title: z.string(),
 });
 
 /**
@@ -312,6 +332,7 @@ export const zDayEventOut = z.object({
   account: z.string(),
   busy: z.boolean(),
   end: z.iso.datetime(),
+  id: z.uuid().nullish(),
   start: z.iso.datetime(),
   title: z.string().nullable(),
 });
@@ -995,6 +1016,14 @@ export const zMeetingPreview = z.object({
   project_name: z.string().nullish(),
   provider: z.string(),
   title: z.string().nullable(),
+});
+
+/**
+ * MeetingProject
+ */
+export const zMeetingProject = z.object({
+  id: z.uuid(),
+  name: z.string(),
 });
 
 /**
@@ -1925,6 +1954,46 @@ export const zReturnIn = z.object({
  */
 export const zReviewCountOut = z.object({
   count: z.int(),
+});
+
+/**
+ * ReviewExcerpt
+ */
+export const zReviewExcerpt = z.object({
+  at: z.iso.datetime(),
+  id: z.uuid(),
+  run_id: z.uuid(),
+  task_id: z.uuid(),
+  text: z.string(),
+});
+
+/**
+ * MeetingMaterial
+ */
+export const zMeetingMaterial = z.object({
+  brief: zBriefSource.nullable(),
+  decisions: z.array(zReviewExcerpt),
+  project_id: z.uuid(),
+  project_name: z.string(),
+  promises: z.array(zClientPromise),
+  questions: z.array(zReviewExcerpt),
+  requests: z.array(zClientExpectationOut),
+  threads: z.array(zClientMessage),
+});
+
+/**
+ * MeetingBrief
+ */
+export const zMeetingBrief = z.object({
+  attendees: z.array(z.string()),
+  choices: z.array(zMeetingProject),
+  end: z.iso.datetime(),
+  event_id: z.uuid(),
+  material: zMeetingMaterial.nullable(),
+  provider_url: z.string().nullable(),
+  start: z.iso.datetime(),
+  timezone: z.string(),
+  title: z.string().nullable(),
 });
 
 /**
@@ -3305,6 +3374,7 @@ export const zWebhookOut = z.object({
 export const zWeekEventOut = z.object({
   busy: z.boolean(),
   end: z.iso.datetime(),
+  id: z.uuid().nullish(),
   matched: z.boolean(),
   start: z.iso.datetime(),
   title: z.string().nullable(),
@@ -4344,6 +4414,19 @@ export const zPlanningGetMetricsSummaryQuery = z.object({
  */
 export const zPlanningGetMetricsSummaryResponse = zMetricsSummaryOut;
 
+export const zPlanningGetMeetingBriefPath = z.object({
+  event_id: z.uuid(),
+});
+
+export const zPlanningGetMeetingBriefQuery = z.object({
+  project_id: z.uuid().nullish(),
+});
+
+/**
+ * Successful Response
+ */
+export const zPlanningGetMeetingBriefResponse = zMeetingBrief;
+
 export const zPlanningReplanBody = zReplanIn;
 
 /**
@@ -4397,6 +4480,10 @@ export const zPlanningGetAlternatesResponse = z.array(zAlternateOut);
 
 export const zPlanningGetDayCalendarPath = z.object({
   day: z.iso.date(),
+});
+
+export const zPlanningGetDayCalendarQuery = z.object({
+  include_event_ids: z.boolean().optional().default(false),
 });
 
 /**

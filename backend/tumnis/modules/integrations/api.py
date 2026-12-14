@@ -467,6 +467,75 @@ async def client_messages(
     return page
 
 
+async def recent_client_threads(s: AsyncSession, project_id: UUID) -> list[ClientMessage]:
+    """Five latest distinct conversations. The same sender rules as the project Inbox
+    exclude ambiguous mail. A message without a parent thread stands alone."""
+    query, _ = await _message_query(s, project_id)
+    m, t = _TABLES["message"].c, _TABLES["thread"].c
+    received = func.coalesce(m.sent_at, m.fetched_at)
+    newest = func.row_number().over(
+        partition_by=func.coalesce(m.thread_id, m.id), order_by=(received.desc(), m.id.desc())
+    )
+    candidates = (
+        query.add_columns(
+            m.from_addr,
+            m.subject,
+            m.provider_url,
+            received.label("received_at"),
+            func.left(m.body_text, 280).label("preview"),
+            _has_read().label("is_read"),
+            newest.label("position"),
+        )
+        .where(
+            _connections.c.status.in_(("ok", "syncing")),
+            or_(m.thread_id.is_(None), m.thread_id.in_(select(t.id).where(t.deleted_at.is_(None)))),
+        )
+        .subquery()
+    )
+    rows = await s.execute(
+        select(candidates)
+        .where(candidates.c.position == 1)
+        .order_by(candidates.c.received_at.desc(), candidates.c.id.desc())
+        .limit(5)
+    )
+    return [ClientMessage.model_validate(row) for row in rows.mappings()]
+
+
+async def event_projects(s: AsyncSession, event_ids: Sequence[UUID]) -> dict[UUID, set[UUID]]:
+    """Explicit project links made by a signed-in person, scoped to an occurrence."""
+    c = _context.c
+    rows = await s.execute(
+        select(c.target_id, c.owner_id).where(
+            c.target_type == "event",
+            c.target_id.in_(event_ids),
+            c.owner_type == "project",
+            c.deleted_at.is_(None),
+            c.target_purged_at.is_(None),
+            c.added_by.startswith("user:"),
+            c.added_by == c.created_by,
+        )
+    )
+    result: dict[UUID, set[UUID]] = {}
+    for row in rows:
+        result.setdefault(row.target_id, set()).add(row.owner_id)
+    return result
+
+
+async def calendar_available(s: AsyncSession, connection_id: UUID) -> bool:
+    c = _connections.c
+    return (
+        await s.scalar(
+            select(c.id).where(
+                c.id == connection_id,
+                c.kind == "calendar",
+                c.deleted_at.is_(None),
+                c.status.in_(("ok", "syncing")),
+            )
+        )
+        is not None
+    )
+
+
 class MeetingPreview(BaseModel):
     id: UUID
     title: str | None

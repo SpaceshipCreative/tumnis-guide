@@ -17,6 +17,7 @@ from uuid import UUID
 
 from tumnis.core.cache import invalidate_on_commit
 from tumnis.core.events import EventEnvelope, subscribe
+from tumnis.core.live import mark_changed
 from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.types import SYSTEM_ACTOR, ActorRef
 from tumnis.modules.planning import api
@@ -31,6 +32,7 @@ PLAN_ISSUE_SUBSCRIBER: Final = "planning.apply_plan_issue"
 async def drop_day_calendars(envelope: EventEnvelope) -> None:
     async with tenant_session(WorkspaceContext(envelope.workspace_id, SYSTEM_ACTOR)) as s:
         await invalidate_on_commit(s, tag=api.free_blocks_tag(envelope.workspace_id))
+        mark_changed(s, "calendar_account", UUID(str(envelope.payload["connection_id"])))
 
 
 @subscribe("human.decided", name=PLAN_ISSUE_SUBSCRIBER)
