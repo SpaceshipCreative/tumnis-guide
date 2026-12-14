@@ -182,6 +182,31 @@
       "title": "EstimateSample",
       "type": "object"
     },
+    "OpenTask": {
+      "description": "An existing project task for a proposal run to compare with its source.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "title": "OpenTask",
+      "type": "object"
+    },
     "Passage": {
       "additionalProperties": false,
       "properties": {
@@ -569,6 +594,22 @@
     },
     "metadata": {
       "$ref": "#/$defs/TaskMetadata"
+    },
+    "open_tasks": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/OpenTask"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Open Tasks"
     },
     "project": {
       "$ref": "#/$defs/ProjectSection"

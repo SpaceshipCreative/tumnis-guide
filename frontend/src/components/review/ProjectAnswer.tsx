@@ -9,6 +9,20 @@ import {
   FIELD_LABEL,
 } from "../common/ui";
 
+export function useProjectChoices(enabled: boolean) {
+  const projects = useInfiniteQuery({
+    ...projectsListProjectsInfiniteOptions({ query: { limit: 200 } }),
+    enabled,
+    initialPageParam: {},
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+  const choices =
+    projects.data?.pages
+      .flatMap((page) => page.items)
+      .filter((p) => p.status === "active" && p.archived_at === null) ?? [];
+  return { projects, choices };
+}
+
 export function ProjectAnswer({
   busy,
   onPick,
@@ -19,16 +33,18 @@ export function ProjectAnswer({
   onCancel: () => void;
 }) {
   const id = useId();
-  const [selected, setSelected] = useState("");
-  const projects = useInfiniteQuery({
-    ...projectsListProjectsInfiniteOptions({ query: { limit: 200 } }),
-    initialPageParam: {},
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-  });
-  const choices =
-    projects.data?.pages
-      .flatMap((page) => page.items)
-      .filter((p) => p.status === "active" && p.archived_at === null) ?? [];
+  const [chosen, setSelected] = useState("");
+  const [term, setTerm] = useState("");
+  const { projects, choices: all } = useProjectChoices(true);
+  const query = term.trim().toLowerCase();
+  const choices = all.filter((project) =>
+    project.name.toLowerCase().includes(query),
+  );
+  const selected = choices.some((p) => p.id === chosen)
+    ? chosen
+    : query
+      ? (choices[0]?.id ?? "")
+      : "";
   const empty = !choices.length && !projects.hasNextPage;
   return (
     <form
@@ -38,11 +54,24 @@ export function ProjectAnswer({
         if (selected && !busy) onPick(selected);
       }}
     >
+      <label className={`${FIELD_LABEL} w-full min-w-0 sm:w-64`}>
+        Find a project
+        <input
+          type="search"
+          placeholder="Type a project name"
+          className={FIELD}
+          autoFocus
+          value={term}
+          onChange={(event) => {
+            setTerm(event.target.value);
+            setSelected("");
+          }}
+        />
+      </label>
       <label htmlFor={id} className={`${FIELD_LABEL} w-full min-w-0 sm:w-64`}>
         Project
         <select
           id={id}
-          autoFocus
           className={`${FIELD} max-w-full`}
           value={selected}
           onChange={(event) => {
@@ -87,7 +116,9 @@ export function ProjectAnswer({
         empty &&
         !projects.isPending && (
           <span role="status" className="w-full text-sm text-muted">
-            Create or resume a project to file this item.
+            {query
+              ? "No matching project."
+              : "Create or resume a project to file this item."}
           </span>
         )
       )}

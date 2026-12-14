@@ -5,7 +5,6 @@ test(
   "T-P3-07-42 accept a focused proposal with one key or one tap",
   { tag: ["@P3-07", "@A3.3", "@UX-2", "@success-metrics"] },
   async ({ signedInPage: page }, info) => {
-    test.fail();
     await page.clock.install({ time: "2026-03-10T14:00:00Z" });
     const fixture = await proposals(page, "single");
     const shown = page.waitForResponse("**/v1/review/shown");

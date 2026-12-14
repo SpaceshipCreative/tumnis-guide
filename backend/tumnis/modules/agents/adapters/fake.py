@@ -94,13 +94,14 @@ class Step(_Strict):
     upload_artifact: ArtifactStep | None = None
     ask_human: AskHumanStep | None = None
     result: ResultStep | None = None
+    propose: str | None = Field(default=None, min_length=1, max_length=500)
 
     @model_validator(mode="after")
     def _one_action(self) -> Self:
-        given = [self.stream, self.upload_artifact, self.ask_human, self.result]
+        given = [self.stream, self.upload_artifact, self.ask_human, self.result, self.propose]
         if sum(step is not None for step in given) != 1:
             raise ValueError(
-                "a step names exactly one of stream, upload_artifact, ask_human or result"
+                "a step names exactly one of stream, upload_artifact, ask_human, propose or result"
             )
         return self
 

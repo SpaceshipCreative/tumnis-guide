@@ -20,7 +20,11 @@ export function reviewQueueQuery(kind: string | undefined) {
   });
 }
 
-const REVIEW_READS = new Set(["tasksListReview", "tasksGetReviewCount"]);
+const REVIEW_READS = new Set([
+  "tasksListReview",
+  "tasksGetReviewCount",
+  "tasksListInbox",
+]);
 
 /** Marks the queue and the count stale after a decision. */
 export function invalidateReviewReads(queryClient: QueryClient): Promise<void> {

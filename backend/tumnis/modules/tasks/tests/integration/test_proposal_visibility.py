@@ -18,7 +18,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("FR-14.2", "SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_drawer_cannot_read_a_hidden_carrier_by_id(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:

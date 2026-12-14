@@ -693,7 +693,7 @@ class _RunnerSocket:
 
     async def _dispatched_run_result(self, s: Any, message: Result) -> None:
         """A `dispatch_run` run's result from its runner, in the caller's transaction: a
-        succeeded one through `api.accept_result`, anything else `run.signal{agent_failed}`
+        succeeded one through `api.accept_runner_result`, anything else `run.signal{agent_failed}`
         (as is output that is not a result)."""
         now = self.now()
         if message.status != "succeeded":
@@ -714,7 +714,7 @@ class _RunnerSocket:
             return
         try:
             async with s.begin_nested():
-                await api.accept_result(s, self.ctx.actor, message.run_id, inp, now=now)
+                await api.accept_runner_result(s, self.ctx.actor, inp, now=now)
         except ProblemError as exc:  # the run ended meanwhile: its result event keeps it
             _log.warning(
                 "a runner's result was not accepted",

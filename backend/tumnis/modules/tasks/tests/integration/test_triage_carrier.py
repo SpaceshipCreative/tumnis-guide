@@ -22,7 +22,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.req("FR-14.8", "SAF-1", "REL-2")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_carrier_is_private_even_after_replay_and_completion(
     workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:

@@ -506,3 +506,15 @@ def match_options(
     if len(options) > MAX_MATCH_OPTIONS:  # the last Choice option is reserved for unknown
         return sorted(options, key=lambda p: not _linked(item, p))[:50]
     return options
+
+
+def proposal_status(current: str, action: str, actor: str, *, duplicate: bool) -> str:
+    """Only the person reviewing an open suggestion can turn it into a task."""
+    if actor != "user" or current not in {"pending", "snoozed"}:
+        return current
+    return {
+        "accept": "accepted",
+        "edit": "accepted",
+        "reject": "rejected_duplicate" if duplicate else "rejected",
+        "snooze": "snoozed",
+    }[action]

@@ -85,3 +85,11 @@ class ProposalRequestedV1(EventPayload):
     triage_id: UUID
     project_id: UUID
     context_item_id: UUID
+
+
+@event_type("proposal.posted", 1)
+class ProposalPostedV1(EventPayload):
+    event_name: ClassVar[str] = "proposal.posted"
+    schema_version: Literal[1] = 1
+    proposal_id: UUID
+    project_id: UUID

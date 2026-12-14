@@ -738,7 +738,7 @@ async def schedule_block(
         free = [Interval(b.start, b.end) for b in calendar_day.free_blocks]
         await s.execute(_WEEK_LOCK, {"key": f"plan:{ctx.workspace_id}:{day.isoformat()}"})
         # The task first: another workspace's task is 404 whatever the body says.
-        task = await tasks.get_task(s, task_id)
+        task = await tasks.get_task(s, task_id, include_system=False)
         try:
             block = Interval(body.block_start, body.block_end)
         except ValueError:
@@ -1863,6 +1863,7 @@ class MetricsSummaryOut(BaseModel):
     plan_days_in_a_row: int
     exit_gate_days: int
     metrics: list[MetricOut]
+    human_seconds_per_captured_task: float | None = None
 
 
 EXIT_GATE_DAYS: Final = 10  # two working weeks planned in a row (phase 1 exit gate)
@@ -1940,6 +1941,7 @@ async def metrics_summary(
     today = now.astimezone(tz).date()
     lo, hi = _local_bounds(start, end, tz)
     async with tenant_session(ctx) as s:
+        capture = await tasks.capture_time(s, lo, hi)
         opened = await usage.open_days(s, start, end)
         facts = await tasks.day_task_facts(s, lo, hi)
         days = await _plan_days(s, today)
@@ -1977,6 +1979,7 @@ async def metrics_summary(
         else round(unattended * 7 / ((end - start).days + 1), 2),
     }
     return MetricsSummaryOut(
+        human_seconds_per_captured_task=capture,
         start=start,
         end=end,
         plan_days_in_a_row=usage.consecutive_plan_days(days, gate_end, weekdays),

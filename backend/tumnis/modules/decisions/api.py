@@ -1337,24 +1337,31 @@ async def _duplicates(
     """One numbered Noul per open task. Re-read candidates to discard stale
     search results and keep their project and status boundaries intact."""
     now = SystemClock().now()
-    text_query = " ".join([draft.title, draft.first_action or ""]).strip()
+    # Search terms are conjunctive. A different first step must not hide an exact
+    # title match. Fill the remaining candidate slots from the first action.
+    queries = dict.fromkeys(q.strip() for q in (draft.title, draft.first_action) if q and q.strip())
     candidates: list[tasks.TaskOut] = []
     async with tenant_session(_context()) as s:
-        cursor = None
-        while True:
-            page = await search.search(
-                s, text_query, scope="tasks", project_ids={project_id}, cursor=cursor, now=now
-            )
-            ids = [hit.entity_id for hit in page.items]
-            live = {
-                t.id: t
-                for t in await tasks.tasks_by_ids(s, ids)
-                if t.project_id == project_id and t.status != "done"
-            }
-            candidates.extend(live[i] for i in ids if i in live)
-            cursor = page.next_cursor
-            if len(candidates) >= MAX_DUPLICATE_CANDIDATES or cursor is None:
+        seen: set[UUID] = set()
+        for text_query in queries:
+            if len(candidates) >= MAX_DUPLICATE_CANDIDATES:
                 break
+            cursor = None
+            while True:
+                page = await search.search(
+                    s, text_query, scope="tasks", project_ids={project_id}, cursor=cursor, now=now
+                )
+                ids = [hit.entity_id for hit in page.items if hit.entity_id not in seen]
+                seen.update(ids)
+                live = {
+                    t.id: t
+                    for t in await tasks.tasks_by_ids(s, ids)
+                    if t.project_id == project_id and t.status != "done"
+                }
+                candidates.extend(live[i] for i in ids if i in live)
+                cursor = page.next_cursor
+                if len(candidates) >= MAX_DUPLICATE_CANDIDATES or cursor is None:
+                    break
     if not candidates:
         return []
     candidates = candidates[:MAX_DUPLICATE_CANDIDATES]

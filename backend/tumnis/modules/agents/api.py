@@ -868,7 +868,7 @@ async def agent_for_project(
 # --- Project provisioning (P1-06) ------------------------------------------------------------
 
 TEMPLATE_NAME: Final = "project-template"  # profiles/project-template, shipped by the daemon
-TEMPLATE_VERSION: Final = "1.2.1"  # profiles/project-template/VERSION (a unit test holds them)
+TEMPLATE_VERSION: Final = "1.3.0"  # profiles/project-template/VERSION (a unit test holds them)
 PROVISION_TIMEOUT_S_DEFAULT: Final = 300  # plan default; settings.agents.provision_timeout_s
 PROVISIONING_FAILED: Final = "provisioning_failed"
 ProvisionMode = Literal["create", "link"]
@@ -1436,6 +1436,70 @@ async def _project_profile(s: AsyncSession, project_id: UUID) -> RowMapping | No
     )
 
 
+async def start_proposal_run(
+    ctx: WorkspaceContext,
+    *,
+    triage_id: UUID,
+    project_id: UUID,
+    context_item_id: UUID,
+    now: datetime,
+) -> None:
+    """Handle proposal.requested in one transaction, including run.requested (R-23).
+
+    The carrier is locked by triage id. A second delivery sees the original run,
+    even if that run has already finished.
+    """
+    async with tenant_session(ctx) as s:
+        item = await integrations.get_context_item_ref(ctx, context_item_id, session=s)
+        if (
+            item is None
+            or item.purged
+            or item.owner_type != "project"
+            or item.owner_id != project_id
+            or item.target_type not in {"thread", "message", "note"}
+        ):
+            return
+        source = await integrations.get_context_item(s, item.id)
+        if not source.tainted or not source.text.strip():
+            return
+        task_id = await tasks.create_triage_carrier(
+            s,
+            triage_id=triage_id,
+            project_id=project_id,
+            context_item_id=item.id,
+            title=source.title,
+            now=now,
+        )
+        existing = await s.scalar(
+            select(_runs.c.id).where(
+                _runs.c.task_id == task_id, _runs.c.kind == RunKind.PROPOSAL.value
+            )
+        )
+        if existing is None:
+            await request_run(task_id, RunKind.PROPOSAL, ctx=ctx, session=s, now=now)
+
+
+async def _proposal_run(s: AsyncSession, run_id: UUID) -> UUID | None:
+    """A proposal token can draft against its carrier only while the run is active.
+    Serialize posts against the run's end and the SAF-5 counter."""
+    row = (
+        await s.execute(
+            select(_runs.c.task_id, _runs.c.status)
+            .where(_runs.c.id == run_id, _runs.c.kind == RunKind.PROPOSAL.value)
+            .with_for_update()
+        )
+    ).first()
+    if row is None:
+        return None
+    if row.task_id is None or row.status != RunStatus.RUNNING.value:
+        raise ProblemError(409, "run_not_active", "The proposal run is no longer running")
+    carrier_id: UUID = row.task_id
+    return carrier_id
+
+
+tasks.register_proposal_run(_proposal_run)
+
+
 async def request_run(  # the plan's signature, plus the context and session
     task_id: UUID,
     kind: RunKind,
@@ -1465,6 +1529,11 @@ async def request_run(  # the plan's signature, plus the context and session
     at = now or SystemClock().now()
     async with session_for(ctx, session) as s:
         task = await tasks.get_task(s, task_id)
+        proposal = kind == RunKind.PROPOSAL
+        if (proposal or getattr(task, "source", None) == "triage") and (
+            proposal != await tasks.is_triage_carrier(s, task_id)
+        ):
+            raise NotFound("tasks", task_id)
         if await pause_state_for(s, task.project_id) != "running":
             raise ProblemError(
                 409, "agents_paused", "Agents are paused; a person resumes them in the app"
@@ -1831,6 +1900,18 @@ async def _batch_of(s: AsyncSession, run_id: UUID) -> dict[str, Any]:
     return {} if found is None else {"batch": found[0], "release_at": found[1]}
 
 
+async def accept_runner_result(
+    s: AsyncSession, actor: ActorRef, inp: PostResultIn, *, now: datetime
+) -> None:
+    """A proposal run's completed output ends the run. Only its individual
+    create_task calls enter review, never a separate result for the carrier."""
+    kind = await s.scalar(select(_runs.c.kind).where(_runs.c.id == inp.run_id))
+    if kind == RunKind.PROPOSAL.value:
+        await emit(s, RunSignalV1(run_id=inp.run_id, kind="result"), occurred_at=now)
+        return
+    await accept_result(s, actor, inp.run_id, inp, now=now)
+
+
 async def accept_result(
     s: AsyncSession,
     actor: ActorRef,
@@ -1859,6 +1940,8 @@ async def accept_result(
     ).first()
     if run is None:
         raise NotFound("runs", inp.run_id)
+    if run.kind == RunKind.PROPOSAL.value:
+        raise ProblemError(403, "proposal_read_only", "Proposal runs may only draft tasks")
     existing = await tasks.result_of_run(s, inp.run_id)
     if existing is not None:
         return existing

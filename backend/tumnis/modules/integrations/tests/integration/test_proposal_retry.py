@@ -14,7 +14,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("REL-2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_retried_run_does_not_double_post(
     workspace: WorkspaceHandle,
     clock: FixedClock,

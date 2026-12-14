@@ -247,3 +247,9 @@ async def oauth_url(connection_id: UUID, request: Request, ctx: Session) -> api.
 )
 async def sync_now(connection_id: UUID, ctx: Session) -> api.ConnectionOut:
     return await api.request_sync(ctx, connection_id)
+
+
+@router.get("/integrations/context-items/{context_item_id}", tags=["integrations"])
+@route_policy(READ)
+async def get_context_item(context_item_id: UUID, session: SessionDep) -> api.InlineContext:
+    return await api.get_context_item(session, context_item_id)

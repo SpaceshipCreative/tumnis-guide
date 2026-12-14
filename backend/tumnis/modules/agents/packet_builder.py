@@ -129,7 +129,7 @@ PREVIEW_RUN: Final = "packet-preview"  # uuid5 name of a packet read outside a r
 BUILT_KINDS: Final = frozenset({RunKind.TASK, RunKind.PROPOSAL, RunKind.STUCK})
 SKILLS: Final[dict[RunKind, str]] = {
     RunKind.TASK: "work",
-    RunKind.PROPOSAL: "propose",
+    RunKind.PROPOSAL: "proposals",
     RunKind.STUCK: "stuck",  # P4-02: the template's stuck skill
 }
 COMMENTS_LIMIT: Final = 50  # the task's newest comments a packet carries (plan default)
@@ -329,6 +329,14 @@ class StuckStep(BaseModel):
     max_minutes: int = Field(ge=1)
 
 
+class OpenTask(BaseModel):
+    """An existing project task for a proposal run to compare with its source."""
+
+    id: UUID
+    title: str
+    status: str
+
+
 @versioned("packet", "task_run_request", 1)
 class TaskRunRequest(VersionedPayload):
     """The body of a task, proposal or stuck packet (P2-02). A stuck packet (P4-02) also
@@ -342,6 +350,7 @@ class TaskRunRequest(VersionedPayload):
     metadata: TaskMetadata = Field(default_factory=TaskMetadata)
     recent_comments: list[Block] | None = None
     stuck_step: StuckStep | None = None
+    open_tasks: list[OpenTask] | None = Field(default=None, max_length=50)
 
 
 STUCK_ONLY: Final = frozenset({"recent_comments", "stuck_step"})
@@ -405,6 +414,7 @@ class PacketInputs(BaseModel):
     project: ProjectInput
     passages: list[PassageInput] = []
     context_items: list[ContextInput] = []
+    open_tasks: list[OpenTask] = []
     policy: PolicySection
     estimate_history: list[EstimateSample] = []
     capability_hints: list[str] = []
@@ -582,6 +592,7 @@ def assemble(
             code_location=project_in.code_location,
         ),
         context_items=context,
+        open_tasks=inputs.open_tasks if kind == RunKind.PROPOSAL else None,
         metadata=TaskMetadata(
             estimate_history=inputs.estimate_history,
             capability_hints=inputs.capability_hints,
@@ -593,12 +604,21 @@ def assemble(
     blocks = [task_block, *comments, brief, *passages, *context]
     tainted = packet_tainted(blocks)
     chosen = skill or SKILLS[kind]
-    ref = output_schema or SchemaRef(family="result", name=f"{kind.value}_result", version=1)
+    result_name = "task_result" if kind == RunKind.PROPOSAL else f"{kind.value}_result"
+    ref = output_schema or SchemaRef(family="result", name=result_name, version=1)
     instruction = (
         f"Use the skill {chosen}. Reply with one JSON object matching "
         f"{ref.family}/{ref.name}/{ref.version}."
-        + (" This run is tainted: call request_approval before every action." if tainted else "")
     )
+    if kind == RunKind.PROPOSAL:
+        instruction += (
+            " Compare the linked request with the open tasks. For each new action call"
+            " create_task with this project_id and the context item's id in context_item_ids."
+            " This only drafts a proposal for human review and needs no approval."
+            " Take no other action. Do not call post_result."
+        )
+    elif tainted:
+        instruction += " This run is tainted: call request_approval before every action."
     data = {
         "kind": kind.value,
         "run_id": str(run),  # the run's calls back (post_result, request_approval) name it
@@ -617,10 +637,28 @@ def assemble(
         ("Passages", [p.rendered for p in passages]),
         ("Context items", [c.rendered for c in context]),
     ]
+    if body.open_tasks:
+        # Titles can originate in previous agent runs and emails. The prompt gets
+        # each one in its own nonce-bound block, never in the trusted JSON section.
+        titles = [
+            render_block(
+                t.title,
+                nonce=nonce,
+                source="task",
+                item=str(t.id),
+                attrs={"status": t.status},
+                trusted=False,
+            )
+            for t in body.open_tasks
+        ]
+        sections.append(("Open tasks", titles))
     prompt = render_task_prompt(preamble(), instruction, sections, _json(data))
     if _utf8_len(prompt) > PACKET_MAX_BYTES:
         raise PacketTooLargeError(f"task packet prompt exceeds {PACKET_MAX_BYTES} bytes")
     time_cap_s = policy.time_cap_minutes * 60
+    omitted = set() if stuck else set(STUCK_ONLY)
+    if body.open_tasks is None:
+        omitted.add("open_tasks")
     return TaskPacket(
         kind=kind,
         run_id=run,
@@ -630,7 +668,7 @@ def assemble(
         correlation_id=f"run:{run}",
         timeout_s=min(max(time_cap_s, 10), 3600),
         prompt_text=prompt,
-        body=body.model_dump(mode="json", exclude=None if stuck else set(STUCK_ONLY)),
+        body=body.model_dump(mode="json", exclude=omitted),
         tainted=tainted,
         block_nonce=nonce,
         policy=policy,
@@ -695,6 +733,7 @@ async def gather_inputs(
     *,
     profile_id: UUID | None = None,
     project_ids: frozenset[UUID] | None = None,
+    kind: RunKind = RunKind.TASK,
 ) -> PacketInputs:
     """A task's packet inputs, read through the owning modules' apis in the caller's
     transaction (404 for a task the caller cannot see). The passages are the ones
@@ -718,6 +757,14 @@ async def gather_inputs(
     linked = await tasks.context_item_ids(s, task_id)
     owned = await integrations.owned_context_item_ids(s, "task", task_id)
     items = await integrations.context_item_texts(s, [*linked, *owned], project_ids=project_ids)
+    open_tasks = (
+        [
+            OpenTask(id=tid, title=title, status=status)
+            for tid, title, status in await tasks.open_proposal_tasks(s, task.project_id)
+        ]
+        if kind == RunKind.PROPOSAL
+        else []
+    )
     history = await tasks.estimate_history(s, task.project_id)
     chosen = await knowledge.passages_for(s, task_id)
     hints: list[str] = []
@@ -793,6 +840,7 @@ async def gather_inputs(
             max_delegation_depth=None,
             tainted_run_all_gated=True,
         ),
+        open_tasks=open_tasks,
         estimate_history=[EstimateSample.model_validate(h.model_dump()) for h in history],
         capability_hints=hints,
     )
@@ -839,7 +887,7 @@ async def build_packet(
             f"build_packet builds task, proposal, stuck and enrich packets, not {kind}"
         )
     async with session_for(context, session) as s:
-        inputs = await gather_inputs(s, task_id, profile_id=profile_id)
+        inputs = await gather_inputs(s, task_id, profile_id=profile_id, kind=kind)
     return assemble(
         inputs,
         kind=kind,
@@ -1053,7 +1101,9 @@ async def packet_for_caller(
         return await enrich_packet(s, task_id, run_id=run_id, profile_id=profile_id)
     project = (await tasks.get_task(s, task_id)).project_id
     profile_id = profile_id or await _first_profile(s, project)
-    inputs = await gather_inputs(s, task_id, profile_id=profile_id, project_ids=project_ids)
+    inputs = await gather_inputs(
+        s, task_id, profile_id=profile_id, project_ids=project_ids, kind=kind
+    )
     if not with_context:
         inputs = inputs.model_copy(update={"context_items": []})
     return assemble(

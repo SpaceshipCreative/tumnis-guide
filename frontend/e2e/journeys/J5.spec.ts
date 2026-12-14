@@ -5,7 +5,6 @@ test(
   "T-P3-07-41 bulk accept new meeting actions and keep the possible duplicate for review",
   { tag: ["@P3-07", "@J5", "@A3.2", "@FR-6.2", "@FR-14.2"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const fixture = await proposals(page, "meeting");
     expect(fixture.source_key).toMatch(/^note:/);
     await page.goto("/review?kind=proposal");

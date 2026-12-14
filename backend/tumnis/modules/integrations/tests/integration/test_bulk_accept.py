@@ -18,7 +18,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_bulk_accept_per_source(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:
@@ -42,7 +41,6 @@ async def test_bulk_accept_per_source(
 
 
 @pytest.mark.req("FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_mixed_sources_refused(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:
@@ -59,7 +57,6 @@ async def test_mixed_sources_refused(
 
 
 @pytest.mark.req("FR-14.2", "SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_accepted_tasks_carry_taint_and_context(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:
@@ -85,7 +82,6 @@ async def test_accepted_tasks_carry_taint_and_context(
 
 
 @pytest.mark.req("UX 9", "FR-6.2")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_undo_edits_and_rejection_leave_no_extra_task(
     workspace: WorkspaceHandle, clock: FixedClock, session_client: SessionClient
 ) -> None:

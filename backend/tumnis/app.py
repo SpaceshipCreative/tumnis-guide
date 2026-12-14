@@ -157,6 +157,7 @@ def v1_routers(settings: Settings, extra_routers: Sequence[APIRouter] = ()) -> l
     routers += module_routers("root_router")  # P1-18: a module's routes outside its prefix
     if settings.tumnis_adapters == "fake":
         routers.append(testing_routes.router)
+        routers += module_routers("test_router")
     routers += extra_routers
     return routers
 

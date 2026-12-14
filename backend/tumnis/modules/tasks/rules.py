@@ -660,3 +660,18 @@ def may_run_unattended(task: TaskView) -> bool:
     unattended window. P4-04 adds the green-light and label checks on top of this function;
     it never removes this one."""
     return not task.tainted
+
+
+def review_seconds(
+    shown: datetime | None, accumulated: float | None, now: datetime
+) -> float | None:
+    """Only visible intervals count. An unobserved proposal has no measurement."""
+    if shown is None:
+        return accumulated
+    return (accumulated or 0.0) + max(0.0, (now - shown).total_seconds())
+
+
+def shared_review_seconds(durations: list[float | None]) -> float | None:
+    """A batch shares one review interval. Simultaneous cards do not multiply it."""
+    measured = [value for value in durations if value is not None]
+    return max(measured) / len(durations) if measured else None

@@ -299,6 +299,7 @@ def main(
     )
     if settings.tumnis_adapters == "fake":
         fake_scripts.enable()  # scripts posted to the api reach this process's fakes (R-37)
+        tumnis.wiring.load_mcp()  # scripted proposal runs invoke the same task surface
     configure_generation(settings)
     configure_agents(settings)
     configure_folder_sync(settings)

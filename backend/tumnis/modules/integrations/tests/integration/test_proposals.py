@@ -22,7 +22,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket, pytest.mark.wp
 
 
 @pytest.mark.req("FR-14.2", "SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposal_references_context_item_and_is_tainted(
     workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -41,7 +40,6 @@ async def test_proposal_references_context_item_and_is_tainted(
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposal_without_context_item_refused(
     workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -55,7 +53,6 @@ async def test_proposal_without_context_item_refused(
 
 
 @pytest.mark.req("J5")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposals_deduped_against_open_tasks(
     inbox: Inbox, session_client: SessionClient
 ) -> None:
@@ -91,7 +88,6 @@ async def test_proposals_deduped_against_open_tasks(
 
 
 @pytest.mark.req("SAF-1")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_proposal_token_cannot_edit_live_tasks(
     workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:

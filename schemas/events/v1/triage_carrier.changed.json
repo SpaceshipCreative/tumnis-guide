@@ -1,0 +1,29 @@
+{
+  "$id": "https://tumnis.dev/schemas/events/v1/triage_carrier.changed.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "closed": {
+      "title": "Closed",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "task_id",
+    "closed"
+  ],
+  "title": "TriageCarrierChangedV1",
+  "type": "object"
+}

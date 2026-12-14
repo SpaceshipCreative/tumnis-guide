@@ -27,6 +27,7 @@ Also here: the ReviewItem interface (R-03, `review.py`), the `ProjectStatsSource
 health reads (registered at import) and the task seed writer.
 """
 
+import contextlib
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -64,7 +65,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import ScalarResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tumnis.core import rank, tenancy
+from tumnis.core import fake_scripts, rank, tenancy
 from tumnis.core.clock import SystemClock, local_to_utc
 from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
@@ -77,11 +78,18 @@ from tumnis.core.tenancy import WorkspaceContext, tenant_session
 from tumnis.core.types import SYSTEM_ACTOR, ActorRef
 from tumnis.core.versioning import NotFound, StaleVersion, Version, update_versioned
 from tumnis.modules.auth import api as auth
+from tumnis.modules.calendar import api as calendar
 from tumnis.modules.github import api as github
 from tumnis.modules.integrations import api as integrations
 from tumnis.modules.projects import api as projects
 from tumnis.modules.tasks import rules
 from tumnis.modules.tasks import rules_recurrence as rr
+from tumnis.modules.tasks.carriers import (
+    close_triage_carrier,
+    create_triage_carrier,
+    is_triage_carrier,
+    open_proposal_tasks,
+)
 from tumnis.modules.tasks.models import (
     BoardColumn,
     ClientExpectation,
@@ -169,12 +177,16 @@ __all__ = [
     "TargetRef",
     "UnknownReviewKind",
     "add_review_item",
+    "close_triage_carrier",
+    "create_triage_carrier",
     "decide_review_item",
     "get_review_item",
+    "is_triage_carrier",
     "jev_factor",
     "label_state",
     "list_review_items",
     "may_auto_label",
+    "open_proposal_tasks",
     "refresh_review_impact",
     "refresh_review_impact_of_task",
     "register_review_kind",
@@ -504,6 +516,8 @@ def _context() -> WorkspaceContext:
 
 
 def _live(table: Table) -> Any:
+    if table is _tasks:
+        return and_(table.c.deleted_at.is_(None), table.c.system_role.is_(None))
     return table.c.deleted_at.is_(None)
 
 
@@ -516,12 +530,19 @@ def _label(value: str | None) -> Label | None:
 
 
 async def _row(
-    s: AsyncSession, task_id: UUID, *, lock: bool = False, trashed: bool = False
+    s: AsyncSession,
+    task_id: UUID,
+    *,
+    lock: bool = False,
+    trashed: bool = False,
+    include_system: bool = False,
 ) -> RowMapping:
-    """The task (404 when missing; a trashed one only with `trashed=True`)."""
+    """Only packet readers opt into private tasks. Writes and user views never do."""
     stmt = select(_tasks).where(_tasks.c.id == task_id)
+    if not include_system:
+        stmt = stmt.where(_tasks.c.system_role.is_(None))
     if not trashed:
-        stmt = stmt.where(_live(_tasks))
+        stmt = stmt.where(_tasks.c.deleted_at.is_(None))
     if lock:
         stmt = stmt.with_for_update()
     found = (await s.execute(stmt)).mappings().first()
@@ -590,12 +611,14 @@ async def task_creator(s: AsyncSession, task_id: UUID) -> tuple[str, UUID | None
 AI_LABEL_SOURCES: Final = frozenset({"jev", "fallback"})
 
 
-async def get_task(s: AsyncSession, task_id: UUID, *, lock: bool = False) -> TaskOut:
+async def get_task(
+    s: AsyncSession, task_id: UUID, *, lock: bool = False, include_system: bool = True
+) -> TaskOut:
     """The task. While its label is still the AI's own write (P1-07), or its latest write
     is the project agent's enrichment (P1-08), `change_id` names that write, so the open
     UI can offer to undo it for the session (UX 9). With `lock`, the row stays locked to
     the end of the caller's transaction, so a write there at its `version` is not stale."""
-    row = await _row(s, task_id, lock=lock)
+    row = await _row(s, task_id, lock=lock, include_system=include_system)
     change_id = None
     if row["label_source"] in AI_LABEL_SOURCES or row["enrichment_status"] == "done":
         change_id = await s.scalar(
@@ -2257,12 +2280,15 @@ PROPOSAL: Final = "proposal"  # the review kind P3-07 fills a project's Inbox wi
 async def inbox(
     s: AsyncSession, project_id: UUID, *, now: datetime, cursor: str | None, limit: int
 ) -> Page[ReviewItemOut]:
-    """The project's Inbox (P2-17, FR-2.6): its open `proposal` review items (tasks an
-    agent suggests from the project's email, chat and notes; none until P3-07). 404 for a
-    project the caller cannot see."""
+    """Open suggestions and triage questions linked to this project (FR-2.6)."""
     await _require_project(s, project_id)
     return await list_review_items(
-        s, now=now, kind=PROPOSAL, cursor=cursor, limit=limit, project_id=project_id
+        s,
+        now=now,
+        kind=(PROPOSAL, "actionability_check", "project_match"),
+        cursor=cursor,
+        limit=limit,
+        project_id=project_id,
     )
 
 
@@ -2442,10 +2468,15 @@ async def task_history(
 
 
 async def list_comments(
-    s: AsyncSession, task_id: UUID, *, cursor: str | None = None, limit: int = 50
+    s: AsyncSession,
+    task_id: UUID,
+    *,
+    cursor: str | None = None,
+    limit: int = 50,
+    include_system: bool = True,
 ) -> Page[CommentOut]:
     """The task's comments, oldest first (404 for a task the caller cannot see)."""
-    await _row(s, task_id)
+    await _row(s, task_id, include_system=include_system)
     stmt = select(_comments).where(_comments.c.task_id == task_id, _live(_comments))
     return await paginate(
         s, stmt, keys=[], id_col=_comments.c.id, cursor=cursor, limit=limit, model=CommentOut
@@ -2691,10 +2722,12 @@ async def unlink_context_item(
     mark_changed(s, LIVE_ENTITY, task_id)
 
 
-async def context_item_ids(s: AsyncSession, task_id: UUID) -> list[UUID]:
+async def context_item_ids(
+    s: AsyncSession, task_id: UUID, *, include_system: bool = True
+) -> list[UUID]:
     """The context items linked to the task, oldest link first (P2-02's task packet; 404
     for a task the caller cannot see)."""
-    await _row(s, task_id)
+    await _row(s, task_id, include_system=include_system)
     rows: ScalarResult[UUID] = await s.scalars(
         select(_links.c.context_item_id)
         .where(_links.c.task_id == task_id, _live(_links))
@@ -3621,3 +3654,463 @@ async def consume_unattended(s: AsyncSession, task_id: UUID) -> bool:
         return False
     mark_changed(s, LIVE_ENTITY, task_id)
     return True
+
+
+# The agents module owns runs and registers its lookup here to keep this dependency one-way.
+ProposalRunLookup = Callable[[AsyncSession, UUID], Awaitable[UUID | None]]
+_proposal_runs: list[ProposalRunLookup] = []
+
+
+def register_proposal_run(lookup: ProposalRunLookup) -> None:
+    _proposal_runs[:] = [lookup]
+
+
+async def proposal_carrier(s: AsyncSession, run_id: UUID | None) -> UUID | None:
+    if run_id is None:
+        return None
+    if not _proposal_runs:
+        raise ProblemError(503, "run_lookup_unavailable", "Cannot verify this run")
+    return await _proposal_runs[0](s, run_id)
+
+
+async def require_task_write(s: AsyncSession, run_id: UUID | None) -> None:
+    if await proposal_carrier(s, run_id) is not None:
+        raise ProblemError(403, "proposal_read_only", "A proposal run can only suggest tasks")
+
+
+ProposalOut = integrations.ProposalOut
+InlineContext = integrations.InlineContext
+
+
+async def propose_task(
+    s: AsyncSession,
+    data: TaskCreate,
+    *,
+    run_id: UUID,
+    carrier_id: UUID,
+    context_ids: Sequence[UUID],
+    now: datetime,
+) -> ProposalOut:
+    """The run may cite only its own carrier's source, even within one project."""
+    carrier = await get_task(s, carrier_id)
+    if carrier.project_id != data.project_id:
+        raise NotFound("tasks", carrier_id)
+    if len(context_ids) != 1 or list(context_ids) != await context_item_ids(s, carrier_id):
+        raise ProblemError(
+            422, "context_item_required", "Reference the source supplied for this run"
+        )
+    if data.label is None or not data.first_action or not data.first_action.strip():
+        raise ProblemError(
+            422, "proposal_fields_required", "Give this suggestion a label and a first action"
+        )
+    fields = integrations.ProposalFields(
+        title=data.title,
+        label=data.label.value,
+        first_action=data.first_action.strip(),
+        estimate_minutes=_estimate(data.label, data.estimate_minutes, ActorKind.AGENT),
+        acceptance_criteria=data.acceptance_criteria,
+    )
+    posted, fresh = await integrations.create_proposal(
+        s,
+        fields,
+        run_id=run_id,
+        project_id=data.project_id,
+        context_item_id=context_ids[0],
+        now=now,
+    )
+    if fresh:
+        for counter in _run_task_counter:
+            await counter(s, run_id, now=now)
+    return posted
+
+
+class ProposalReview(integrations.ProposalFields):
+    context_item_id: UUID
+    source_key: str
+    source_title: str
+    event_title: str | None
+    source_at: datetime | None
+    duplicate_of_task_id: UUID | None
+    duplicate_title: str | None
+    duplicate_prob: float | None
+
+
+async def queue_proposal(ctx: WorkspaceContext, proposal_id: UUID, *, now: datetime) -> None:
+    """Worker only. Do not hold a database transaction over the provider call."""
+    async with tenant_session(ctx) as s:
+        proposal = await integrations.get_proposal(s, proposal_id)
+        if proposal.checked_at is not None:
+            return
+    with tenancy.use_workspace(ctx):
+        hits = await integrations.check_duplicates(
+            integrations.ProposalDraft(
+                id=proposal.id, title=proposal.title, first_action=proposal.first_action
+            ),
+            proposal.project_id,
+        )
+    async with tenant_session(ctx) as s:
+        live = {
+            t.id: t.title
+            for t in await tasks_by_ids(s, [h.task_id for h in hits])
+            if t.project_id == proposal.project_id and t.status != Status.DONE
+        }
+        match = max(
+            (h for h in hits if h.task_id in live), key=lambda h: h.probability, default=None
+        )
+        posted = await integrations.record_duplicate_check(s, proposal_id, match, now=now)
+        if posted is None:
+            return
+        source = await integrations.get_context_item(s, posted.context_item_id)
+        event_title = None
+        if source.event_id:
+            # The occurrence might have been removed or the calendar disconnected.
+            with contextlib.suppress(NotFound):
+                event_title = (await calendar.meeting_event(s, source.event_id)).title
+        review = ProposalReview.model_validate(
+            {
+                **posted.model_dump(),
+                "source_title": source.title,
+                "event_title": event_title,
+                "source_at": source.source_at,
+                "duplicate_title": live[match.task_id] if match else None,
+            }
+        )
+        await add_review_item(
+            PROPOSAL,
+            target=TargetRef(type=PROPOSAL, id=posted.id),
+            project_id=posted.project_id,
+            payload=review.model_dump(mode="json"),
+            dedupe_key=f"proposal:{posted.id}",
+            session=s,
+        )
+
+
+class ProposalEdit(BaseModel, extra="forbid"):
+    title: Title | None = None
+    label: Label | None = None
+    first_action: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+        | None
+    ) = None
+    estimate_minutes: Estimate | None = None
+    acceptance_criteria: LongText | None = None
+
+
+class ProposalReject(BaseModel, extra="forbid"):
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+async def _review_proposal(s: AsyncSession, d: Deciding) -> str | None:
+    if actor_kind(d.actor) != ActorKind.HUMAN:
+        raise ProblemError(403, "session_required", "Only a person can review suggestions")
+    p = await integrations.get_proposal(s, d.target_id, lock=True)
+    fields = integrations.ProposalFields.model_validate(p.model_dump())
+    change = d.payload or {}
+    created = None
+    if d.action in {"accept", "edit"}:
+        data = TaskCreate.model_validate(
+            {
+                "project_id": p.project_id,
+                **fields.model_dump(),
+                **{key: value for key, value in change.items() if value is not None},
+            }
+        )
+        data.estimate_minutes = _estimate(data.label, data.estimate_minutes, ActorKind.AGENT)
+        fields = integrations.ProposalFields.model_validate(data.model_dump())
+        created = await create_task(
+            s,
+            d.actor,
+            data,
+            now=d.now,
+            source="proposal",
+            context_item_ids=[p.context_item_id],
+            tainted=True,
+        )
+        d.event_fields.update(task_id=str(created.id), project_id=str(p.project_id))
+    await integrations.decide_proposal(
+        s,
+        p,
+        action=d.action,
+        actor=str(d.actor),
+        now=d.now,
+        fields=fields,
+        task_id=created.id if created else None,
+        task_version=created.version if created else None,
+    )
+    return str(change["reason"]) if change.get("reason") else None
+
+
+register_review_kind(
+    ReviewKindSpec(
+        kind=PROPOSAL,
+        owner_module="integrations",
+        payload_schema=ProposalReview,
+        actions=("accept", "edit", "reject", "snooze"),
+        impact_scope="project",
+        action_payloads={"edit": ProposalEdit, "reject": ProposalReject},
+        on_decide=_review_proposal,
+    )
+)
+
+
+class ProposalBatch(BaseModel, extra="forbid"):
+    action: Literal["accept", "reject"]
+    source_key: str = Field(min_length=1, max_length=100)
+    ids: list[UUID] | None = Field(default=None, min_length=1, max_length=200)
+    exclude: list[UUID] = Field(default_factory=list, max_length=200)
+    project_id: UUID | None = None
+    idempotency_key: str | None = Field(default=None, max_length=255)
+
+
+class ReviewedProposals(BaseModel):
+    items: list[ReviewItemOut]
+
+
+class ReviewVersion(BaseModel):
+    id: UUID
+    version: Version
+
+
+class ProposalUndo(BaseModel):
+    items: list[ReviewVersion] = Field(min_length=1, max_length=200)
+
+
+_proposal_reviews: Table = ReviewItem.__table__  # type: ignore[assignment]
+
+
+async def review_bulk(
+    s: AsyncSession, actor: ActorRef, batch: ProposalBatch, *, now: datetime
+) -> ReviewedProposals:
+    """Lock in a consistent order, check the full selection, then decide it atomically."""
+    r = _proposal_reviews.c
+    wanted = set(batch.ids or []) | set(batch.exclude)
+    source = r.payload["source_key"].astext == batch.source_key
+    stmt = select(_proposal_reviews).where(
+        r.kind == PROPOSAL,
+        r.deleted_at.is_(None),
+        r.decided_at.is_(None),
+        or_(r.snoozed_until.is_(None), r.snoozed_until <= now),
+        or_(source, r.target_id.in_(wanted)) if batch.ids is None else r.target_id.in_(wanted),
+    )
+    rows = (await s.execute(stmt.order_by(r.id).with_for_update())).all()
+    if any(row.payload["source_key"] != batch.source_key for row in rows):
+        raise ProblemError(422, "mixed_sources", "Choose tasks from one meeting or thread")
+    if wanted - {row.target_id for row in rows}:
+        raise ProblemError(409, "already_decided", "The selection changed. Refresh Review")
+    if batch.project_id is not None:
+        rows = [row for row in rows if row.project_id == batch.project_id]
+    if len({row.project_id for row in rows}) > 1 or wanted - {row.target_id for row in rows}:
+        raise ProblemError(422, "mixed_sources", "Choose suggestions from one project")
+    selected = [
+        row
+        for row in rows
+        if row.target_id not in batch.exclude
+        and (batch.action == "reject" or not row.payload.get("duplicate_of_task_id"))
+    ]
+    shared = rules.shared_review_seconds(
+        [rules.review_seconds(row.shown_at, row.capture_seconds, now) for row in selected]
+    )
+    decided = [
+        await decide_review_item(
+            row.id,
+            action=batch.action,
+            shared_seconds=shared,
+            payload=None,
+            snooze_until=None,
+            version=row.version,
+            actor=actor,
+            now=now,
+            session=s,
+        )
+        for row in selected
+    ]
+    return ReviewedProposals(items=decided)
+
+
+async def undo_proposals(
+    s: AsyncSession, actor: ActorRef, undo: ProposalUndo, *, now: datetime
+) -> ReviewedProposals:
+    r = _proposal_reviews.c
+    items = []
+    for ref in sorted(undo.items, key=lambda item: item.id):
+        row = (
+            await s.execute(
+                select(_proposal_reviews)
+                .where(r.id == ref.id, r.kind == PROPOSAL, r.deleted_at.is_(None))
+                .with_for_update()
+            )
+        ).first()
+        if row is None:
+            raise NotFound("review_items", ref.id)
+        proposal = await integrations.get_proposal(s, row.target_id, lock=True)
+        if proposal.accepted_task_id is not None and proposal.accepted_task_version is not None:
+            # Refuse to remove work that has changed since acceptance.
+            await trash_task(
+                s, actor, proposal.accepted_task_id, proposal.accepted_task_version, now=now
+            )
+        await integrations.reopen_proposal(
+            s,
+            proposal,
+            original=integrations.ProposalFields.model_validate(row.payload),
+            actor=str(actor),
+        )
+        await update_versioned(
+            s,
+            _proposal_reviews,
+            ref.id,
+            ref.version,
+            {
+                "decision": None,
+                "decided_at": None,
+                "snoozed_until": None,
+                "shown_at": None,
+                "capture_seconds": None,
+            },
+        )
+        await emit(
+            s,
+            HumanDecidedV1(
+                item_kind=PROPOSAL,
+                item_id=ref.id,
+                target_type=PROPOSAL,
+                target_id=proposal.id,
+                decision="undo",
+            ),
+            occurred_at=now,
+        )
+        mark_changed(s, "review_item", ref.id)
+        items.append(await get_review_item(s, ref.id))
+    return ReviewedProposals(items=items)
+
+
+class TaskContextItems(BaseModel):
+    items: list[InlineContext]
+
+
+async def get_task_context_items(s: AsyncSession, task_id: UUID) -> TaskContextItems:
+    ids = await context_item_ids(s, task_id, include_system=False)
+    return TaskContextItems(items=[await integrations.get_context_item(s, i) for i in ids])
+
+
+class ReviewVisibility(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=200)
+    visible: bool = True
+
+
+async def mark_review_shown(s: AsyncSession, body: ReviewVisibility, *, now: datetime) -> int:
+    r = _proposal_reviews.c
+    rows = (
+        await s.execute(
+            select(r.id, r.shown_at, r.capture_seconds)
+            .where(
+                r.id.in_(body.ids),
+                r.kind == PROPOSAL,
+                r.decided_at.is_(None),
+                r.deleted_at.is_(None),
+                or_(r.snoozed_until.is_(None), r.snoozed_until <= now),
+            )
+            .order_by(r.id)
+            .with_for_update()
+        )
+    ).all()
+    count = 0
+    for row in rows:
+        if (row.shown_at is not None) == body.visible:
+            continue
+        seconds = rules.review_seconds(row.shown_at, row.capture_seconds, now)
+        await s.execute(
+            update(_proposal_reviews)
+            .where(r.id == row.id)
+            .values(
+                shown_at=now if body.visible else None,
+                capture_seconds=seconds,
+            )
+        )
+        count += 1
+    return count
+
+
+async def capture_time(s: AsyncSession, start: datetime, end: datetime) -> float | None:
+    r = _proposal_reviews.c
+    value = await s.scalar(
+        select(func.avg(r.capture_seconds)).where(
+            r.kind == PROPOSAL,
+            r.decision.in_(("accept", "edit")),
+            r.deleted_at.is_(None),
+            r.decided_at >= start,
+            r.decided_at < end,
+        )
+    )
+    return round(float(value), 2) if value is not None else None
+
+
+class ProposalFixture(BaseModel):
+    project_id: UUID
+    scenario: Literal["email", "single", "meeting"]
+
+
+class ProposalFixtureOut(BaseModel):
+    source_key: str
+    titles: list[str]
+    project_id: UUID
+
+
+async def seed_proposals(
+    s: AsyncSession, body: ProposalFixture, *, now: datetime
+) -> ProposalFixtureOut:
+    """Script the runner for the fakes-only browser journeys. The worker creates every item."""
+    await _require_project(s, body.project_id)
+    title, titles = {
+        "meeting": (
+            "Acme weekly",
+            ["Update pricing page copy", "Send revised timeline", "Book design review"],
+        ),
+        "email": ("Site updates", ["Send artwork", "Share launch date"]),
+        "single": ("Print review", ["Prepare the client proof"]),
+    }[body.scenario]
+    if body.scenario == "meeting":
+        await create_task(
+            s,
+            _context().actor,
+            TaskCreate(
+                project_id=body.project_id,
+                title=titles[0],
+                label=Label.HUMAN,
+                estimate_minutes=20,
+                first_action="Review the pricing page",
+            ),
+            now=now,
+        )
+        await _script(
+            "decisions.jev",
+            {"question": "duplicate", "answers": {"dup_1": {"type": "noul", "noul": 0.94}}},
+        )
+    steps = [{"propose": name} for name in titles]
+    await _script(
+        "runner",
+        {
+            "task_title": f"Triage: {title}",
+            "runs": [[*steps, {"result": {"outcome": "done", "summary": "Proposals ready"}}]],
+        },
+    )
+    key = await integrations.seed_proposal_source(
+        s,
+        _context(),
+        project_id=body.project_id,
+        title=title,
+        meeting=body.scenario == "meeting",
+        now=now,
+    )
+    if body.scenario == "email":
+        await integrations.seed_proposal_source(
+            s, _context(), project_id=None, title="Quote request", meeting=False, now=now
+        )
+    return ProposalFixtureOut(project_id=body.project_id, titles=titles, source_key=key)
+
+
+async def _script(name: str, data: dict[str, Any]) -> None:
+    parse = fake_scripts.parser(name)
+    if parse is None or not fake_scripts.enabled():
+        raise RuntimeError("A fake adapter is required")
+    key, stored = parse(data)
+    await fake_scripts.put(name, key, stored)

@@ -174,6 +174,27 @@ async def provision_project(envelope: EventEnvelope) -> None:
     )
 
 
+@subscribe("proposal.requested", name="agents.start_proposal_run")
+async def start_proposal_run(envelope: EventEnvelope) -> None:
+    payload = envelope.payload
+    await api.start_proposal_run(
+        WorkspaceContext(envelope.workspace_id, SYSTEM_ACTOR),
+        triage_id=UUID(str(payload["triage_id"])),
+        project_id=UUID(str(payload["project_id"])),
+        context_item_id=UUID(str(payload["context_item_id"])),
+        now=envelope.occurred_at,
+    )
+
+
+@subscribe("run.finished", name="agents.close_triage_carrier")
+async def close_triage_carrier(envelope: EventEnvelope) -> None:
+    payload = envelope.payload
+    if payload.get("kind") != api.RunKind.PROPOSAL.value or not payload.get("task_id"):
+        return
+    async with tenant_session(WorkspaceContext(envelope.workspace_id, SYSTEM_ACTOR)) as s:
+        await tasks.close_triage_carrier(s, UUID(str(payload["task_id"])), now=envelope.occurred_at)
+
+
 @subscribe("run.requested", name=DISPATCH_SUBSCRIBER)
 async def start_dispatch(envelope: EventEnvelope) -> None:
     payload = envelope.payload

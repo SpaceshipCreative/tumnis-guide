@@ -629,9 +629,9 @@ async def prepare_run(workspace_id: str, run_id: str) -> Prepared:
             )
         )
         actor = _requester(row["created_by"], profile_api_key_id=row["profile_api_key_id"])
-        # A stuck run (P4-02) works on one step for the person: the task keeps its status.
-        stuck = row["kind"] == RunKind.STUCK.value
-        if actor is not None and not stuck and task.status in ("backlog", "today"):
+        # Stuck steps and proposal carriers leave the user's task lifecycle alone.
+        keep_status = row["kind"] in (RunKind.STUCK.value, RunKind.PROPOSAL.value)
+        if actor is not None and not keep_status and task.status in ("backlog", "today"):
             await tasks.change_status(
                 s, actor, task.id, tasks.Status.IN_PROGRESS, task.version, now=now
             )

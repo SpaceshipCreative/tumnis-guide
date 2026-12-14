@@ -28,7 +28,6 @@ pytestmark = [
 
 @pytest.mark.req("FR-13.3")
 @pytest.mark.wp("P3-07")
-@pytest.mark.xfail(strict=True, reason="spec:P3-07")
 async def test_accepted_proposals_reach_project_digest(
     *,
     dbos: type[DBOS],

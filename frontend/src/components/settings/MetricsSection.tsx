@@ -78,6 +78,7 @@ export function MetricsSection() {
     enabled: range !== undefined,
   });
   const data = summary.data;
+  const seconds = data?.human_seconds_per_captured_task;
 
   return (
     <section aria-labelledby="metrics-title" className={SECTION}>
@@ -141,6 +142,29 @@ export function MetricsSection() {
                   </dd>
                 </div>
               ))}
+              <div
+                data-metric="human_seconds_per_captured_task"
+                className="flex flex-col gap-0.5 pt-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
+              >
+                <dt className="font-medium">Review time per captured task</dt>
+                <dd className="flex flex-col sm:items-end">
+                  {seconds == null ? (
+                    <span className="text-muted">No data yet</span>
+                  ) : (
+                    <>
+                      <span className="font-semibold tabular-nums">
+                        {seconds.toLocaleString("en-US", {
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        {seconds === 1 ? "second" : "seconds"}
+                      </span>
+                      <span className="text-sm text-muted">
+                        Target is under 30 seconds
+                      </span>
+                    </>
+                  )}
+                </dd>
+              </div>
             </dl>
           </Card>
         </>

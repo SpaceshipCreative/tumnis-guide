@@ -185,3 +185,28 @@ class TriageItem(TenantBase, Base):
     decided_at: Mapped[datetime]
     reviewed_by: Mapped[str | None]
     action_decision_id: Mapped[UUID | None]
+
+
+class Proposal(TenantBase, Base):
+    __tablename__ = "proposals"
+
+    project_id: Mapped[UUID]
+    run_id: Mapped[UUID]
+    context_item_id: Mapped[UUID] = mapped_column(ForeignKey("context_items.id"))
+    source_key: Mapped[str]
+    run_title: Mapped[str]
+    title: Mapped[str]
+    label: Mapped[str]
+    estimate_minutes: Mapped[int | None]
+    first_action: Mapped[str]
+    acceptance_criteria: Mapped[str | None]
+    parent_ref: Mapped[str | None]
+    status: Mapped[str] = mapped_column(server_default=text("'pending'"))
+    duplicate_of_task_id: Mapped[UUID | None]
+    duplicate_prob: Mapped[float | None]
+    checked_at: Mapped[datetime | None]
+    tainted: Mapped[bool] = mapped_column(server_default=text("true"))
+    accepted_task_id: Mapped[UUID | None]
+    accepted_task_version: Mapped[int | None]
+    decided_by: Mapped[str | None]
+    decided_at: Mapped[datetime | None]

@@ -87,10 +87,12 @@ from tumnis.modules.integrations.models import (
     Note,
     OAuthPending,
     Person,
+    Proposal,
     Purge,
     RawPayload,
     SyncState,
     Thread,
+    TriageItem,
 )
 from tumnis.modules.integrations.oauth_port import (
     OAuthPort,
@@ -103,6 +105,7 @@ from tumnis.modules.integrations.payloads import (
     ConnectionAuthRequiredV1,
     ItemsIngestedV1,
     MessageReadChangedV1,
+    ProposalPostedV1,
     PurgeRequestedV1,
 )
 from tumnis.modules.projects import api as projects
@@ -1289,6 +1292,14 @@ async def context_item_texts(
             ).first()
             if row is not None:
                 text, attrs, default = _record_text(item.target_type, row)
+                if item.target_type == "thread":
+                    m = _TABLES["message"].c
+                    messages = await s.execute(
+                        select(m.from_addr, m.body_text)
+                        .where(m.thread_id == row.id, m.deleted_at.is_(None))
+                        .order_by(m.sent_at, m.id)
+                    )
+                    text = _lines(text, *(_lines(msg.from_addr, msg.body_text) for msg in messages))
                 source = _kind_of(row.source, default)
         elif item.target_id is not None:
             text = f"{item.target_type} {item.target_id}"
@@ -3377,3 +3388,331 @@ def register_duplicate_check(check: DuplicateCheck) -> None:
 async def check_duplicates(proposal: ProposalDraft, project_id: UUID) -> list[DuplicateHit]:
     """Worker-only. The decisions module owns the search and provider calls."""
     return await _duplicate_check[0](proposal, project_id)
+
+
+# --- Reviewable suggestions from a proposal run (P3-07) ------------------------------------
+
+_proposals: Table = Proposal.__table__  # type: ignore[assignment]
+
+
+class ProposalFields(BaseModel):
+    title: str
+    label: Literal["ai", "human", "hybrid"]
+    first_action: str
+    estimate_minutes: int | None = None
+    acceptance_criteria: str | None = None
+
+
+class ProposalOut(ProposalFields):
+    id: UUID
+    project_id: UUID
+    run_id: UUID
+    context_item_id: UUID
+    source_key: str
+    status: str
+    duplicate_of_task_id: UUID | None
+    duplicate_prob: float | None
+    checked_at: datetime | None
+    tainted: bool
+    accepted_task_id: UUID | None
+    accepted_task_version: int | None
+    decided_by: str | None
+    decided_at: datetime | None
+    version: int
+
+
+class InlineContext(BaseModel):
+    id: UUID
+    title: str
+    text: str
+    source_key: str
+    source_at: datetime | None
+    event_id: UUID | None = None
+    tainted: bool
+
+
+async def get_context_item(s: AsyncSession, item_id: UUID) -> InlineContext:
+    """Only display canonical text. A purged reference never exposes the old content."""
+    texts = await context_item_texts(s, [item_id])
+    if not texts:
+        raise NotFound("context_items", item_id)
+    [content] = texts
+    item = (await s.execute(select(_context).where(_context.c.id == item_id))).one()
+    key = f"{item.target_type}:{item.target_id or item.id}"
+    title = content.text.partition("\n")[0][:500]
+    at = None
+    event_id = None
+    if item.target_purged_at is None and item.target_type in {"thread", "message", "note"}:
+        t = _TABLES[item.target_type].c
+        when = {"thread": "last_message_at", "message": "sent_at", "note": "start_at"}
+        parent_field = {"message": "thread_id", "note": "event_id", "thread": "id"}[
+            item.target_type
+        ]
+        row = (
+            await s.execute(
+                select(
+                    t.title if item.target_type == "note" else t.subject,
+                    t[when[item.target_type]],
+                    t[parent_field],
+                ).where(t.id == item.target_id, t.deleted_at.is_(None))
+            )
+        ).first()
+        if row is not None:
+            title, at, parent = row
+            if item.target_type == "message" and parent is not None:
+                key = f"thread:{parent}"
+            elif item.target_type == "note":
+                event_id = parent
+    return InlineContext(
+        id=item_id,
+        title=title or "Untitled",
+        text=content.text,
+        source_key=key,
+        source_at=at,
+        event_id=event_id,
+        tainted=content.tainted,
+    )
+
+
+async def get_proposal(s: AsyncSession, proposal_id: UUID, *, lock: bool = False) -> ProposalOut:
+    p = _proposals.c
+    stmt = select(_proposals).where(p.id == proposal_id, p.deleted_at.is_(None))
+    row = (await s.execute(stmt.with_for_update() if lock else stmt)).mappings().first()
+    if row is None:
+        raise NotFound("proposals", proposal_id)
+    return ProposalOut.model_validate(row)
+
+
+async def proposals_for_source(s: AsyncSession, source_key: str) -> list[ProposalOut]:
+    p = _proposals.c
+    rows = (
+        await s.execute(
+            select(_proposals)
+            .where(p.source_key == source_key, p.deleted_at.is_(None))
+            .order_by(p.id)
+        )
+    ).mappings()
+    return [ProposalOut.model_validate(r) for r in rows]
+
+
+async def create_proposal(
+    s: AsyncSession,
+    fields: ProposalFields,
+    *,
+    run_id: UUID,
+    project_id: UUID,
+    context_item_id: UUID,
+    now: datetime,
+) -> tuple[ProposalOut, bool]:
+    """Save the draft and its durable worker request together. Replays consume no run quota."""
+    source = await get_context_item(s, context_item_id)
+    if not source.tainted or source.source_key.partition(":")[0] not in {
+        "thread",
+        "message",
+        "note",
+    }:
+        raise ProblemError(422, "context_item_required", "Link the original message or meeting")
+    p = _proposals.c
+    result = await s.execute(
+        pg_insert(_proposals)
+        .values(
+            **fields.model_dump(),
+            run_title=fields.title,
+            run_id=run_id,
+            project_id=project_id,
+            context_item_id=context_item_id,
+            source_key=source.source_key,
+            tainted=True,
+        )
+        .on_conflict_do_nothing(index_elements=[p.workspace_id, p.run_id, p.run_title])
+        .returning(*p)
+    )
+    row = result.mappings().first()
+    if row is None:
+        existing = (
+            (
+                await s.execute(
+                    select(_proposals).where(
+                        p.run_id == run_id,
+                        p.run_title == fields.title,
+                        p.project_id == project_id,
+                        p.context_item_id == context_item_id,
+                    )
+                )
+            )
+            .mappings()
+            .one()
+        )
+        return ProposalOut.model_validate(existing), False
+    posted = ProposalOut.model_validate(row)
+    await emit(s, ProposalPostedV1(proposal_id=posted.id, project_id=project_id), occurred_at=now)
+    return posted, True
+
+
+async def record_duplicate_check(
+    s: AsyncSession, proposal_id: UUID, hit: DuplicateHit | None, *, now: datetime
+) -> ProposalOut | None:
+    """Claim the right to publish the review in this transaction, even on redelivery."""
+    proposal = await get_proposal(s, proposal_id, lock=True)
+    if proposal.checked_at is not None:
+        return None
+    row = await update_versioned(
+        s,
+        _proposals,
+        proposal_id,
+        proposal.version,
+        {
+            "checked_at": now,
+            "duplicate_of_task_id": hit.task_id if hit else None,
+            "duplicate_prob": hit.probability if hit else None,
+        },
+    )
+    return ProposalOut.model_validate(row)
+
+
+async def decide_proposal(
+    s: AsyncSession,
+    proposal: ProposalOut,
+    *,
+    action: str,
+    actor: str,
+    now: datetime,
+    fields: ProposalFields,
+    task_id: UUID | None,
+    task_version: int | None,
+) -> None:
+    """Commit the decision alongside the review row and, on acceptance, the new task."""
+    status = rules.proposal_status(
+        proposal.status,
+        action,
+        actor.partition(":")[0],
+        duplicate=proposal.duplicate_of_task_id is not None,
+    )
+    if not actor.startswith("user:"):
+        raise ProblemError(403, "session_required", "Only a person can review suggestions")
+    if proposal.status not in {"pending", "snoozed"} or (status == "accepted") != (
+        task_id is not None
+    ):
+        raise ProblemError(409, "already_decided", "This proposal is no longer open")
+    await update_versioned(
+        s,
+        _proposals,
+        proposal.id,
+        proposal.version,
+        {
+            **fields.model_dump(),
+            "status": status,
+            "accepted_task_id": task_id,
+            "accepted_task_version": task_version,
+            "decided_by": actor,
+            "decided_at": now,
+        },
+    )
+
+
+async def reopen_proposal(
+    s: AsyncSession, proposal: ProposalOut, *, original: ProposalFields, actor: str
+) -> None:
+    if not actor.startswith("user:") or proposal.decided_by != actor:
+        raise ProblemError(403, "not_your_decision", "Only your own decisions can be undone")
+    await update_versioned(
+        s,
+        _proposals,
+        proposal.id,
+        proposal.version,
+        {
+            **original.model_dump(),
+            "status": "pending",
+            "accepted_task_id": None,
+            "accepted_task_version": None,
+            "decided_by": None,
+            "decided_at": None,
+        },
+    )
+
+
+async def seed_proposal_source(
+    s: AsyncSession,
+    ctx: WorkspaceContext,
+    *,
+    project_id: UUID | None,
+    title: str,
+    meeting: bool,
+    now: datetime,
+) -> str:
+    """Acceptance fixture only. Run synthetic provider data through the canonical mappers."""
+    ref = str(uuid7())
+    account = "me@example.com"
+    if meeting:
+        connector = connector_for("granola")
+        raw = RawItem(
+            record_type="note",
+            external_id=ref,
+            fetched_at=now,
+            payload={
+                "id": ref,
+                "title": title,
+                "summary": "Confirm the pricing, timeline and design review.",
+                "start_at": (now - timedelta(minutes=30)).isoformat(),
+                "end_at": now.isoformat(),
+                "attendees": [{"email": "jo@example.org"}],
+            },
+        )
+    else:
+        connector = connector_for("inbox_zero")
+        raw = RawItem(
+            record_type="thread",
+            external_id=f"box:{ref}",
+            fetched_at=now,
+            payload={
+                "threadId": ref,
+                "emailAccount": {"id": "box", "email": account, "provider": "google"},
+                "messages": [
+                    {
+                        "threadId": ref,
+                        "messageId": ref,
+                        "date": now.isoformat(),
+                        "from": "jo@example.org",
+                        "to": account,
+                        "subject": title,
+                        "content": "Could you send the artwork and share the launch date?",
+                    }
+                ],
+            },
+        )
+    connection = await seed_connection(s, connector.kind, connector.provider, account)
+    result = await ingest_page(
+        ctx,
+        connection,
+        connector,
+        SyncPage(items=[raw], next_cursor=None, has_more=False),
+        session=s,
+    )
+    table = _TABLES[raw.record_type]
+    target = (
+        await s.execute(
+            select(table.c.id, table.c.version).where(table.c.id.in_(result.changed_ids))
+        )
+    ).one()
+    version = str(target.version)
+    if not meeting:
+        m = _TABLES["message"].c
+        msg = (await s.execute(select(m.id, m.version).where(m.thread_id == target.id))).one()
+        version = f"{msg.id}.{msg.version}"
+    row = TriageItem(
+        item_type=raw.record_type,
+        item_id=target.id,
+        content_version=version,
+        project_id=project_id,
+        route="proposal_run" if project_id else "review_project",
+        actionable_prob=0.98,
+        actionable_yes=0.85,
+        actionable_no=0.15,
+        provider="fake",
+        outgoing=False,
+        decided_at=now,
+    )
+    s.add(row)
+    await s.flush()
+    await triage.publish_seed(s, ctx, row)
+    return f"{raw.record_type}:{target.id}"

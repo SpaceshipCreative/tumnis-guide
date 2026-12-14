@@ -235,6 +235,9 @@ import type {
   HealthReadyData,
   HealthReadyErrors,
   HealthReadyResponses,
+  IntegrationsGetContextItemData,
+  IntegrationsGetContextItemErrors,
+  IntegrationsGetContextItemResponses,
   KnowledgeAddLinkData,
   KnowledgeAddLinkErrors,
   KnowledgeAddLinkResponses,
@@ -535,6 +538,9 @@ import type {
   TasksGetReviewCountData,
   TasksGetReviewCountErrors,
   TasksGetReviewCountResponses,
+  TasksGetTaskContextItemsData,
+  TasksGetTaskContextItemsErrors,
+  TasksGetTaskContextItemsResponses,
   TasksGetTaskData,
   TasksGetTaskErrors,
   TasksGetTaskResponses,
@@ -583,6 +589,9 @@ import type {
   TasksListTasksData,
   TasksListTasksErrors,
   TasksListTasksResponses,
+  TasksMarkReviewShownData,
+  TasksMarkReviewShownErrors,
+  TasksMarkReviewShownResponses,
   TasksMoveTaskData,
   TasksMoveTaskErrors,
   TasksMoveTaskResponses,
@@ -595,9 +604,15 @@ import type {
   TasksPutUnattendedData,
   TasksPutUnattendedErrors,
   TasksPutUnattendedResponses,
+  TasksReviewBulkData,
+  TasksReviewBulkErrors,
+  TasksReviewBulkResponses,
   TasksTrashTaskData,
   TasksTrashTaskErrors,
   TasksTrashTaskResponses,
+  TasksUndoProposalsData,
+  TasksUndoProposalsErrors,
+  TasksUndoProposalsResponses,
   TasksUndoTaskData,
   TasksUndoTaskErrors,
   TasksUndoTaskResponses,
@@ -684,6 +699,7 @@ import {
   zFocusReturnDetourResponse,
   zGithubWebhookResponse,
   zHealthLiveResponse,
+  zIntegrationsGetContextItemResponse,
   zKnowledgeAddLinkResponse,
   zKnowledgeConfirmHostKeyResponse,
   zKnowledgeConnectObsidianVaultResponse,
@@ -784,6 +800,7 @@ import {
   zTasksGetColumnsResponse,
   zTasksGetRecurrenceResponse,
   zTasksGetReviewCountResponse,
+  zTasksGetTaskContextItemsResponse,
   zTasksGetTaskResponse,
   zTasksGetUnattendedResponse,
   zTasksLinkContextItemResponse,
@@ -800,11 +817,14 @@ import {
   zTasksListReviewResponse,
   zTasksListTaskHistoryResponse,
   zTasksListTasksResponse,
+  zTasksMarkReviewShownResponse,
   zTasksMoveTaskResponse,
   zTasksPutColumnsResponse,
   zTasksPutRecurrenceResponse,
   zTasksPutUnattendedResponse,
+  zTasksReviewBulkResponse,
   zTasksTrashTaskResponse,
+  zTasksUndoProposalsResponse,
   zTasksUndoTaskResponse,
   zTasksUpdateEstimateResponse,
   zTasksUpdateTaskResponse,
@@ -2119,6 +2139,29 @@ export const githubWebhook = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zGithubWebhookResponse.parseAsync(data),
     url: "/v1/github/webhook/{workspace_id}",
+    ...options,
+  });
+
+/**
+ * Get Context Item
+ */
+export const integrationsGetContextItem = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<IntegrationsGetContextItemData, ThrowOnError>,
+): RequestResult<
+  IntegrationsGetContextItemResponses,
+  IntegrationsGetContextItemErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    IntegrationsGetContextItemResponses,
+    IntegrationsGetContextItemErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zIntegrationsGetContextItemResponse.parseAsync(data),
+    url: "/v1/integrations/context-items/{context_item_id}",
     ...options,
   });
 
@@ -3957,8 +4000,7 @@ export const tasksCreateFollowUp = <ThrowOnError extends boolean = false>(
 /**
  * List Inbox
  *
- * The project's Inbox (FR-2.6): the tasks its agent proposes, waiting for a decision
- * (`proposal` review items; P3-07 fills it). 404 for an unknown project.
+ * The project's open communication proposals and questions (FR-2.6).
  */
 export const tasksListInbox = <ThrowOnError extends boolean = false>(
   options: Options<TasksListInboxData, ThrowOnError>,
@@ -4322,6 +4364,31 @@ export const tasksListReview = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Review Bulk
+ */
+export const tasksReviewBulk = <ThrowOnError extends boolean = false>(
+  options: Options<TasksReviewBulkData, ThrowOnError>,
+): RequestResult<
+  TasksReviewBulkResponses,
+  TasksReviewBulkErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksReviewBulkResponses,
+    TasksReviewBulkErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksReviewBulkResponse.parseAsync(data),
+    url: "/v1/review/bulk",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * Get Review Count
  *
  * The badge: review items waiting now (not decided, trashed or snoozed).
@@ -4365,6 +4432,56 @@ export const tasksListReviewKinds = <ThrowOnError extends boolean = false>(
       await zTasksListReviewKindsResponse.parseAsync(data),
     url: "/v1/review/kinds",
     ...options,
+  });
+
+/**
+ * Mark Review Shown
+ */
+export const tasksMarkReviewShown = <ThrowOnError extends boolean = false>(
+  options: Options<TasksMarkReviewShownData, ThrowOnError>,
+): RequestResult<
+  TasksMarkReviewShownResponses,
+  TasksMarkReviewShownErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksMarkReviewShownResponses,
+    TasksMarkReviewShownErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksMarkReviewShownResponse.parseAsync(data),
+    url: "/v1/review/shown",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Undo Proposals
+ */
+export const tasksUndoProposals = <ThrowOnError extends boolean = false>(
+  options: Options<TasksUndoProposalsData, ThrowOnError>,
+): RequestResult<
+  TasksUndoProposalsResponses,
+  TasksUndoProposalsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    TasksUndoProposalsResponses,
+    TasksUndoProposalsErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksUndoProposalsResponse.parseAsync(data),
+    url: "/v1/review/undo",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
 
 /**
@@ -5065,6 +5182,27 @@ export const tasksAddComment = <ThrowOnError extends boolean = false>(
       "Content-Type": "application/json",
       ...options.headers,
     },
+  });
+
+/**
+ * Get Task Context Items
+ */
+export const tasksGetTaskContextItems = <ThrowOnError extends boolean = false>(
+  options: Options<TasksGetTaskContextItemsData, ThrowOnError>,
+): RequestResult<
+  TasksGetTaskContextItemsResponses,
+  TasksGetTaskContextItemsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksGetTaskContextItemsResponses,
+    TasksGetTaskContextItemsErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksGetTaskContextItemsResponse.parseAsync(data),
+    url: "/v1/tasks/{task_id}/context-items",
+    ...options,
   });
 
 /**

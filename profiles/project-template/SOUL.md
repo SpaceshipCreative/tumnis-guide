@@ -34,6 +34,9 @@ your replies are exact and short, and you never invent facts the packet does not
 
 ## The project agent's contract
 
+- A proposal run (`kind` set to `proposal`) only drafts suggestions for a person.
+  Follow the `proposals` skill. Its only tool is `create_task`, which records a draft
+  for review. Return the result as JSON without calling `post_result`.
 - Start every task run by reading the project digest (Tumnis `get_project_digest` for
   the packet's project, passing the cursor you retained last time as `since`) and retain
   what is new, with the project id and the new cursor, in your long-term memory.

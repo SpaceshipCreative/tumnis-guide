@@ -101,6 +101,7 @@ class Deciding:
     payload: Mapping[str, Any] | None
     actor: ActorRef
     now: datetime
+    event_fields: dict[str, Any] = field(default_factory=dict)
 
 
 DecideHook = Callable[[AsyncSession, Deciding], Awaitable[str | None]]
@@ -233,6 +234,9 @@ class ReviewItemOut(BaseModel):
         spec = _KINDS.get(str(row.get("kind")))
         row.setdefault("target_title", None)
         row["target_tainted"] = bool(row.get("target_tainted"))
+        if row.get("kind") == "proposal":
+            row["target_tainted"] = True
+            row["target_title"] = (row.get("payload") or {}).get("title")
         row.setdefault("actions", list(spec.actions) if spec is not None else [])
         row.setdefault("primary_action", rules.primary_action(spec) if spec is not None else None)
         row["blocking_impact"] = float(row.get("blocking_impact") or 0)
@@ -266,7 +270,7 @@ async def _graph(s: AsyncSession, scope: ImpactScope, project_id: UUID | None) -
     (skipping historical DONE rows when the scope does not walk parent links, #232)."""
     t = _tasks
     stmt = select(t.c.id, t.c.parent_id, t.c.status, t.c.label, t.c.estimate_minutes, t.c.due_on)
-    stmt = stmt.where(t.c.deleted_at.is_(None))
+    stmt = stmt.where(t.c.deleted_at.is_(None), t.c.system_role.is_(None))
     if scope != "task":
         stmt = stmt.where(t.c.status != rules.Status.DONE.value)
     if scope != "workspace":
@@ -511,6 +515,7 @@ def _select() -> Select[Any]:
             _review.c.target_type == "task",
             _tasks.c.id == _review.c.target_id,
             _tasks.c.deleted_at.is_(None),
+            _tasks.c.system_role.is_(None),
         ),
     )
     return select(_review, title, tainted).select_from(joined)
@@ -531,7 +536,7 @@ async def list_review_items(
     s: AsyncSession,
     *,
     now: datetime,
-    kind: str | None = None,
+    kind: str | tuple[str, ...] | None = None,
     cursor: str | None = None,
     limit: int = 50,
     project_id: UUID | None = None,
@@ -544,7 +549,9 @@ async def list_review_items(
         or_(_review.c.snoozed_until.is_(None), _review.c.snoozed_until <= now),
     )
     if kind is not None:
-        stmt = stmt.where(_review.c.kind == kind)
+        stmt = stmt.where(
+            _review.c.kind == kind if isinstance(kind, str) else _review.c.kind.in_(kind)
+        )
     if project_id is not None:
         stmt = stmt.where(_review.c.project_id == project_id)
     page = await paginate(
@@ -561,12 +568,11 @@ async def list_review_items(
     )
 
 
-async def _item_row(s: AsyncSession, item_id: UUID) -> RowMapping:
-    row: RowMapping | None = (
-        (await s.execute(_select().where(_review.c.id == item_id, _review.c.deleted_at.is_(None))))
-        .mappings()
-        .first()
-    )
+async def _item_row(s: AsyncSession, item_id: UUID, *, lock: bool = False) -> RowMapping:
+    stmt = _select().where(_review.c.id == item_id, _review.c.deleted_at.is_(None))
+    if lock:
+        stmt = stmt.with_for_update(of=_review)
+    row: RowMapping | None = (await s.execute(stmt)).mappings().first()
     if row is None:
         raise NotFound("review_items", item_id)
     return row
@@ -597,8 +603,9 @@ async def _decide(  # noqa: PLR0917  # decide_review_item's fields, spelled out
     version: int,
     now: datetime,
     actor: ActorRef,
+    shared_seconds: float | None,
 ) -> ReviewItemOut:
-    row = await _item_row(s, item_id)
+    row = await _item_row(s, item_id, lock=True)
     spec = _spec(row["kind"])
     body = validate_decision(spec, action, payload, snooze_until=snooze_until, now=now)
     if row["decided_at"] is not None:
@@ -608,9 +615,18 @@ async def _decide(  # noqa: PLR0917  # decide_review_item's fields, spelled out
         if action == SNOOZE
         else {"decided_at": now, "decision": action}
     )
+    if spec.kind == "proposal":
+        values["capture_seconds"] = (
+            shared_seconds
+            if shared_seconds is not None
+            else rules.review_seconds(row["shown_at"], row["capture_seconds"], now)
+        )
+        if action == SNOOZE:
+            values["shown_at"] = None
     await update_versioned(s, _review, item_id, version, values)
     reason = None
-    if action != SNOOZE and spec.on_decide is not None:
+    event_fields: dict[str, Any] = {}
+    if (action != SNOOZE or spec.kind == "proposal") and spec.on_decide is not None:
         reason = await spec.on_decide(
             s,
             Deciding(
@@ -623,6 +639,7 @@ async def _decide(  # noqa: PLR0917  # decide_review_item's fields, spelled out
                 payload=body,
                 actor=actor,
                 now=now,
+                event_fields=event_fields,
             ),
         )
     await emit(
@@ -634,7 +651,7 @@ async def _decide(  # noqa: PLR0917  # decide_review_item's fields, spelled out
             target_id=row["target_id"],
             decision=action,
             reason=reason,
-            payload=body,
+            payload={**(body or {}), **event_fields} if event_fields else body,
             decision_id=_decision_id(row["payload"] or {}),
         ),
         occurred_at=now,
@@ -653,6 +670,7 @@ async def decide_review_item(  # R-04's body, plus who and when
     actor: ActorRef,
     now: datetime | None = None,
     session: AsyncSession | None = None,
+    shared_seconds: float | None = None,
 ) -> ReviewItemOut:
     """Decides an open item at `version` (R-04): 422 `action_not_allowed`,
     `invalid_snooze` or `invalid_review_payload` (validate_decision), 404 for a missing
@@ -660,9 +678,13 @@ async def decide_review_item(  # R-04's body, plus who and when
     any other action closes the item with `decision`. Emits `human.decided` (R-07)."""
     at = now if now is not None else SystemClock().now()
     if session is not None:
-        return await _decide(session, item_id, action, payload, snooze_until, version, at, actor)
+        return await _decide(
+            session, item_id, action, payload, snooze_until, version, at, actor, shared_seconds
+        )
     async with tenant_session(WorkspaceContext(_context().workspace_id, actor)) as s:
-        return await _decide(s, item_id, action, payload, snooze_until, version, at, actor)
+        return await _decide(
+            s, item_id, action, payload, snooze_until, version, at, actor, shared_seconds
+        )
 
 
 async def review_badge_count(s: AsyncSession, now: datetime) -> int:
