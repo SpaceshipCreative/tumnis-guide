@@ -18,7 +18,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, RootModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_serializer, model_validator
 
 from tumnis.core import agent_surface as surface
 from tumnis.core.errors import ProblemError
@@ -105,8 +105,22 @@ async def _list(call: surface.SurfaceCall, data: ListTasksIn) -> api.TaskPage:
     )
 
 
-class CreatedWork(RootModel[api.TaskWithLayoutOut | api.ProposalOut]):
+class CreatedWork(BaseModel):
     """The same tool returns the pending proposal for a proposal token."""
+
+    # Expose taint on the common output model. MCP stores and replays the flat
+    # task or proposal, so validate that union and serialize it without a wrapper.
+    root: api.TaskWithLayoutOut | api.ProposalOut
+    tainted: bool = Field(default_factory=lambda data: data["root"].tainted)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_wire(cls, value: object) -> dict[str, object]:
+        return {"root": value}
+
+    @model_serializer
+    def _to_wire(self) -> api.TaskWithLayoutOut | api.ProposalOut:
+        return self.root
 
 
 def _run_id(call: surface.SurfaceCall) -> UUID | None:
@@ -130,17 +144,14 @@ async def _create(
             context_ids=data.context_item_ids,
             now=call.now,
         )
-    if data.context_item_ids:
-        raise ProblemError(
-            422, "proposal_required", "Only proposal runs can supply source IDs here"
-        )
     created = await api.create_task(
         call.session,
         call.actor,
         fields,
         now=call.now,
         tainted=call.tainted,
-        run_id=call.caller.run_id,  # a run's task token counts against its limit (P2-09)
+        context_item_ids=data.context_item_ids,
+        run_id=run_id,  # a run's task token counts against its limit (P2-09)
     )
     return await api.with_layout(call.session, created)
 
@@ -202,7 +213,8 @@ CREATE_TASK = surface.register_op(
         description=(
             "Create a task or, with parent_id, a subtask in a project. Human and Hybrid tasks"
             " need estimate_minutes (minutes of human time); AI tasks carry none. A subtask"
-            " is laid out against the project's card threshold (layout). In proposal mode supply"
+            " is laid out against the project's card threshold (layout). Optional context_item_ids"
+            " must belong to the task's project. In proposal mode supply"
             " context_item_ids with the one source ID, label and first_action. Only a pending"
             " suggestion is created."
         ),
