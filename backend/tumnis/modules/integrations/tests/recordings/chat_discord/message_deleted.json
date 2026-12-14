@@ -1,0 +1,17 @@
+{
+  "notes": "Scrubbed: synthetic Discord response. Names, IDs, dates, channel names, links and content are invented.",
+  "raw": {
+    "external_id": "222222222222222222:444444444444444444",
+    "record_type": "deleted",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "id": "444444444444444444",
+      "channel_id": "111111111111111111",
+      "conversation_id": "111111111111111111",
+      "guild_id": "222222222222222222",
+      "thread_id": null,
+      "channel_name": "studio"
+    }
+  },
+  "expected": []
+}

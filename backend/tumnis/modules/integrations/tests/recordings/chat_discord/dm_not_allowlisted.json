@@ -1,0 +1,13 @@
+{
+  "notes": "Scrubbed: synthetic Discord response. Names, IDs, dates, channel names, links and content are invented.",
+  "raw": {
+    "external_id": "222222222222222222:77777777777777777",
+    "record_type": "excluded",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "channel_id": "777777777777777777",
+      "id": "77777777777777777"
+    }
+  },
+  "expected": []
+}
