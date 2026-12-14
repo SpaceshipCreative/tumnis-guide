@@ -429,6 +429,15 @@ export async function listTasks(
   return rows as unknown as TaskRow[];
 }
 
+/** Source keys share the same session quota as the task list. */
+export async function taskSourceKeys(
+  request: APIRequestContext,
+  taskId: string,
+): Promise<string[]> {
+  const items = await listAll(request, `/v1/tasks/${taskId}/context-items`, {});
+  return items.map((item) => item.source_key as string);
+}
+
 /** The id of the one project with this exact name. */
 export async function projectIdByName(
   request: APIRequestContext,
