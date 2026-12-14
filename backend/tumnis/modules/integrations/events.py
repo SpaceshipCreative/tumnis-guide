@@ -8,7 +8,9 @@ the subscriber runs: api imports this module's payloads, and workflows imports a
 """
 
 import importlib
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from tumnis.core.events import EventEnvelope, subscribe
 from tumnis.modules.integrations.payloads import (
@@ -39,3 +41,15 @@ async def start_purge(envelope: EventEnvelope) -> None:
     if envelope.payload.get("scope") == "retention":
         return  # the retention workflow runs its purge itself
     await _workflows().start_purge(str(envelope.workspace_id), str(envelope.payload["purge_id"]))
+
+
+@subscribe("calendar.synced", name="integrations.schedule_granola")
+async def schedule_granola(envelope: EventEnvelope) -> None:
+    """A second sync of the same calendar does not start another pull."""
+    window = envelope.payload["window"]
+    await _workflows().schedule_granola(
+        str(envelope.workspace_id),
+        UUID(str(envelope.payload["connection_id"])),
+        datetime.fromisoformat(window["start"]),
+        datetime.fromisoformat(window["end"]),
+    )

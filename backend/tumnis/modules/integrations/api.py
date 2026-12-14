@@ -58,7 +58,7 @@ from tumnis.core.canonical import (
     soft_delete_records,
     upsert_records,
 )
-from tumnis.core.clock import Clock
+from tumnis.core.clock import Clock, SystemClock
 from tumnis.core.ids import uuid7
 from tumnis.core.live import mark_changed
 from tumnis.core.metrics import CONNECTOR_ITEMS, CONNECTOR_SYNC_AGE
@@ -771,7 +771,96 @@ _OWN_ORDER: tuple[str, ...] = ("person", "thread", "message", "note", "artifact"
 _PEOPLE_KEY: tuple[str, ...] = ("workspace_id", "primary_email")
 
 
-def _columns(rec: CanonicalRecord, thread_ids: Mapping[str, UUID]) -> dict[str, Any]:
+# Calendar already depends on integrations. It supplies this projection at wiring
+# time, just as tasks supplies the lookup for meeting actions.
+EventLite = rules.EventLite
+CalendarReader = Callable[
+    [AsyncSession, datetime, datetime, UUID | None], Awaitable[list[EventLite]]
+]
+_calendar_readers: list[CalendarReader] = []
+
+
+def register_calendar_events(reader: CalendarReader) -> None:
+    _calendar_readers[:] = [reader]
+
+
+async def _note_links(s: AsyncSession, records: Sequence[CanonicalRecord]) -> dict[str, UUID]:
+    notes = [rec for rec in records if isinstance(rec, NoteRecord) and rec.start_at]
+    starts = [note.start_at for note in notes if note.start_at]
+    if not starts or not _calendar_readers:
+        return {}
+    margin = timedelta(minutes=15)
+    events = await _calendar_readers[0](
+        s,
+        min(starts) - margin,
+        max([*starts, *(n.end_at for n in notes if n.end_at)]) + margin,
+        None,
+    )
+    result = {}
+    for n in notes:
+        if n.start_at is None:
+            continue
+        exact = [e for e in events if n.event_external_id and e.external_id == n.event_external_id]
+        if n.event_external_id:
+            chosen = exact[0].id if len(exact) == 1 else None
+        else:
+            times = rules.NoteTimes(n.start_at, n.end_at or n.start_at, tuple(n.attendees))
+            chosen = rules.link_note_to_event(times, events)
+        if chosen:
+            result[n.external_id] = chosen
+    return result
+
+
+async def _granola_accounts(s: AsyncSession) -> list[UUID]:
+    c = _connections.c
+    return list(
+        await s.scalars(
+            select(c.id).where(
+                c.provider == "granola",
+                c.deleted_at.is_(None),
+                c.consent_ack_at.is_not(None),
+                c.consent_version == GRANOLA_NOTICE_VERSION,
+                c.test_pending.is_not(True),
+                c.status == "ok",
+            )
+        )
+    )
+
+
+async def granola_candidates(
+    ctx: WorkspaceContext, calendar: UUID, start: datetime, end: datetime
+) -> list[EventLite]:
+    async with tenant_session(ctx) as s:
+        if not _calendar_readers or not await _granola_accounts(s):
+            return []
+        own = (await connection_accounts(s, [calendar])).get(calendar, "").lower()
+        return [
+            e
+            for e in await _calendar_readers[0](s, start, end, calendar)
+            if any(a.strip().lower() not in {"", own} for a in e.attendees)
+        ]
+
+
+async def missing_meeting_notes(ctx: WorkspaceContext, event_id: UUID, end: datetime) -> list[str]:
+    """An event may have been cancelled or moved while the worker was asleep."""
+    async with tenant_session(ctx) as s:
+        if not _calendar_readers:
+            return []
+        events = await _calendar_readers[0](s, end - timedelta(minutes=1), end, None)
+        if not any(e.id == event_id and e.end == end for e in events):
+            return []
+        n = _TABLES["note"].c
+        present: set[UUID] = set(
+            await s.scalars(
+                select(n.connection_id).where(n.event_id == event_id, n.deleted_at.is_(None))
+            )
+        )
+        return [str(c) for c in await _granola_accounts(s) if c not in present]
+
+
+def _columns(
+    rec: CanonicalRecord, thread_ids: Mapping[str, UUID], note_links: Mapping[str, UUID]
+) -> dict[str, Any]:
     """The table-specific columns of an integrations-owned record."""
     match rec:
         case PersonRecord():
@@ -807,6 +896,7 @@ def _columns(rec: CanonicalRecord, thread_ids: Mapping[str, UUID]) -> dict[str, 
                 "body_text": rec.body_text,
                 "action_items": rec.action_items,
                 "event_external_id": rec.event_external_id,
+                "event_id": note_links.get(rec.external_id),
             }
         case ArtifactRecord():
             return {"kind": rec.kind, "url": rec.url, "state": rec.state, "checks": rec.checks}
@@ -871,13 +961,18 @@ async def ingest_page(
                 continue
             records = [rec for rec, _ in pairs]
             thread_ids = await _thread_ids(s, connection_id, records)
+            links = (
+                await _note_links(s, records)
+                if record_type == "note" and connector.provider == "granola"
+                else {}
+            )
             changes = await upsert_records(
                 s,
                 _TABLES[record_type],
                 connection_id,
                 records,
                 {rec.external_id: raw_ids[key] for rec, key in pairs},
-                partial(_columns, thread_ids=thread_ids),
+                partial(_columns, thread_ids=thread_ids, note_links=links),
                 source=source,
                 conflict=_PEOPLE_KEY if record_type == "person" else CANONICAL_KEY,
             )
@@ -1744,6 +1839,37 @@ async def _row(s: AsyncSession, connection_id: UUID, *, lock: bool = False) -> A
     return row
 
 
+GRANOLA_NOTICE_VERSION: Final = 1
+
+
+def _check_consent(row: Any) -> None:
+    if row.provider == "granola" and (
+        row.consent_ack_at is None or row.consent_version != GRANOLA_NOTICE_VERSION
+    ):
+        raise ConsentRequired("Review the Granola recording notice before signing in.")
+
+
+async def consent(s: AsyncSession, connection_id: UUID, *, now: datetime) -> ConnectionOut:
+    row = await _row(s, connection_id, lock=True)
+    if row.provider != "granola" or row.status == "disabled":
+        raise NotFound("connections", connection_id)
+    if row.consent_ack_at is None or row.consent_version != GRANOLA_NOTICE_VERSION:
+        await s.execute(
+            update(_connections)
+            .where(_connections.c.id == connection_id)
+            .values(consent_ack_at=now, consent_version=GRANOLA_NOTICE_VERSION)
+        )
+        # The immutable audit row records who accepted this specific notice.
+        await audit.record(
+            s,
+            "connector.consent_acknowledged",
+            target=("connection", connection_id),
+            details={"provider": row.provider, "notice_version": GRANOLA_NOTICE_VERSION},
+            occurred_at=now,
+        )
+    return _connection_out(await _row(s, connection_id))
+
+
 async def create_connection(
     ctx: WorkspaceContext,
     provider: str,
@@ -1757,9 +1883,9 @@ async def create_connection(
     """A new connection of `provider`, `pending_auth` until its OAuth completes. Its
     `account` is a placeholder (its own id) until the provider names the account (an
     assumption P3-01 checks: docs/plan/p3-02-provider-assumptions.md). UnknownProvider for
-    an unregistered provider; ConsentRequired when its notice was not acknowledged."""
+    an unregistered provider. A pending connection cannot sign in before consent."""
     spec = provider_spec(provider)
-    if spec.consent_notice and not consent_acknowledged:
+    if provider != "granola" and spec.consent_notice and not consent_acknowledged:
         raise ConsentRequired(f"{spec.label} needs its consent notice acknowledged")
     connection_id = uuid7()
     async with session_for(ctx, session) as s:
@@ -1772,9 +1898,10 @@ async def create_connection(
                 account_label=account_label,
                 settings=settings.model_dump(mode="json"),
                 status=ConnectionStatus.pending_auth.value,
-                consent_ack_at=(now or func.now()) if consent_acknowledged else None,
             )
         )
+        if provider == "granola" and consent_acknowledged:
+            return await consent(s, connection_id, now=now or SystemClock().now())
         return _connection_out(await _row(s, connection_id))
 
 
@@ -2060,13 +2187,23 @@ async def fetch_page(
     (`rules.PROVIDER_LIMITS`) has room: a caller over the limit waits (never fails) until
     the oldest request in the window leaves it. The admission and the request happen with
     no await between them, so the window counts request starts."""
+    await wait_for_slot(ctx, connection_id, clock, sleep)
+    return await connector.sync(cursor)
+
+
+async def wait_for_slot(
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    clock: Clock,
+    sleep: Callable[[float], Awaitable[None]],
+) -> None:
+    """Apply the same limit to each individual MCP operation within a page."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id)
     limit = rules.provider_limit(row.provider)
     key = provider_limit_key(row.provider, row.account)
     while (wait := _windows.admit(key, limit.requests, limit.period_s, clock.now())) is not None:
         await sleep(wait)
-    return await connector.sync(cursor)
 
 
 class ItemsIngestedOut(BaseModel):
@@ -2145,6 +2282,8 @@ async def begin_sync(
     (out of retries, DBOS ERROR). Either way it takes the lease over."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id, lock=True)
+        if row.provider == "granola" and row.consent_version != GRANOLA_NOTICE_VERSION:
+            return SyncStart(status="skipped", provider=row.provider)
         if _status(row.status) not in _SYNCABLE:
             return SyncStart(status="skipped", provider=row.provider)
         settings = ConnectionSettings.model_validate(row.settings or {})
@@ -2202,6 +2341,7 @@ async def finish_sync(
     *,
     now: datetime,
     jitter_s: float = 0,
+    reason: str | None = None,
 ) -> ConnectionOut:
     """A sync ended: the status the table gives (`rules.status_after`), the sentence
     Settings shows, the failures in a row and the next sync (backoff after a failure).
@@ -2228,8 +2368,24 @@ async def finish_sync(
                 )
             ),
         }
+        if row.provider == "granola" and outcome == SyncOutcome.transient_error:
+            explanation = reason or "Check the connection and try again"
+            values["last_error"] = values["status_detail"] = (
+                f"Granola MCP check failed. {explanation}."
+            )
         if success:
             values |= {"last_success_at": now, "last_sync_at": now}
+            if row.provider == "granola":
+                n = _TABLES["note"].c
+                count = await s.scalar(
+                    select(func.count())
+                    .select_from(_TABLES["note"])
+                    .where(n.connection_id == connection_id, n.deleted_at.is_(None))
+                )
+                values["test_pending"] = False
+                values["status_detail"] = f"Granola MCP verified. {count} saved meeting notes."
+                if count == 1:
+                    values["status_detail"] = "Granola MCP verified. 1 saved meeting note."
         await s.execute(
             update(_connections).where(_connections.c.id == connection_id).values(**values)
         )
@@ -2257,6 +2413,11 @@ async def due_connections(ctx: WorkspaceContext, *, now: datetime) -> list[UUID]
             .where(
                 _connections.c.deleted_at.is_(None),
                 _framework(),
+                _connections.c.test_pending.is_not(True),
+                or_(
+                    _connections.c.provider != "granola",
+                    _connections.c.consent_version == GRANOLA_NOTICE_VERSION,
+                ),
                 _connections.c.status.in_([status.value for status in _SYNCABLE]),
                 or_(_connections.c.next_sync_at.is_(None), _connections.c.next_sync_at <= now),
             )
@@ -2292,6 +2453,7 @@ async def prepare_oauth(
     stored, is refused (AdapterRejected) before anything is registered or kept."""
     async with tenant_session(ctx) as s:
         row = await _row(s, connection_id)
+    _check_consent(row)
     spec = provider_spec(row.provider)
     if spec.server_url is None:
         raise ValueError(f"{spec.provider} has no MCP server to sign in at")
@@ -2461,7 +2623,12 @@ async def complete_oauth(
             .where(_connections.c.id == connection_id)
             .values(
                 status=ConnectionStatus.ok.value,
-                status_detail=None,
+                test_pending=row.provider == "granola",
+                status_detail=(
+                    "Signed in. Test the connection to import your first notes and start syncing."
+                    if row.provider == "granola"
+                    else None
+                ),
                 failures=0,
                 next_sync_at=None,
             )
@@ -2504,7 +2671,10 @@ async def start_oauth(
     """Enqueues `connect_oauth` for the connection (signing in, or again after
     `auth_required`) with the callback URL and the user who started it (the actor of
     `connector.connected`); the UI polls `authorize_url` for the sign-in page."""
-    connection = await get_connection(ctx, connection_id)
+    async with tenant_session(ctx) as s:
+        row = await _row(s, connection_id)
+        _check_consent(row)
+        connection = _connection_out(row)
     if connection.status == ConnectionStatus.disabled:
         raise NotFound("connections", connection_id)
     workflow_id = f"connect-oauth:{connection_id}:{uuid7()}"

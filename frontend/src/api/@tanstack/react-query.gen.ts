@@ -61,6 +61,7 @@ import {
   calendarOauthStart,
   calendarSelectCalendars,
   calendarSyncNow,
+  connectionsConsent,
   connectionsCreateConnection,
   connectionsDisconnect,
   connectionsGetConnection,
@@ -364,6 +365,9 @@ import type {
   CalendarSyncNowData,
   CalendarSyncNowError,
   CalendarSyncNowResponse,
+  ConnectionsConsentData,
+  ConnectionsConsentError,
+  ConnectionsConsentResponse,
   ConnectionsCreateConnectionData,
   ConnectionsCreateConnectionError,
   ConnectionsCreateConnectionResponse,
@@ -2046,6 +2050,33 @@ export const connectionsUpdateConnectionMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await connectionsUpdateConnection({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+/**
+ * Consent
+ */
+export const connectionsConsentMutation = (
+  options?: Partial<Options<ConnectionsConsentData>>,
+): UseMutationOptions<
+  ConnectionsConsentResponse,
+  ConnectionsConsentError,
+  Options<ConnectionsConsentData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    ConnectionsConsentResponse,
+    ConnectionsConsentError,
+    Options<ConnectionsConsentData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await connectionsConsent({
         ...options,
         ...fnOptions,
         throwOnError: true,

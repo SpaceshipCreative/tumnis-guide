@@ -162,6 +162,9 @@ import type {
   CalendarSyncNowData,
   CalendarSyncNowErrors,
   CalendarSyncNowResponses,
+  ConnectionsConsentData,
+  ConnectionsConsentErrors,
+  ConnectionsConsentResponses,
   ConnectionsCreateConnectionData,
   ConnectionsCreateConnectionErrors,
   ConnectionsCreateConnectionResponses,
@@ -658,6 +661,7 @@ import {
   zCalendarOauthStartResponse,
   zCalendarSelectCalendarsResponse,
   zCalendarSyncNowResponse,
+  zConnectionsConsentResponse,
   zConnectionsCreateConnectionResponse,
   zConnectionsDisconnectResponse,
   zConnectionsGetConnectionResponse,
@@ -1609,6 +1613,27 @@ export const connectionsUpdateConnection = <
       "Content-Type": "application/json",
       ...options.headers,
     },
+  });
+
+/**
+ * Consent
+ */
+export const connectionsConsent = <ThrowOnError extends boolean = false>(
+  options: Options<ConnectionsConsentData, ThrowOnError>,
+): RequestResult<
+  ConnectionsConsentResponses,
+  ConnectionsConsentErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    ConnectionsConsentResponses,
+    ConnectionsConsentErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zConnectionsConsentResponse.parseAsync(data),
+    url: "/v1/connections/{connection_id}/consent",
+    ...options,
   });
 
 /**

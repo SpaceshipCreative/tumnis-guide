@@ -246,6 +246,14 @@ Then, in the app:
 
 ## Connect sources
 
+### Test Granola meeting notes
+
+Run the API and worker with real adapters and set `PUBLIC_BASE_URL` to the browser address that should receive the sign-in callback. Open **Settings → Connections → Connect account**, choose **Granola**, name the connection and pick 1 to 30 days. Try one day first. Read the recording notice and acknowledge it before signing in. Confirm you are using the intended Granola account and active workspace.
+
+**Test connection** performs a real import. It saves summaries, private notes, attendee addresses and extracted actions on your server. It skips transcripts and attachments. After a successful test, the worker syncs every 30 minutes by default. Look under **Messages → Meeting notes** for the imported notes and use **Details** on the connection to adjust the interval or disconnect. This connector is ready for an account test. Its authenticated responses still need verification against Granola.
+
+### Project knowledge
+
 Everything a project knows lives in its knowledge base: documents, notes and links, searched by you and quoted to agents. Files go through a virus scan (ClamAV) before anyone reads them. Docling then reads its text and tables (scanned pages and photos through OCR) in the extract worker, whose image carries Docling's models, so extraction needs no internet access. Notes written in the editor are indexed without Docling.
 
 - **Upload** files in a project's Knowledge section (or drop one on the project's composer), up to 50 MiB each: PDF, Word, Excel, PowerPoint, text, Markdown, CSV, HTML and images (PNG, JPEG, TIFF, WebP).
@@ -323,7 +331,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 
 These are planned but not in this release:
 
-- **Inbox Zero, Granola and chat connectors**, matching what they bring in to your tasks, and proposal runs on it; **Google Docs** as a source. These are deferred: they wait for recorded tests against the real services, and none of them works in this release. Discord is the chosen first chat provider (an ADR, 0014, will record it); today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)). **Settings > Connections**, where these accounts will be connected, synced and signed in again, is in place, but it has no provider to connect yet. Its rules already hold: the sign-in page must use https (otherwise Tumnis says "The sign-in page is not secure (it must use https), so it was not opened."), the other OAuth endpoints must use https or plain http to a LAN address, a connection whose sync stopped half way recovers on the next sync cycle, and a settings save that crosses someone else's edit is refused (409) and the form reloads their version to edit again.
+- **Inbox Zero, chat connectors, automated task matching and proposals, and Google Docs as a source** await tests with live services. Discord is the first planned chat provider. Today Discord already reaches the master agent through its Hermes profile ([Agents](#agents)).
 - **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 

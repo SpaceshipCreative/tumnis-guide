@@ -43,7 +43,7 @@ import contextvars
 import logging
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final
 from uuid import UUID
 
@@ -59,9 +59,15 @@ from tumnis.core.types import SYSTEM_ACTOR
 from tumnis.core.workflows_ops import MAINTENANCE_QUEUE
 from tumnis.modules.integrations import api
 from tumnis.modules.integrations import archive as _archive  # noqa: F401
+from tumnis.modules.integrations.adapters.granola_payloads import GranolaResponseError
+from tumnis.modules.integrations.adapters.mcp_client import McpSource
 from tumnis.modules.integrations.oauth_port import ADAPTER as OAUTH_ADAPTER
 from tumnis.modules.integrations.oauth_port import OAuthPort
-from tumnis.modules.integrations.rules import SyncOutcome
+from tumnis.modules.integrations.rules import (
+    POST_MEETING_OFFSETS,
+    SyncOutcome,
+    post_meeting_schedule,
+)
 
 TICK_SCHEDULE_NAME: Final = "connector-sync-tick"
 TICK_SCHEDULE: Final = "* * * * *"  # plan: the tick runs every minute
@@ -131,10 +137,23 @@ def _oauth_port() -> OAuthPort:
     return _resolved_oauth
 
 
-def _connector(provider: str) -> api.Connector:
+def _connector(provider: str, ctx: WorkspaceContext, conn: UUID, clock: Clock) -> api.Connector:
     if _sources is not None and provider in _sources:
         connector: api.Connector = _sources[provider]
         return connector
+    if provider == "granola" and current_mode() == "real":
+
+        async def token() -> str:
+            await api.wait_for_slot(ctx, conn, clock, _sleep or asyncio.sleep)
+            return await api.access_token(ctx, conn, oauth=_oauth_port(), clock=clock)
+
+        source = McpSource(
+            provider=provider,
+            server_url=api.provider_spec(provider).server_url or "",
+            token=token,
+            policy=_net_policy,
+        )
+        return api.connector_for(provider, source=source, clock=clock)
     return api.connector_for(provider)
 
 
@@ -176,14 +195,16 @@ async def sync_page(
     cursor, stored = await api.sync_position(ctx, conn, scope)
     if stored >= page_no:  # this page committed before a retry of the step
         return {"outcome": "more" if cursor is not None else "done"}
-    connector = _connector(provider)
     clock = _now_clock()
+    connector = _connector(provider, ctx, conn, clock)
     try:
         page = await api.fetch_page(
             ctx, conn, cursor, connector=connector, clock=clock, sleep=_sleep or asyncio.sleep
         )
     except api.ReauthRequired:
         return {"outcome": SyncOutcome.auth_error.value}
+    except GranolaResponseError as exc:
+        return {"outcome": SyncOutcome.transient_error.value, "reason": exc.message}
     except AdapterUnavailable:
         return {"outcome": SyncOutcome.transient_error.value}
     async with tenant_session(ctx) as s:
@@ -195,11 +216,14 @@ async def sync_page(
 
 
 @DBOS.step(name="integrations_sync_finish", **STEP_RETRY)
-async def sync_finish(workspace_id: str, connection_id: str, outcome: str) -> str:
+async def sync_finish(
+    workspace_id: str, connection_id: str, outcome: str, reason: str | None = None
+) -> str:
     finished = await api.finish_sync(
         _ctx(workspace_id),
         UUID(connection_id),
         SyncOutcome(outcome),
+        reason=reason,
         now=_now_clock().now(),
         jitter_s=secrets.randbelow(JITTER_S + 1),
     )
@@ -211,6 +235,7 @@ async def connector_sync(workspace_id: str, connection_id: str) -> dict[str, Any
     started = await sync_begin(workspace_id, connection_id)
     if started["status"] != "ready":
         return {"status": "skipped"}
+    reason: str | None = None
     outcome = SyncOutcome.success.value
     try:
         for scope in started["scopes"]:
@@ -222,10 +247,11 @@ async def connector_sync(workspace_id: str, connection_id: str) -> dict[str, Any
                     break
             if result["outcome"] in {SyncOutcome.transient_error, SyncOutcome.auth_error}:
                 outcome = result["outcome"]
+                reason = result.get("reason")
                 break
     except Exception:  # a step out of retries: the connection must not stay `syncing`
         outcome = SyncOutcome.transient_error.value
-    status = await sync_finish(workspace_id, connection_id, outcome)
+    status = await sync_finish(workspace_id, connection_id, outcome, reason)
     return {"status": status}
 
 
@@ -434,3 +460,77 @@ def schedules() -> list[Any]:
             "queue_name": MAINTENANCE_QUEUE,
         },
     ]
+
+
+GRANOLA_OFFSETS = tuple(int(offset.total_seconds()) for offset in POST_MEETING_OFFSETS)
+
+
+async def schedule_granola(
+    workspace_id: str, calendar_id: UUID, start: datetime, end: datetime
+) -> None:
+    now = _now_clock().now()
+    events = await api.granola_candidates(
+        _ctx(workspace_id),
+        calendar_id,
+        max(start, now - timedelta(seconds=GRANOLA_OFFSETS[-1])),
+        min(end, now + timedelta(days=1)),
+    )
+
+    async def schedule() -> None:
+        for event in events:
+            if (
+                not now - timedelta(seconds=GRANOLA_OFFSETS[-1])
+                <= event.end
+                <= now + timedelta(days=1)
+            ):
+                continue
+            # Sleep outside the bounded sync queue. Only actual pulls take a slot.
+            with SetWorkflowID(f"granola:{event.id}"):
+                await DBOS.start_workflow_async(
+                    granola_after_meeting,
+                    workspace_id,
+                    str(event.id),
+                    event.end.isoformat(),
+                    list(GRANOLA_OFFSETS),
+                )
+
+    await asyncio.get_running_loop().create_task(schedule(), context=contextvars.Context())
+
+
+@DBOS.step(name="granola_missing", **STEP_RETRY)
+async def granola_missing(workspace_id: str, event_id: str, end: str) -> list[str]:
+    faults.killpoint("granola.before_pull")
+    return await api.missing_meeting_notes(
+        _ctx(workspace_id), UUID(event_id), datetime.fromisoformat(end)
+    )
+
+
+@DBOS.step(name="granola_clock")
+async def granola_clock() -> str:
+    return _now_clock().now().isoformat()
+
+
+@DBOS.workflow(name="granola_after_meeting")
+async def granola_after_meeting(
+    workspace_id: str, event_id: str, end: str, offsets: list[int]
+) -> None:
+    times = post_meeting_schedule(
+        datetime.fromisoformat(end), [timedelta(seconds=n) for n in offsets]
+    )
+    for at in times:
+        remaining = (at - datetime.fromisoformat(await granola_clock())).total_seconds()
+        if remaining > 0:
+            await DBOS.sleep_async(remaining)
+        missing = await granola_missing(workspace_id, event_id, end)
+        if not missing:
+            return
+        for conn in missing:
+            with SetEnqueueOptions(
+                deduplication_id=api.sync_dedup_id(conn), duplication_policy="return-existing"
+            ):
+                handle = await DBOS.enqueue_workflow_async(
+                    api.SYNC_QUEUE, connector_sync, workspace_id, conn
+                )
+            await handle.get_result()
+        if not await granola_missing(workspace_id, event_id, end):
+            return

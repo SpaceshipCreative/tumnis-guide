@@ -11,8 +11,10 @@ P3-02: `integrations.oauth` is the OAuth port of MCP providers (`oauth.py` over 
 
 from tumnis.core.adapters.registry import register_adapter
 from tumnis.modules.integrations.adapters.fake import ScriptedConnector
+from tumnis.modules.integrations.adapters.fake_granola import GranolaFake
 from tumnis.modules.integrations.adapters.fake_oauth import RESOURCE, FakeOAuthServer
 from tumnis.modules.integrations.adapters.fake_source import FakeSource
+from tumnis.modules.integrations.adapters.granola import Granola
 from tumnis.modules.integrations.adapters.oauth import McpOAuthClient
 from tumnis.modules.integrations.api import ProviderSpec, register_connector, register_provider
 from tumnis.modules.integrations.oauth_port import ADAPTER as OAUTH_ADAPTER
@@ -22,3 +24,19 @@ register_connector("scripted", "email", real=ScriptedConnector, fake=ScriptedCon
 register_connector("fake", "email", real=FakeSource, fake=FakeSource)
 register_adapter(OAUTH_ADAPTER, port=OAuthPort, real=McpOAuthClient, fake=FakeOAuthServer)
 register_provider(ProviderSpec("fake", "email", "Fake mail", server_url=RESOURCE, fake_only=True))
+register_connector("granola", "notes", real=Granola, fake=GranolaFake)
+register_provider(
+    ProviderSpec(
+        "granola",
+        "notes",
+        "Granola",
+        server_url="https://mcp.granola.ai/mcp",
+        backfill_cap_days=30,
+        consent_notice=(
+            "Granola records and summarizes meetings. Before you connect it, make sure the "
+            "people in your meetings know they may be recorded, as required where you and "
+            "they are. Tumnis will store meeting notes on your server and send parts of "
+            "them to your project agents."
+        ),
+    )
+)

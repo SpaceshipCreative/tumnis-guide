@@ -67,7 +67,6 @@ def _note(body: str) -> dict[str, Any]:
 
 
 @pytest.mark.req("FR-14.3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_edited_note_updates_in_place(
     db: DbUrls, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -85,7 +84,6 @@ async def test_edited_note_updates_in_place(
     assert updated == {"id": first["id"], "action_items": ["Update quote"]}
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_basic_plan_never_calls_paid_tools(clock: FixedClock) -> None:
     """T-P3-04-09"""
     from tumnis.core.adapters.errors import AdapterUnavailable  # noqa: PLC0415
@@ -109,7 +107,6 @@ async def test_basic_plan_never_calls_paid_tools(clock: FixedClock) -> None:
     assert source.calls[-1][0] == "get_account_info"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_periodic_poll_catches_unscheduled_notes(
     db: DbUrls, workspace: WorkspaceHandle, dbos: DBOS, clock: FixedClock
 ) -> None:
@@ -153,7 +150,6 @@ async def _calendar(db: DbUrls, workspace: WorkspaceHandle, clock: FixedClock) -
     return cal, event.id
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_note_pulled_after_meeting_end(
     db: DbUrls,
     workspace: WorkspaceHandle,
@@ -192,7 +188,6 @@ async def test_note_pulled_after_meeting_end(
 
 
 @pytest.mark.req("REL-3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_post_meeting_resumes_after_kill(
     app_db: DbUrls,
     workspace: WorkspaceHandle,

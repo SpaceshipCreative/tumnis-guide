@@ -426,6 +426,15 @@ async def disconnect_connection(ctx: Ctx) -> None:
     response.raise_for_status()
 
 
+async def granola_consent(ctx: Ctx) -> None:
+    made = await ctx.session_client.post(
+        "/v1/connections", json={"provider": "granola", "account_label": "Meetings"}
+    )
+    made.raise_for_status()
+    result = await ctx.session_client.post(f"/v1/connections/{made.json()['id']}/consent")
+    result.raise_for_status()
+
+
 async def stray_oauth_callback(ctx: Ctx) -> None:
     """GET /v1/connections/oauth/callback with a state no sign-in holds (P3-02): 400 and
     `connector.oauth_state_mismatch`."""
@@ -465,6 +474,7 @@ AUDIT_CASES: tuple[AuditCase, ...] = (
     AuditCase("killswitch.off", resume_all, "user"),
     AuditCase("project.paused", pause_project, "user"),
     AuditCase("project.resumed", resume_project, "user"),
+    AuditCase("connector.consent_acknowledged", granola_consent, "user"),
     AuditCase("connector.disconnected", disconnect_connection, "user"),
     AuditCase("connector.oauth_state_mismatch", stray_oauth_callback, "user"),
 )

@@ -888,3 +888,24 @@ def _fake_connector(**deps: Any) -> GoogleCalendar:
 
 
 register_connector(PROVIDER, "calendar", real=_real_connector, fake=_fake_connector)
+
+
+async def _meeting_candidates(
+    s: AsyncSession, start: datetime, end: datetime, connection_id: UUID | None
+) -> list[integrations.EventLite]:
+    """Expose only live timed events to the note importer, never titles or descriptions."""
+    e = _events.c
+    stmt = select(e.id, e.external_id, e.start_at, e.end_at, e.attendees).where(
+        e.deleted_at.is_(None), e.all_day.is_(False), e.start_at < end, e.end_at > start
+    )
+    if connection_id is not None:
+        stmt = stmt.where(e.connection_id == connection_id)
+    return [
+        integrations.EventLite(
+            row.id, row.external_id, row.start_at, row.end_at, tuple(row.attendees)
+        )
+        for row in await s.execute(stmt)
+    ]
+
+
+integrations.register_calendar_events(_meeting_candidates)

@@ -9382,6 +9382,66 @@ export type ConnectionsUpdateConnectionResponses = {
 export type ConnectionsUpdateConnectionResponse =
   ConnectionsUpdateConnectionResponses[keyof ConnectionsUpdateConnectionResponses];
 
+export type ConnectionsConsentData = {
+  body?: never;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: string;
+  };
+  query?: never;
+  url: "/v1/connections/{connection_id}/consent";
+};
+
+export type ConnectionsConsentErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type ConnectionsConsentError =
+  ConnectionsConsentErrors[keyof ConnectionsConsentErrors];
+
+export type ConnectionsConsentResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConnectionOut;
+};
+
+export type ConnectionsConsentResponse =
+  ConnectionsConsentResponses[keyof ConnectionsConsentResponses];
+
 export type ConnectionsStartOauthData = {
   body?: never;
   path: {

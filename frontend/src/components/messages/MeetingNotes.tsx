@@ -253,8 +253,16 @@ export function MeetingNotes({ timezone }: { timezone: string }) {
           <Icon name="calendar" className="mb-1 size-8 text-accent" />
           <h2 className="font-semibold">No meeting notes yet</h2>
           <p className={HINT}>
-            This view shows meetings already saved in Tumnis. Live sync with
-            Granola isn’t connected.
+            Meeting notes appear here after a successful import. Manage Granola
+            in{" "}
+            <Link
+              to="/settings/$section"
+              params={{ section: "connections" }}
+              className="font-medium text-accent underline"
+            >
+              Settings → Connections
+            </Link>
+            .
           </p>
         </div>
       ) : (

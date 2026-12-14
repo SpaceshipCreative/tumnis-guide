@@ -3782,6 +3782,15 @@ export const zConnectionsUpdateConnectionPath = z.object({
  */
 export const zConnectionsUpdateConnectionResponse = zConnectionOut;
 
+export const zConnectionsConsentPath = z.object({
+  connection_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zConnectionsConsentResponse = zConnectionOut;
+
 export const zConnectionsStartOauthPath = z.object({
   connection_id: z.uuid(),
 });

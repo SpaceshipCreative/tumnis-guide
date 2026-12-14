@@ -23,7 +23,6 @@ async def token() -> str:
 @pytest.mark.contract
 @pytest.mark.wp("P3-04")
 @pytest.mark.req("FR-14.4", "FR-14.9")
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_discover_inputs_and_read_mcp_text_with_pagination() -> None:
     """T-P3-04-14"""
     calls: list[str] = []

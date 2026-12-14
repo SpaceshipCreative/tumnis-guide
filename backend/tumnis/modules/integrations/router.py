@@ -208,6 +208,12 @@ async def disconnect(
     return Response(status_code=204)
 
 
+@router.post("/connections/{connection_id}/consent", tags=["connections"])
+@route_policy(WRITE)
+async def consent(connection_id: UUID, request: Request, session: SessionDep) -> api.ConnectionOut:
+    return await api.consent(session, connection_id, now=_clock(request).now())
+
+
 @router.post("/connections/{connection_id}/oauth/start", status_code=202, tags=["connections"])
 @route_policy(
     RoutePolicy(
@@ -219,7 +225,10 @@ async def disconnect(
 async def start_oauth(
     connection_id: UUID, request: Request, ctx: Session
 ) -> api.ConnectionsOAuthStart:
-    return await api.start_oauth(ctx, connection_id, base_url=_base_url(request))
+    try:
+        return await api.start_oauth(ctx, connection_id, base_url=_base_url(request))
+    except api.ConsentRequired as exc:
+        raise ProblemError(422, "consent_required", str(exc)) from None
 
 
 @router.get("/connections/{connection_id}/oauth/url", tags=["connections"])

@@ -531,6 +531,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
 | Daily communication digest (P3-19) | Planning owns the session-only `GET /v1/communication-digest`, `CommunicationDigest` and `digest_calendar`. It uses `tasks.api.due_client_work` and `projects.api.client_directory`. `CommunicationSummary` and `DailyDigest` share `useCommunicationDigest` and `replyStatusLabels`. The digest and project Inbox reuse `ReminderDetails` and `DueDate`. The Messages search parameter `digest` accepts `all`, `promises` and `check-ins`. |
 | Pre-meeting briefs (P3-20) | Planning owns `meeting_candidates`, `MeetingProject`, `MeetingBrief`, `MeetingMaterial` and the session-only `GET /v1/plan/meetings/{event_id}/brief`. The day calendar supports `include_event_ids`. Sources include knowledge's `BriefSource` and tasks' `ReviewExcerpt` and `ClientPromise`. The calendar strip and project week share `MeetingBriefButton`, `MeetingBriefDialog` and `MeetingSources`. A project Inbox link with `#request-{id}` opens the corresponding client request. |
+| Granola MCP (P3-04) | `integrations_0009` adds `connections.consent_version`, `connections.test_pending` and `notes.event_id`. Integrations owns `POST /v1/connections/{connection_id}/consent`, `connector.consent_acknowledged`, `register_calendar_events`, `granola_after_meeting`, `Granola` and `GranolaFake`. `McpSource.inputs` exposes allow-listed input schemas. A first manual sync through the existing sync endpoint enables scheduled imports on success. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -15464,18 +15465,18 @@ uv run pytest tests/meta/test_mcp_parity.py -q
 
 **Goal.** Pull each Granola note soon after its meeting ends, plus a periodic poll, into canonical Notes with extracted action items and a link to the matching calendar Event, respecting the Basic plan's 30-day window, and show a recording-consent notice that must be acknowledged before the connection is made.
 
-**Scope.** In: Granola client and mapper, action-item extraction, note-to-event linking rule, the post-meeting pull workflow, the periodic poll, consent notice. Out: project matching (P3-06 uses the linked event and attendees), transcripts (off by default, a per-connection setting).
+**Scope.** In: Granola client and mapper, action-item extraction, note-to-event linking rule, the post-meeting pull workflow, the periodic poll, consent notice. Out: project matching (P3-06 uses the linked event and attendees), transcripts and attachments.
 
 **Files**
 
 | Path | Change | Purpose |
 | --- | --- | --- |
-| `backend/tumnis/modules/integrations/adapters/granola/{client,mapper,connector,fake}.py` | new | Allow-list `get_account_info`, `list_meetings`, `get_meetings`, `get_meeting_transcript` (only when enabled) |
+| `backend/tumnis/modules/integrations/adapters/{granola,granola_payloads,fake_granola}.py` | new | Allow-list `get_account_info`, `list_meetings`, `get_meetings` |
 | `backend/tumnis/modules/integrations/rules.py` | edit | `extract_action_items`, `link_note_to_event`, `granola_window_start`, `post_meeting_schedule` |
 | `backend/tumnis/modules/integrations/workflows.py` | edit | `granola_after_meeting` workflow; subscriber on `calendar.synced` |
 | `backend/tumnis/modules/integrations/events.py` | edit | Subscriber registration |
-| `frontend/src/components/settings/connections/GranolaConsent.tsx` | new | Notice and acknowledgement |
-| `backend/tumnis/modules/integrations/tests/recordings/granola/*.json` | edit | `expected` blocks |
+| `frontend/src/components/settings/connections/{ConnectWizard,Connections,ConnectionDetail}.tsx` | edit | Notice, acknowledgement and initial import |
+| `backend/tumnis/modules/integrations/tests/recordings/granola/*.json` | new | Synthetic mapping examples pending P3-01 |
 
 **Interfaces**
 
@@ -15519,11 +15520,13 @@ def post_meeting_schedule(event_end: datetime, offsets: Sequence[timedelta] = PO
 
 ```python
 class GranolaCursor(Cursor):
-    since: datetime                 # newest meeting start seen minus 1 day overlap (notes are edited after meetings)
-    plan: Literal["basic", "paid", "unknown"] = "unknown"   # from get_account_info or tool availability
+    since: datetime                 # newest meeting start minus one day, bounded by the initial window
+    account: str                    # digest of the account and active workspace
+    page: str | None = None         # provider continuation while paging
+    newest: datetime | None = None  # highest meeting start seen across those pages
 ```
 
-Consent: `POST /v1/connections` for `provider="granola"` stores the connection in `pending_auth`; `POST /v1/connections/{id}/oauth/start` returns 422 `consent_required` unless `POST /v1/connections/{id}/consent` was called, which records `consent_ack_at`, the acknowledging user and the notice version, and writes audit `connector.consent_acknowledged`.
+Granola connections start in `pending_auth`. The wizard can acknowledge the recording notice in the create request. For a connection created without consent, `POST /v1/connections/{id}/consent` records it. Until then OAuth start returns 422 `consent_required`. Both paths record the actor and notice version. After sign-in the worker waits for a successful manual test before scheduling imports. The [account test notes](plan/p3-02-provider-assumptions.md) cover the conservative 30-day limit and open questions.
 
 Notice text (v1, stored with a version number): "Granola records and summarizes meetings. Before you connect it, make sure the people in your meetings know they may be recorded, as required where you and they are. Tumnis will store meeting notes on your server and send parts of them to your project agents."
 
@@ -15532,17 +15535,19 @@ Notice text (v1, stored with a version number): "Granola records and summarizes 
 | ID | Location :: name | Layer | Proves | Req |
 | --- | --- | --- | --- | --- |
 | T-P3-04-01 | `backend/tumnis/modules/integrations/tests/contract/test_granola_mapper.py::test_recordings_map_to_notes` | contract | Each recording maps to its expected Notes with attendees, body and taint | Integrations: Granola |
-| T-P3-04-02 | `backend/tumnis/modules/integrations/tests/unit/test_action_items.py::test_extracts_items_from_known_headings` | unit | Table of Markdown inputs to items, owners and due hints | Integrations: Granola |
-| T-P3-04-03 | `backend/tumnis/modules/integrations/tests/unit/test_action_items.py::test_no_heading_means_no_items` | unit | `note_without_action_items` yields `[]`, never guesses | Integrations: Granola |
-| T-P3-04-04 | `backend/tumnis/modules/integrations/tests/unit/test_note_event_link.py::test_links_by_time_overlap_and_attendees` | unit | Table: overlapping with shared attendees links; back-to-back meetings pick the right one; low overlap returns None | Integrations: Granola |
-| T-P3-04-05 | `backend/tumnis/modules/integrations/tests/unit/test_note_event_link.py::test_link_is_order_independent` | unit | Hypothesis: shuffling events never changes the result | Integrations: Granola |
+| T-P3-04-02 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_extracts_items_from_known_headings` | unit | Table of Markdown inputs to items, owners and due hints | Integrations: Granola |
+| T-P3-04-03 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_no_heading_means_no_items` | unit | `note_without_action_items` yields `[]`, never guesses | Integrations: Granola |
+| T-P3-04-04 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_links_by_time_overlap_and_attendees` | unit | Table: overlapping with shared attendees links; back-to-back meetings pick the right one; low overlap returns None | Integrations: Granola |
+| T-P3-04-05 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_link_is_order_independent` | unit | Hypothesis: shuffling events never changes the result | Integrations: Granola |
 | T-P3-04-06 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_note_pulled_after_meeting_end` | integration | `calendar.synced` with an ended event schedules a pull at end + 5 min; the note arrives on the first attempt that finds it | Integrations: Granola |
 | T-P3-04-07 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_periodic_poll_catches_unscheduled_notes` | integration | A note with no calendar event arrives on the 30-minute poll | Integrations: Granola |
-| T-P3-04-08 | `backend/tumnis/modules/integrations/tests/unit/test_rules.py::test_basic_plan_window_is_30_days` | unit | Basic and unknown clamp to 30 days even when backfill is 90 | Integrations: Granola |
+| T-P3-04-08 | `backend/tumnis/modules/integrations/tests/unit/test_granola_rules.py::test_basic_plan_window_is_30_days` | unit | Basic and unknown clamp to 30 days even when backfill is 90 | Integrations: Granola |
 | T-P3-04-09 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_basic_plan_never_calls_paid_tools` | integration | On Basic no call to transcript or folder tools | Integrations: Granola |
 | T-P3-04-10 | `backend/tumnis/modules/integrations/tests/integration/test_granola_consent.py::test_oauth_start_requires_consent` | integration | 422 `consent_required` before acknowledgement; audit row after | SAAS-2 |
 | T-P3-04-11 | `frontend/src/components/settings/connections/GranolaConsent.test.tsx::[P3-04][SAAS-2] notice blocks connect until acknowledged` | frontend | Connect button disabled until the checkbox; notice shown on the connection card | SAAS-2 |
 | T-P3-04-12 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_edited_note_updates_in_place` | integration | Same meeting with changed notes updates the Note and keeps one row | FR-14.3 |
+| T-P3-04-13 | `backend/tumnis/modules/integrations/tests/integration/test_granola_sync.py::test_post_meeting_resumes_after_kill` | integration | The worker resumes a post-meeting pull after a crash | REL-3 |
+| T-P3-04-14 | `backend/tumnis/modules/integrations/tests/contract/test_granola_mcp.py::test_discover_inputs_and_read_mcp_text_with_pagination` | contract | SDK tool discovery, read-only operations, paging and field filtering with synthetic MCP responses | FR-14.4, FR-14.9 |
 
 - T-P3-04-06: fixtures `dbos`, settings override `granola_post_meeting_offsets = (1 s, 2 s, 4 s, 8 s)` (timeouts are durations, not `FixedClock` time, R-30), fake Granola that returns the note only from its second `list_meetings` call. Given an event that ended just now, when `calendar.synced` fires, then the first attempt finds nothing, the second finds the note, the workflow stops, and one Note exists with `event_id` set. A unit test on `post_meeting_schedule` covers the default offsets (end + 5, 15, 45, 120 minutes).
 - T-P3-04-09: fake Granola raises if any tool outside `get_account_info`, `list_meetings`, `get_meetings` is called while `plan == "basic"`.
@@ -15552,14 +15557,14 @@ Notice text (v1, stored with a version number): "Granola records and summarizes 
 2. T-P3-04-04, 05 red: `link_note_to_event`; green.
 3. T-P3-04-08 red: `granola_window_start`; green.
 4. T-P3-04-01 red: mapper per recording; green.
-5. T-P3-04-12, 09 red: connector `sync` with cursor and plan detection; green.
+5. T-P3-04-12, 09 red: connector `sync` with cursor and conservative account limits; green.
 6. T-P3-04-07 red: default cadence 30 minutes through P3-02's tick; green.
 7. T-P3-04-06 red: `granola_after_meeting` workflow using durable `DBOS.sleep` between attempts, started by a `calendar.synced` subscriber for events with at least one attendee besides the user; dedup ID `granola:<event_id>`; green.
 8. T-P3-04-10, 11 red: consent endpoint, gate and UI; green.
 
 **Implementation notes**
-- Granola's tools on the Basic plan: `list_meetings`, `get_meetings`, `get_account_info`; `get_meeting_transcript` and folder tools are paid-only ([Granola MCP help](https://docs.granola.ai/help-center/sharing/integrations/mcp)). Transcripts are not fetched unless the connection setting `fetch_transcripts` is on (plan default off), which keeps stored text to the minimum (Data flow rule 6).
-- Detect the plan from `get_account_info` if it reports one, else from a failed paid-tool call recorded in P3-01; store it on the cursor.
+- Use only `get_account_info`, `list_meetings` and `get_meetings` from the [Granola MCP tools](https://docs.granola.ai/help-center/sharing/integrations/mcp). No transcript, attachment or workspace change tools are enabled.
+- Apply the Basic 30-day maximum to every account until P3-01 confirms the account fields and plan. A test must never invoke paid tools to determine the plan.
 - The post-meeting workflow sleeps durably (`DBOS.sleep`), so a restart does not lose the schedule ([DBOS workflow tutorial](https://docs.dbos.dev/python/tutorials/workflow-tutorial), verify against the pinned version).
 - Notes change after the meeting (users edit summaries); the 1-day overlap on the cursor re-reads recent notes and the upsert updates in place. Action items are re-extracted; P3-07 dedupes proposals against what was already proposed from the same note.
 - The event link helps P3-06 match the project by the event's attendees and title; the link is advisory and stored on the Note, not a hard foreign key.

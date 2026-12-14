@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { ConnectionOut, ProviderOut } from "../../../api/types.gen";
+import { dialogKeyDown } from "../../../lib/focusTrap";
 import { useWrite } from "../../../lib/fetch";
 import { DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_TITLE } from "../../common/ui";
 import { BUTTON, ERROR, HINT, INPUT, LABEL, SECONDARY } from "../styles";
@@ -113,7 +114,10 @@ export function ConnectWizard({
         aria-labelledby={titleId}
         className={DIALOG_PANEL}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && step === "form") onClose();
+          if (step === "form")
+            dialogKeyDown(event, () => {
+              onClose();
+            });
         }}
       >
         <h3 id={titleId} className={DIALOG_TITLE}>
@@ -132,7 +136,7 @@ export function ConnectWizard({
         ) : (
           provider && (
             <form
-              className="flex min-w-0 flex-col gap-3"
+              className="flex min-w-0 flex-col gap-2 sm:gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!ready) return;
@@ -149,6 +153,15 @@ export function ConnectWizard({
                 className={INPUT}
                 value={provider.provider}
                 onChange={(e) => {
+                  const next = list.find((p) => p.provider === e.target.value);
+                  setBackfill(
+                    String(
+                      Math.min(
+                        DEFAULT_BACKFILL_DAYS,
+                        next?.backfill_cap_days ?? MAX_BACKFILL_DAYS,
+                      ),
+                    ),
+                  );
                   setProviderName(e.target.value);
                   setConsent(false);
                 }}
@@ -164,6 +177,12 @@ export function ConnectWizard({
                   <p className="text-sm [overflow-wrap:anywhere]">
                     {provider.consent_notice}
                   </p>
+                  {provider.provider === "granola" && (
+                    <p className={HINT}>
+                      Read-only MCP imports summaries, private notes, attendees
+                      and actions. No transcripts or attachments.
+                    </p>
+                  )}
                   <label
                     htmlFor={ids.consent}
                     className="flex min-h-11 items-center gap-2 text-sm"
@@ -188,7 +207,11 @@ export function ConnectWizard({
                 id={ids.label}
                 className={INPUT}
                 maxLength={120}
-                placeholder="Work mail"
+                placeholder={
+                  provider.provider === "granola"
+                    ? "Work meetings"
+                    : "Work mail"
+                }
                 value={label}
                 onChange={(e) => {
                   setLabel(e.target.value);
@@ -209,13 +232,16 @@ export function ConnectWizard({
                   setBackfill(e.target.value);
                 }}
               />
-              <p className={HINT}>Up to {cap} days.</p>
+              <p className={HINT}>
+                Up to {cap} days.
+                {provider.provider === "granola" && " Try 1 day first."}
+              </p>
               {error && (
                 <p role="alert" className={ERROR}>
                   {error}
                 </p>
               )}
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="sticky -bottom-5 -mx-1 -mb-3 flex flex-wrap justify-end gap-2 bg-surface px-1 pt-2 pb-3">
                 <button
                   type="button"
                   className={SECONDARY}

@@ -24,7 +24,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 @pytest.mark.wp("P3-04")
 @pytest.mark.req("SAAS-2", "FR-14.4")
-@pytest.mark.xfail(strict=True, reason="spec:P3-04")
 async def test_oauth_start_requires_consent(  # noqa: PLR0917
     session_client: SessionClient,
     db: DbUrls,

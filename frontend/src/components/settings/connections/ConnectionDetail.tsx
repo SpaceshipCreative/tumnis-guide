@@ -29,6 +29,8 @@ function nextSyncText(connection: ConnectionOut): string {
     connection.status === "pending_auth"
   )
     return "Syncing waits until you sign in.";
+  if (connection.provider === "granola" && !connection.last_success_at)
+    return "Automatic sync starts after your first successful test.";
   if (!connection.next_sync_at) return "Next sync: as soon as possible.";
   return `Next sync ${relativeTime(new Date(connection.next_sync_at))}.`;
 }
@@ -132,13 +134,14 @@ export function ConnectionDetail({
     );
   }
 
+  const cap = connection.provider === "granola" ? 30 : MAX_BACKFILL_DAYS;
   const backfillDays = Number(backfill);
   const everyMin = every.trim() === "" ? null : Number(every);
   const valid =
     label.trim() !== "" &&
     Number.isInteger(backfillDays) &&
     backfillDays >= 1 &&
-    backfillDays <= MAX_BACKFILL_DAYS &&
+    backfillDays <= cap &&
     (everyMin === null ||
       (Number.isInteger(everyMin) &&
         everyMin >= 1 &&
@@ -189,7 +192,7 @@ export function ConnectionDetail({
           type="number"
           inputMode="numeric"
           min={1}
-          max={MAX_BACKFILL_DAYS}
+          max={cap}
           value={backfill}
           onChange={(e) => {
             setBackfill(e.target.value);

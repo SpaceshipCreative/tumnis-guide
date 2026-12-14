@@ -33,6 +33,8 @@ class Connection(TenantBase, Base):
     last_success_at: Mapped[datetime | None]
     next_sync_at: Mapped[datetime | None]
     consent_ack_at: Mapped[datetime | None]
+    consent_version: Mapped[int | None]
+    test_pending: Mapped[bool | None]
     failures: Mapped[int] = mapped_column(server_default=text("0"))
 
 
@@ -120,6 +122,7 @@ class Note(CanonicalColumns, TenantBase, Base):
     body_text: Mapped[str | None]
     action_items: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     event_external_id: Mapped[str | None]
+    event_id: Mapped[UUID | None]
 
 
 class Artifact(CanonicalColumns, TenantBase, Base):
