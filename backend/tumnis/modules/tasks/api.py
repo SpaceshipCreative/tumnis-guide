@@ -1094,6 +1094,10 @@ async def create_task(  # the task, plus where it came from
     less for the person (`rules.stuck_step_refusal`: 422 `stuck_step_too_long` or
     `stuck_step_parent`, 409 `stuck_step_taken`)."""
     await _require_project(s, data.project_id)
+    items = [await _context_item(s, item_id) for item_id in dict.fromkeys(context_item_ids)]
+    for item in items:
+        if item.purged or await integrations.context_item_project(s, item) != data.project_id:
+            raise NotFound("context_items", item.id)
     stuck = None if run_id is None else await _stuck_scope(s, run_id, data)
     if run_id is not None:
         for counter in _run_task_counter:
@@ -1104,7 +1108,6 @@ async def create_task(  # the task, plus where it came from
     if data.parent_id is not None:
         parent = await _check_parent(s, data.parent_id, data.project_id)
         sources.append(rules.TaintSource("parent_task", parent["id"], tainted=parent["tainted"]))
-    items = [await _context_item(s, item_id) for item_id in dict.fromkeys(context_item_ids)]
     sources += [rules.TaintSource("context_item", i.id, tainted=i.tainted) for i in items]
     kind = actor_kind(actor)
     values = data.model_dump(exclude={"schema_version"})
@@ -3882,6 +3885,8 @@ async def review_bulk(
     s: AsyncSession, actor: ActorRef, batch: ProposalBatch, *, now: datetime
 ) -> ReviewedProposals:
     """Lock in a consistent order, check the full selection, then decide it atomically."""
+    if batch.project_id is not None:
+        await _require_project(s, batch.project_id)
     r = _proposal_reviews.c
     wanted = set(batch.ids or []) | set(batch.exclude)
     source = r.payload["source_key"].astext == batch.source_key

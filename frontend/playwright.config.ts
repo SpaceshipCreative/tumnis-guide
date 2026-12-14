@@ -2,19 +2,20 @@ import { existsSync } from "node:fs";
 
 import { defineConfig } from "@playwright/test";
 
-// The compose.test stack arrives with P0-04. Until the file exists, and whenever
-// E2E_BASE_URL points at a running app, Playwright starts no web server; the
-// P0-02 harness spec needs none.
+// The GitHub e2e job has built the test image and started the phone stack.
+// Run the laptop project against its own Compose project and seed database.
+// Local sessions and the performance job still share one stack, serially.
 const COMPOSE_TEST = "../deploy/compose.test.yaml";
 const startStack = !process.env.E2E_BASE_URL && existsSync(COMPOSE_TEST);
+
+const parallel = process.env.GITHUB_JOB === "e2e" && !!process.env.E2E_BASE_URL;
+const laptopURL = "http://localhost:18328";
 
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
-  // One compose.test stack serves every test and each test resets it (seededApp),
-  // so tests run one at a time (P0-13: a reset also clears the seed user's used
-  // TOTP step, which a parallel sign-in with the same code would otherwise replay).
-  workers: 1,
+  // Each seed reset invalidates other sessions on that stack.
+  workers: parallel ? 2 : 1,
   forbidOnly: !!process.env.CI,
   // A flaky test is a broken test (operating rule 12).
   retries: 0,
@@ -36,6 +37,7 @@ export default defineConfig({
   projects: [
     {
       name: "phone",
+      workers: 1,
       use: {
         browserName: "chromium",
         viewport: { width: 375, height: 812 },
@@ -46,15 +48,28 @@ export default defineConfig({
     },
     {
       name: "laptop",
-      use: { browserName: "chromium", viewport: { width: 1280, height: 800 } },
+      workers: 1,
+      use: {
+        ...(parallel ? { baseURL: laptopURL } : {}),
+        browserName: "chromium",
+        viewport: { width: 1280, height: 800 },
+      },
     },
   ],
-  ...(startStack && {
-    webServer: {
-      command: `docker compose -f ${COMPOSE_TEST} up --wait`,
-      url: "http://localhost:8080/health/ready",
-      reuseExistingServer: !process.env.CI,
-      timeout: 180_000,
-    },
-  }),
+  ...(parallel
+    ? {
+        webServer: {
+          command: `TUMNIS_TEST_PORT=18328 docker compose -p tumnis-e2e-laptop -f ${COMPOSE_TEST} up --no-build`,
+          url: laptopURL + "/health/ready",
+          timeout: 120_000,
+        },
+      }
+    : startStack && {
+        webServer: {
+          command: `docker compose -f ${COMPOSE_TEST} up --wait`,
+          url: "http://localhost:8080/health/ready",
+          reuseExistingServer: !process.env.CI,
+          timeout: 180_000,
+        },
+      }),
 });
