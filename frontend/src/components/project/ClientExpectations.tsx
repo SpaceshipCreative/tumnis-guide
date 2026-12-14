@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { tasksListClientExpectationsInfiniteOptions } from "../../api/@tanstack/react-query.gen";
 import type { ClientExpectationOut } from "../../api/types.gen";
+import { retryDelay, retryRateLimited } from "../../lib/retry";
 import { Card } from "../common/Card";
 import { Icon } from "../common/icons";
 import {
@@ -144,6 +145,10 @@ export function ClientExpectations({
     initialPageParam: { path },
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchOnMount: "always",
+    // Preserve the usual single read retry and honor Retry-After during reload bursts.
+    retry: (failureCount, error) =>
+      failureCount < 1 || retryRateLimited(failureCount, error),
+    retryDelay,
   });
   // A meeting brief can link to a request beyond the first page. The router's
   // initial hash scroll runs before those rows exist. Follow it once on load.

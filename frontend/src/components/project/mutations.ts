@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ProjectOut } from "../../api/types.gen";
 import { zDocumentDto, zProjectOut, zTaskOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
+import { retryDelay, retryRateLimited } from "../../lib/retry";
 import {
   invalidateTaskViews,
   invalidateMeetingViews,
@@ -299,6 +300,8 @@ export interface ProjectPatchVars {
 /** `PATCH /v1/projects/{id}` with the version read; a conflict shows the server's copy. */
 export function useUpdateProject() {
   return useWrite<ProjectPatchVars, ProjectOut>({
+    retry: retryRateLimited,
+    retryDelay,
     mutationFn: async (v) => {
       const project = await apiWrite({
         kind: "update",
