@@ -1,0 +1,107 @@
+{
+  "point": "project_match",
+  "inputs": {
+    "kind": "email",
+    "body_head": "Send a proof?",
+    "sender_email": "jo@example.org",
+    "subject": "Re: Fwd: Proof",
+    "sender_name": "Jo",
+    "thread_subject": "Proof",
+    "participants": [
+      "jo@example.org",
+      "me@example.com"
+    ],
+    "projects": [
+      {
+        "name": "Acme",
+        "domains": [
+          "example.org"
+        ]
+      }
+    ]
+  },
+  "exchanges": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You answer one classification question about the state you are given. Reply with exactly one of the allowed answers and nothing else."
+          },
+          {
+            "role": "user",
+            "content": "Question: Which project does this item belong to? Compare the sender, participants, subject and body with each project's name, client, goal, domains, people and keywords. Unknown: no project fits, or the item does not say enough to tell.\nAllowed answers:\n- p01: {\"domains\": [\"example.org\"], \"name\": \"Acme\"}\n- unknown: No project fits, or the item does not say enough to tell.\nState (JSON): {\"body_head\":\"Send a proof?\",\"kind\":\"email\",\"participants\":[\"jo@example.org\",\"me@example.com\"],\"sender_email\":\"jo@example.org\",\"sender_name\":\"Jo\",\"subject\":\"Re: Fwd: Proof\",\"thread_subject\":\"Proof\"}\nAllowed answers, exactly one of: p01, unknown"
+          }
+        ],
+        "n": 5,
+        "temperature": 0.7,
+        "max_tokens": 8,
+        "structured_outputs": {
+          "choice": [
+            "p01",
+            "unknown"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-synthetic",
+          "object": "chat.completion",
+          "created": 1773057600,
+          "model": "served-model",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "p01"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 1,
+              "message": {
+                "role": "assistant",
+                "content": "p01"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 2,
+              "message": {
+                "role": "assistant",
+                "content": "p01"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 3,
+              "message": {
+                "role": "assistant",
+                "content": "p01"
+              },
+              "finish_reason": "stop"
+            },
+            {
+              "index": 4,
+              "message": {
+                "role": "assistant",
+                "content": "p01"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 200,
+            "completion_tokens": 5,
+            "total_tokens": 205
+          }
+        }
+      }
+    }
+  ],
+  "recorded_at": null,
+  "synthetic": true,
+  "notes": "Synthetic decision for the invented proof request. No provider was contacted."
+}

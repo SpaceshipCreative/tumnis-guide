@@ -1,0 +1,76 @@
+{
+  "point": "duplicate",
+  "inputs": {
+    "proposal_title": "Print",
+    "proposal_first_action": "proof",
+    "candidates": [
+      {
+        "title": "Print proof"
+      },
+      {
+        "title": "Print cover proof"
+      }
+    ]
+  },
+  "request": {
+    "state": {
+      "proposal_title": "Print",
+      "proposal_first_action": "proof",
+      "candidates": [
+        {
+          "title": "Print proof"
+        },
+        {
+          "title": "Print cover proof"
+        }
+      ]
+    },
+    "model": "jev-1.13.0",
+    "questions": {
+      "dup_1": {
+        "type": "noul",
+        "instructions": "Candidate 1 in `candidates` describes the same work as the proposal (`proposal_title`, `proposal_first_action`).",
+        "criteria": {
+          "true": "Same work: doing one would complete the other.",
+          "false": "Different work."
+        }
+      },
+      "dup_2": {
+        "type": "noul",
+        "instructions": "Candidate 2 in `candidates` describes the same work as the proposal (`proposal_title`, `proposal_first_action`).",
+        "criteria": {
+          "true": "Same work: doing one would complete the other.",
+          "false": "Different work."
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "x-typesafe-request-id": "req_synthetic_triage_duplicate"
+    },
+    "body": {
+      "model": "jev-1.13.0",
+      "usage": {
+        "input_tokens": 219,
+        "output_tokens": 2
+      },
+      "answers": {
+        "dup_1": {
+          "type": "noul",
+          "noul": 0.92
+        },
+        "dup_2": {
+          "type": "noul",
+          "noul": 0.8
+        }
+      }
+    }
+  },
+  "latency_ms": 205,
+  "recorded_at": null,
+  "sdk_version": "0.7.2",
+  "synthetic": true,
+  "notes": "Synthetic decision for the invented proof request. No provider was contacted."
+}

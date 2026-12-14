@@ -1,0 +1,52 @@
+{
+  "point": "actionability",
+  "inputs": {
+    "kind": "email",
+    "body_head": "Send a proof?",
+    "sender_email": "jo@example.org",
+    "subject": "Re: Fwd: Proof"
+  },
+  "request": {
+    "state": {
+      "kind": "email",
+      "sender_email": "jo@example.org",
+      "subject": "Re: Fwd: Proof",
+      "body_head": "Send a proof?"
+    },
+    "model": "jev-1.13.0",
+    "questions": {
+      "actionable": {
+        "type": "noul",
+        "instructions": "This item asks the user to do or decide something, or records a commitment.",
+        "criteria": {
+          "true": "It asks the user to do or decide something, or records a commitment.",
+          "false": "It is informational: nothing is asked of the user and nothing is promised."
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "x-typesafe-request-id": "req_synthetic_triage_actionability"
+    },
+    "body": {
+      "model": "jev-1.13.0",
+      "usage": {
+        "input_tokens": 139,
+        "output_tokens": 1
+      },
+      "answers": {
+        "actionable": {
+          "type": "noul",
+          "noul": 0.96
+        }
+      }
+    }
+  },
+  "latency_ms": 190,
+  "recorded_at": null,
+  "sdk_version": "0.7.2",
+  "synthetic": true,
+  "notes": "Synthetic decision for the invented proof request. No provider was contacted."
+}

@@ -45,14 +45,12 @@ def route(
 
 @pytest.mark.req("FR-14.8")
 @pytest.mark.parametrize("row", TABLE)
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 def test_route_table(row: dict[str, Any]) -> None:
     """T-P3-06-01"""
     assert route(**{k: v for k, v in row.items() if k != "route"}) == row["route"]
 
 
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 @given(
     choice=st.sampled_from([None, "unknown", "p01"]),
     confidence=probabilities,
@@ -77,7 +75,6 @@ def test_route_is_total(**case: Any) -> None:
 
 
 @pytest.mark.req("FR-11.4")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 @given(
     confidence=st.floats(0, 1, exclude_max=True),
     deleted=st.booleans(),

@@ -372,3 +372,135 @@ def mail_labels(labels: list[str], sender: str | None, mailbox: str) -> list[str
 def mail_search_start(start: datetime, newest: datetime) -> datetime:
     """Re-read recent mail for late indexing, bounded by the initial backfill."""
     return max(start, newest - timedelta(minutes=10))
+
+
+# Communication triage (P3-06). Both bands come from the provider's effective
+# threshold. A calibrated no band may be narrower than the symmetric default.
+class TriageRoute(StrEnum):
+    proposal_run = "proposal_run"
+    context_only = "context_only"
+    review_project = "review_project"
+    review_actionable = "review_actionable"
+    duplicate_item = "duplicate_item"
+    skip = "skip"
+
+
+@dataclass(frozen=True)
+class ProjectMatch:
+    choice: str
+    confidence: float
+
+
+@dataclass(frozen=True)
+class TriageInputs:
+    already_triaged_route: TriageRoute | None
+    deleted: bool
+    match: ProjectMatch | None
+    match_threshold: float
+    project_archived: bool
+    project_paused: bool
+    actionable: float | None
+    actionable_threshold: float
+    from_self_only: bool
+    no_threshold: float | None = None
+
+
+def route_item(i: TriageInputs) -> TriageRoute:  # noqa: PLR0911  # first applicable row wins
+    if i.deleted:
+        return TriageRoute.skip
+    if i.already_triaged_route is not None:
+        return TriageRoute.duplicate_item
+    if i.match is None or i.match.choice == "unknown" or i.match.confidence < i.match_threshold:
+        return TriageRoute.review_project
+    if i.project_archived:
+        return TriageRoute.skip
+    if i.from_self_only:
+        return TriageRoute.context_only
+    if i.actionable is None:
+        return TriageRoute.review_actionable
+    if i.actionable >= i.actionable_threshold:
+        return TriageRoute.review_actionable if i.project_paused else TriageRoute.proposal_run
+    no = i.no_threshold if i.no_threshold is not None else 1 - i.actionable_threshold
+    return TriageRoute.context_only if i.actionable <= no else TriageRoute.review_actionable
+
+
+@dataclass(frozen=True)
+class CanonicalItem:
+    kind: str
+    sender_email: str | None = None
+    sender_name: str | None = None
+    subject: str | None = None
+    thread_subject: str | None = None
+    participants: tuple[str, ...] = ()
+    body: str = ""
+
+
+@dataclass(frozen=True)
+class ProjectLite:
+    id: UUID
+    name: str
+    local_only: bool
+    domains: tuple[str, ...] = ()
+    people: tuple[str, ...] = ()
+    client: str | None = None
+    goal: str | None = None
+    archived: bool = False
+
+    def option(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"name": self.name[:120]}
+        if self.client:
+            data["client"] = self.client[:120]
+        if self.goal:
+            data["goal"] = self.goal[:200]
+        if self.domains:
+            data["domains"] = list(self.domains[:10])
+        if self.people:
+            data["people"] = list(self.people[:10])
+        return data
+
+
+def actionability_inputs(item: CanonicalItem) -> dict[str, Any]:
+    result = {"kind": item.kind, "body_head": item.body[:2000]}
+    if item.sender_email:
+        result["sender_email"] = item.sender_email[:254]
+    if item.subject:
+        result["subject"] = item.subject[:300]
+    return result
+
+
+def match_inputs(item: CanonicalItem) -> dict[str, Any]:
+    result = actionability_inputs(item)
+    if item.sender_name:
+        result["sender_name"] = item.sender_name[:200]
+    if item.thread_subject:
+        result["thread_subject"] = item.thread_subject[:300]
+    result["participants"] = [p[:254] for p in item.participants[:20]]
+    return result
+
+
+def _linked(item: CanonicalItem, project: ProjectLite) -> bool:
+    for address in (item.sender_email or "", *item.participants):
+        email = address.strip().casefold()
+        if email and email in project.people:
+            return True
+        if "@" in email and email.rsplit("@", 1)[1] in project.domains:
+            return True
+    return False
+
+
+def local_only_hint(item: CanonicalItem, projects: Iterable[ProjectLite]) -> UUID | None:
+    """Inspect every address before capping the provider's participant list."""
+    return next((p.id for p in projects if p.local_only and _linked(item, p)), None)
+
+
+MAX_MATCH_OPTIONS: Final = 254
+
+
+def match_options(
+    item: CanonicalItem, projects: list[ProjectLite], *, local: bool
+) -> list[ProjectLite]:
+    """Keep even the names of private projects out of hosted Choice options."""
+    options = [p for p in projects if not p.archived and (local or not p.local_only)]
+    if len(options) > MAX_MATCH_OPTIONS:  # the last Choice option is reserved for unknown
+        return sorted(options, key=lambda p: not _linked(item, p))[:50]
+    return options

@@ -10,7 +10,6 @@ import pytest
 
 @pytest.mark.req("FR-11.4", "FR-14.8")
 @pytest.mark.wp("P3-06")
-@pytest.mark.xfail(strict=True, reason="spec:P3-06")
 def test_inputs_use_only_catalogue_fields() -> None:
     """T-P3-06-07"""
     rules = import_module("tumnis.modules.integrations.rules")
