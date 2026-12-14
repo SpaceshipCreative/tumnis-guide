@@ -161,6 +161,12 @@ SPECS: Final[Mapping[str, Spec]] = {
         target="thread",
         text="Could you personally review and sign off on our launch budget by Friday?",
     ),
+    "proposals_repeated_email": ProposalSpec(
+        title="Updated proof deadline",
+        target="thread",
+        text="As we discussed on the call, please send the print proof by 2026-03-19 instead.",
+        open_title="Send the print proof",
+    ),
     "proposals_meeting_dedupe": ProposalSpec(
         title="Launch check-in",
         target="note",
