@@ -45,6 +45,8 @@ See [P3-17's implementation contract](../IMPLEMENTATION-PLAN-DETAILED.md#p3-17--
 
 ## 2 · Waiting for client
 
+See the [P3-18 interface and tests](../IMPLEMENTATION-PLAN-DETAILED.md#p3-18--waiting-for-client).
+
 In a project Inbox, record **Waiting for client** against an existing follow-up or a new request. Capture the contact, expected response, date requested, next check-in and optional task and source. Store these as project-scoped expectations in the tasks module. A promise to a client and a request to that client can coexist on the same task.
 
 - Offer **Received**, **Check later** and **Cancel**. Preserve the original request date when the next check-in changes. Show age in days and the next date. Resolving one expectation leaves other expectations and the task unchanged.

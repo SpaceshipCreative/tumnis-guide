@@ -528,6 +528,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Project clients (P3-15) | Expand revisions `projects_0003` (`project_links.name`) and `tasks_0012` (`tasks.client_contact`). Optional `ProjectLinkIn.name`, `TaskOut.client_contact`, `ClientMessage` and `FollowUpIn`. Signed-in project routes `GET /v1/projects/{project_id}/client-messages` and `POST /v1/projects/{project_id}/follow-ups`. |
 | Workspace Messages (P3-16) | `integrations_0008` adds `message_reads`. Signed-in endpoints under `/v1/messages` provide the list, `/unread-count`, `/{message_id}` text and `POST /{message_id}/read`. Live entity `message` invalidates the count and feeds. The `/messages` route and project Inbox share the message reader. `message.read_changed` signals a change without content. `GET /v1/meeting-notes` and `GET /v1/meeting-notes/{note_id}` show existing notes, refreshed by live entity `meeting_note`. |
 | Meeting follow-ups (P3-17) | `tasks_0013` adds `task_context_items.meeting_action_id`. Optional `MeetingDetails.follow_up` carries `MeetingFollowUp` with eligible contacts and `MeetingAction` records. `FollowUpIn.meeting` takes `MeetingActionRef`. `integrations.api.register_meeting_tasks` registers a batched task lookup. |
+| Waiting for client (P3-18) | `tasks_0014` adds `client_expectations`. The tasks API owns `ClientExpectationCreate`, `ClientExpectationChange` and `ClientExpectationOut`. Writes emit `client_expectation.changed` v1 and refresh the project Inbox. |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -16094,13 +16095,30 @@ cd .. && uv run --project backend python -m profiles.harness run --cases 'propos
 
 **Verification.** The note lock serializes concurrent confirmations for the same source through the request's existing transaction. Use [PostgreSQL row locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) and [SQLAlchemy Select.with_for_update](https://docs.sqlalchemy.org/en/21/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update). The owner module resolves task links in one page-wide query. Live refresh and [mutation invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations) keep the project Inbox and meeting view consistent.
 
-#### P3-18 to P3-21 · Communication backlog
+#### P3-18 · Waiting for client
+
+**Goal.** In the project Inbox, show what a client owes us alongside what we promised. Link a request to a follow-up for the same client or create a standalone reminder. A person explicitly records receipt. No outbound messages or automatic closure.
+
+**Interface.** Session-only `GET` and `POST /v1/projects/{project_id}/client-expectations` and `PATCH /v1/projects/{project_id}/client-expectations/{expectation_id}`. The paginated list shows waiting requests ordered by check-in, request date and ID. Creation takes `contact`, `expected_response`, `requested_on`, `check_in_on`, an optional `task_id` and an optional HTTPS `source_url` held as a project ContextItem. Both dates are local calendar dates. The original request must have happened, and the first check-in can already be overdue.
+
+The PATCH takes `version` and `action`. Only `check_later` takes a date, strictly later than the current check-in and no earlier than today. `receive` and `cancel` close only that request. Preserve the contact and original date after client removal. A trashed task has no navigation target. Reject cross-project references and dormant projects with 404. An outdated version returns 409 `stale_version`, and a closed request returns 409 `expectation_closed`. Both writes use idempotency keys. The event carries only the project and expectation IDs alongside its schema version.
+
+**Red first, then remove markers in order**
+
+| ID | File | Behavior and implementation |
+| --- | --- | --- |
+| T-P3-18-01 | `tasks/tests/unit/test_client_expectations.py` | Pure rules in `tasks/rules.py` enforce date ordering, rescheduling and terminal states. |
+| T-P3-18-02 | `tasks/tests/integration/test_client_expectations.py` | Exercise tenant rows, project and client checks, linked tasks and sources, two clients, replay, stale edits, removal, archiving, paging and outbox events. Regenerate schemas and the client. |
+| T-P3-18-03 | `frontend/e2e/client-expectations.spec.ts` | Exercise the complete Inbox journey on phone and laptop, including reload, dates, source, receipt, cancellation and an unchanged follow-up. |
+
+Use the existing [versioned writer](../backend/tumnis/core/versioning.py), [tenant migration helper](../backend/tumnis/core/migration_helpers.py), [PostgreSQL foreign key actions](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK) and [TanStack Query invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations). Verify an unrelated message does not change an expectation. Thread suggestions depend on a verified mail connector.
+
+#### P3-19 to P3-21 · Communication backlog
 
 The [communication plan](plan/communication.md) gives the user journeys, surfaces, privacy rules and acceptance scenarios. These are planning entries. Add the detailed interface and numbered test matrix for each before the corresponding red branch.
 
 | WP | Deliverable | First acceptance scenario |
 | --- | --- | --- |
-| P3-18 | Client expectations and check-in dates in the project Inbox | Receiving artwork closes its reminder while the proof task stays open. |
 | P3-19 | An in-app, workspace-local communication digest | Due work rolls over at local midnight even without a mailbox. Offline reply data is labelled. |
 | P3-20 | Sourced brief from a calendar event | An attendee shared by two projects cannot silently pull either project's private context. |
 | P3-21 | Link commitments across verified sources | Approve a single task with both note and thread attached. A conflicting due date prompts a decision. |
