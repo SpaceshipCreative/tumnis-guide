@@ -532,6 +532,9 @@ import type {
   TasksGetColumnsData,
   TasksGetColumnsErrors,
   TasksGetColumnsResponses,
+  TasksGetCommitmentsData,
+  TasksGetCommitmentsErrors,
+  TasksGetCommitmentsResponses,
   TasksGetRecurrenceData,
   TasksGetRecurrenceErrors,
   TasksGetRecurrenceResponses,
@@ -798,6 +801,7 @@ import {
   zTasksDeleteRecurrenceResponse,
   zTasksGetBoardResponse,
   zTasksGetColumnsResponse,
+  zTasksGetCommitmentsResponse,
   zTasksGetRecurrenceResponse,
   zTasksGetReviewCountResponse,
   zTasksGetTaskContextItemsResponse,
@@ -4482,6 +4486,29 @@ export const tasksUndoProposals = <ThrowOnError extends boolean = false>(
       "Content-Type": "application/json",
       ...options.headers,
     },
+  });
+
+/**
+ * Get Commitments
+ *
+ * Compare an open proposal with existing work in its project.
+ */
+export const tasksGetCommitments = <ThrowOnError extends boolean = false>(
+  options: Options<TasksGetCommitmentsData, ThrowOnError>,
+): RequestResult<
+  TasksGetCommitmentsResponses,
+  TasksGetCommitmentsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    TasksGetCommitmentsResponses,
+    TasksGetCommitmentsErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zTasksGetCommitmentsResponse.parseAsync(data),
+    url: "/v1/review/{id}/commitments",
+    ...options,
   });
 
 /**

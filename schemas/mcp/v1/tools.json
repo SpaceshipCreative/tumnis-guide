@@ -664,6 +664,19 @@
               ],
               "title": "Decided By"
             },
+            "due_on": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Due On"
+            },
             "duplicate_of_task_id": {
               "anyOf": [
                 {

@@ -8,7 +8,6 @@ import pytest
 
 @pytest.mark.wp("P3-21")
 @pytest.mark.req("FR-14.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-21")
 def test_evidence_priority_and_explicit_deadline_choice() -> None:
     """T-P3-21-03"""
     rules = import_module("tumnis.modules.tasks.rules")

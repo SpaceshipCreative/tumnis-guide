@@ -879,6 +879,27 @@ export const zKnowledgeHit = z.object({
 export const zLabel = z.enum(["human", "ai", "hybrid"]);
 
 /**
+ * CommitmentCandidate
+ */
+export const zCommitmentCandidate = z.object({
+  client_contact: z.string().nullable(),
+  due_on: z.iso.date().nullable(),
+  id: z.uuid(),
+  label: zLabel.nullable(),
+  reason: z.enum(["source", "suggested", "title", "contact", "other"]),
+  title: z.string(),
+  version: z.int(),
+});
+
+/**
+ * CommitmentOptions
+ */
+export const zCommitmentOptions = z.object({
+  contact: z.string().nullable(),
+  items: z.array(zCommitmentCandidate),
+});
+
+/**
  * LastDeployOut
  */
 export const zLastDeployOut = z.object({
@@ -1651,6 +1672,17 @@ export const zProposalBatch = z.object({
 });
 
 /**
+ * ProposalLinkUndo
+ *
+ * Only the changes made to the existing task by this decision.
+ */
+export const zProposalLinkUndo = z.object({
+  added: z.boolean(),
+  changed_date: z.boolean(),
+  previous_due_on: z.iso.date().nullable(),
+});
+
+/**
  * ProposalOut
  */
 export const zProposalOut = z.object({
@@ -1661,6 +1693,7 @@ export const zProposalOut = z.object({
   context_item_id: z.uuid(),
   decided_at: z.iso.datetime().nullable(),
   decided_by: z.string().nullable(),
+  due_on: z.iso.date().nullish(),
   duplicate_of_task_id: z.uuid().nullable(),
   duplicate_prob: z.number().nullable(),
   estimate_minutes: z.int().nullish(),
@@ -5026,6 +5059,15 @@ export const zTasksUndoProposalsBody = zProposalUndo;
  * Successful Response
  */
 export const zTasksUndoProposalsResponse = zReviewedProposals;
+
+export const zTasksGetCommitmentsPath = z.object({
+  id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zTasksGetCommitmentsResponse = zCommitmentOptions;
 
 export const zTasksDecideReviewBody = zDecideIn;
 

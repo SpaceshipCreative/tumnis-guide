@@ -22,7 +22,7 @@ import secrets
 import weakref
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Final, Literal, Protocol
 from urllib.parse import urlencode
@@ -3395,12 +3395,129 @@ async def check_duplicates(proposal: ProposalDraft, project_id: UUID) -> list[Du
 _proposals: Table = Proposal.__table__  # type: ignore[assignment]
 
 
+class CommitmentSource(BaseModel):
+    contact: str | None
+    context_ids: list[UUID]
+    version: int
+    revision: str
+
+
+async def _commitment_aliases(
+    s: AsyncSession, kind: str, target_id: UUID, project_id: UUID, *, lock: bool
+) -> list[UUID]:
+    """The same canonical item may have both project-owned and task-owned links."""
+    c = _context.c
+    links = (
+        select(c.id, c.owner_type, c.owner_id)
+        .where(
+            c.target_type == kind,
+            c.target_id == target_id,
+            c.deleted_at.is_(None),
+            c.target_purged_at.is_(None),
+        )
+        .order_by(c.id)
+    )
+    ids = []
+    for link in await s.execute(links.with_for_update() if lock else links):
+        if link.owner_type == "proposal":
+            p = _proposals.c
+            owner = await s.scalar(
+                select(p.project_id).where(p.id == link.owner_id, p.deleted_at.is_(None))
+            )
+        else:
+            owner = await _owner_project(s, link.owner_type, link.owner_id)
+        if owner == project_id:
+            ids.append(link.id)
+    return ids
+
+
+async def commitment_source(
+    s: AsyncSession, context_item_id: UUID, project_id: UUID, *, lock: bool = False
+) -> CommitmentSource:
+    """Resolve evidence at the time of review. Lock the target before its links
+    in the same order as retention. Recheck ownership even on a previously valid id."""
+    c = _context.c
+    ref = (
+        await s.execute(
+            select(c.target_type, c.target_id).where(
+                c.id == context_item_id,
+                c.target_type.in_(("message", "thread", "note")),
+                c.deleted_at.is_(None),
+                c.target_purged_at.is_(None),
+            )
+        )
+    ).first()
+    if ref is None:
+        raise NotFound("context_items", context_item_id)
+    kind, target_id = ref
+    table = _TABLES[kind]
+    t = table.c
+    cols = [t.version, t.connection_id, t.content_hash]
+    if kind == "note":
+        cols.append(t.attendees)
+    canonical = (
+        select(*cols)
+        .join(_connections, t.connection_id == _connections.c.id)
+        .where(t.id == target_id, t.deleted_at.is_(None), _connections.c.deleted_at.is_(None))
+    )
+    source = (await s.execute(canonical.with_for_update(of=table) if lock else canonical)).first()
+    if source is None:
+        raise NotFound("context_items", context_item_id)
+    ids = await _commitment_aliases(s, kind, target_id, project_id, lock=lock)
+    if context_item_id not in ids:
+        raise NotFound("context_items", context_item_id)
+    accounts = _connections.c
+    own = await s.execute(
+        select(accounts.account, accounts.settings["extra"]["mailbox"].astext).where(
+            accounts.deleted_at.is_(None),
+            or_(accounts.id == source.connection_id, accounts.kind == "email"),
+        )
+    )
+    revision = hashlib.sha256(target_id.bytes + source.content_hash)
+    if kind == "note":
+        addresses = source.attendees
+    else:
+        m = _TABLES["message"].c
+        messages = (
+            select(m.id, m.content_hash, m.from_addr, m.labels)
+            .where(
+                m.thread_id == target_id if kind == "thread" else m.id == target_id,
+                m.connection_id == source.connection_id,
+                m.deleted_at.is_(None),
+            )
+            .order_by(m.id)
+        )
+        addresses = []
+        for msg in await s.execute(messages.with_for_update() if lock else messages):
+            if kind == "thread":
+                # Editing an older email can leave the parent row untouched.
+                # Canonical hashes exclude the sync timestamp.
+                revision.update(msg.id.bytes + msg.content_hash)
+            if not any(label.lower() in rules.NON_INCOMING for label in msg.labels):
+                addresses.append(msg.from_addr)
+    return CommitmentSource(
+        version=source.version,
+        revision=revision.hexdigest(),
+        context_ids=ids,
+        contact=rules.commitment_contact(addresses, (a for row in own for a in row if a)),
+    )
+
+
 class ProposalFields(BaseModel):
     title: str
     label: Literal["ai", "human", "hybrid"]
     first_action: str
     estimate_minutes: int | None = None
     acceptance_criteria: str | None = None
+    due_on: date | None = None
+
+
+class ProposalLinkUndo(BaseModel):
+    """Only the changes made to the existing task by this decision."""
+
+    added: bool
+    previous_due_on: date | None
+    changed_date: bool
 
 
 class ProposalOut(ProposalFields):
@@ -3416,6 +3533,7 @@ class ProposalOut(ProposalFields):
     tainted: bool
     accepted_task_id: UUID | None
     accepted_task_version: int | None
+    link_undo: ProposalLinkUndo | None = Field(default=None, exclude=True, repr=False)
     decided_by: str | None
     decided_at: datetime | None
     version: int
@@ -3580,6 +3698,7 @@ async def decide_proposal(
     fields: ProposalFields,
     task_id: UUID | None,
     task_version: int | None,
+    link_undo: ProposalLinkUndo | None = None,
 ) -> None:
     """Commit the decision alongside the review row and, on acceptance, the new task."""
     status = rules.proposal_status(
@@ -3604,6 +3723,7 @@ async def decide_proposal(
             "status": status,
             "accepted_task_id": task_id,
             "accepted_task_version": task_version,
+            "link_undo": link_undo.model_dump(mode="json") if link_undo is not None else None,
             "decided_by": actor,
             "decided_at": now,
         },
@@ -3625,6 +3745,7 @@ async def reopen_proposal(
             "status": "pending",
             "accepted_task_id": None,
             "accepted_task_version": None,
+            "link_undo": None,
             "decided_by": None,
             "decided_at": None,
         },

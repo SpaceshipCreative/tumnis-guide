@@ -309,11 +309,13 @@ export function ReviewList({
 
   const failed = (error: Error) => {
     setMessage(
-      error instanceof ConflictError
-        ? "That item changed elsewhere; the queue is up to date now."
-        : error instanceof ApiError
-          ? (error.problem.detail ?? error.message)
-          : "That did not work.",
+      error instanceof ConflictError && error.problem.code === "source_changed"
+        ? "The source changed. Review the latest request before linking or accepting."
+        : error instanceof ConflictError
+          ? "That item changed elsewhere; the queue is up to date now."
+          : error instanceof ApiError
+            ? (error.problem.detail ?? error.message)
+            : "That did not work.",
     );
     setMode("idle");
   };
@@ -399,10 +401,22 @@ export function ReviewList({
         return send(version, crypto.randomUUID());
       }
     },
-    onSuccess: (row, { action }) => {
-      finish([row], action);
+    onSuccess: (row, { action, payload }) => {
+      finish([row], payload?.link ? "link" : action);
     },
-    onError: failed,
+    onError: (error, { payload }) => {
+      failed(error);
+      if (
+        payload?.link &&
+        error instanceof ApiError &&
+        error.problem.code !== "source_changed" &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        setMessage(
+          "The task or request changed. Choose Link existing again to review the current details.",
+        );
+      }
+    },
     onSettled: () => {
       void invalidateReviewReads(queryClient);
     },
@@ -462,6 +476,8 @@ export function ReviewList({
       cards.current.get(item.id)?.focus();
       return;
     }
+    // Linking never shares the queue's Enter or group shortcuts.
+    if (mode === "link") return;
     // Keys act on the focused card itself, never on a button or field inside it.
     if (event.target !== cards.current.get(item.id) || isTyping(event.target)) {
       return;
@@ -598,6 +614,8 @@ export function ReviewList({
         onMode={(next) => {
           setFocusedId(item.id);
           setMode(next);
+          if (next === "idle" && mode === "link")
+            cards.current.get(item.id)?.focus();
         }}
         onDecide={(decision) => {
           run(item, decision);
@@ -700,7 +718,7 @@ export function ReviewList({
             <ProposalGroup
               group={group}
               selected={selected}
-              busy={busy}
+              busy={busy || mode === "link"}
               timeZone={workspace.data?.timezone ?? deviceTimeZone()}
               onBulk={(action, selection) => {
                 decideGroup(group, action, selection);

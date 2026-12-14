@@ -852,6 +852,51 @@ export type CommentOut = {
 };
 
 /**
+ * CommitmentCandidate
+ */
+export type CommitmentCandidate = {
+  /**
+   * Client Contact
+   */
+  client_contact: string | null;
+  /**
+   * Due On
+   */
+  due_on: string | null;
+  /**
+   * Id
+   */
+  id: string;
+  label: Label | null;
+  /**
+   * Reason
+   */
+  reason: "source" | "suggested" | "title" | "contact" | "other";
+  /**
+   * Title
+   */
+  title: string;
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
+ * CommitmentOptions
+ */
+export type CommitmentOptions = {
+  /**
+   * Contact
+   */
+  contact: string | null;
+  /**
+   * Items
+   */
+  items: Array<CommitmentCandidate>;
+};
+
+/**
  * CommunicationDigest
  */
 export type CommunicationDigest = {
@@ -4407,6 +4452,26 @@ export type ProposalBatch = {
 };
 
 /**
+ * ProposalLinkUndo
+ *
+ * Only the changes made to the existing task by this decision.
+ */
+export type ProposalLinkUndo = {
+  /**
+   * Added
+   */
+  added: boolean;
+  /**
+   * Changed Date
+   */
+  changed_date: boolean;
+  /**
+   * Previous Due On
+   */
+  previous_due_on: string | null;
+};
+
+/**
  * ProposalOut
  */
 export type ProposalOut = {
@@ -4438,6 +4503,10 @@ export type ProposalOut = {
    * Decided By
    */
   decided_by: string | null;
+  /**
+   * Due On
+   */
+  due_on?: string | null;
   /**
    * Duplicate Of Task Id
    */
@@ -16849,6 +16918,66 @@ export type TasksUndoProposalsResponses = {
 
 export type TasksUndoProposalsResponse =
   TasksUndoProposalsResponses[keyof TasksUndoProposalsResponses];
+
+export type TasksGetCommitmentsData = {
+  body?: never;
+  path: {
+    /**
+     * Id
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/v1/review/{id}/commitments";
+};
+
+export type TasksGetCommitmentsErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type TasksGetCommitmentsError =
+  TasksGetCommitmentsErrors[keyof TasksGetCommitmentsErrors];
+
+export type TasksGetCommitmentsResponses = {
+  /**
+   * Successful Response
+   */
+  200: CommitmentOptions;
+};
+
+export type TasksGetCommitmentsResponse =
+  TasksGetCommitmentsResponses[keyof TasksGetCommitmentsResponses];
 
 export type TasksDecideReviewData = {
   body: DecideIn;

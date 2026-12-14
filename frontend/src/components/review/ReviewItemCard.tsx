@@ -7,6 +7,7 @@
 import { useId, useState, type Ref } from "react";
 
 import { ContextItemPanel } from "../task/ContextItemPanel";
+import { LinkCommitment, deadline } from "./LinkCommitment";
 import { ProposalForm } from "./ProposalForm";
 import { ProjectAnswer } from "./ProjectAnswer";
 import type { ReviewItemOut } from "../../api/types.gen";
@@ -31,7 +32,8 @@ import {
   type Editor,
 } from "./slots";
 
-export type Mode = "idle" | "edit" | "answer" | "snooze" | "reject" | "context";
+export type Mode =
+  "idle" | "edit" | "answer" | "snooze" | "reject" | "context" | "link";
 export type Action = DecideAction["action"];
 export type SnoozeKey = "1" | "3" | "t";
 
@@ -269,6 +271,13 @@ export function ReviewItemCard({
         }
       >
         <p className="text-sm text-muted">{slot.summary(item)}</p>
+        {item.kind === "proposal" &&
+          mode !== "link" &&
+          typeof item.payload.due_on === "string" && (
+            <p className="text-sm font-medium">
+              Proposed deadline · {deadline(item.payload.due_on)}
+            </p>
+          )}
         {selection && typeof item.payload.duplicate_of_task_id === "string" && (
           <p className={`${badge("warning", { wrap: true })} self-start`}>
             Looks like{" "}
@@ -340,6 +349,18 @@ export function ReviewItemCard({
                   : (slot.actionWords?.[action] ?? actionText(action))}
               </button>
             ))}
+            {item.kind === "proposal" && offered.includes("edit") && (
+              <button
+                type="button"
+                className={BUTTON_SECONDARY}
+                disabled={busy}
+                onClick={() => {
+                  onMode("link");
+                }}
+              >
+                Link existing
+              </button>
+            )}
             {canOpen(item) && (
               <button
                 type="button"
@@ -356,6 +377,16 @@ export function ReviewItemCard({
           </div>
         )}
 
+        {mode === "link" && item.kind === "proposal" && (
+          <LinkCommitment
+            item={item}
+            busy={busy}
+            onDecide={onDecide}
+            onCancel={() => {
+              onMode("idle");
+            }}
+          />
+        )}
         {mode === "context" &&
           typeof item.payload.context_item_id === "string" && (
             <ContextItemPanel id={item.payload.context_item_id} />

@@ -640,6 +640,13 @@ async def list_review_kinds() -> ReviewKindsOut:
     )
 
 
+@router.get("/review/{id}/commitments")
+@route_policy(SESSION_READ)
+async def get_commitments(id: UUID, session: SessionDep) -> api.CommitmentOptions:
+    """Compare an open proposal with existing work in its project."""
+    return await api.get_commitments(session, id)
+
+
 @router.post("/review/bulk")
 @route_policy(DECIDE)
 async def review_bulk(
