@@ -91,6 +91,7 @@ export const LIVE_MAP: Record<
       // P1-17: a project item's knowledge write marks its project changed (the Knowledge
       // rail); a workspace item's sends `knowledge` instead (below).
       "knowledgeListDocuments",
+      "knowledgeGetDocument",
       "knowledgeGetQuota",
       "knowledgeSearch",
     ],
@@ -174,7 +175,7 @@ export const LIVE_MAP: Record<
   // its message carries the document id, and every knowledge list, search and quota
   // includes the workspace items, so they all refresh.
   knowledge: {
-    details: [],
+    details: ["knowledgeGetDocument"],
     lists: [
       "planningGetMeetingBrief",
       "knowledgeListDocuments",
@@ -235,9 +236,7 @@ export const NOT_LIVE = [
   "knowledgeListObsidianVaults",
   "knowledgeGetObsidianVault",
   "knowledgeGetObsidianPreview",
-  // An upload's status is polled until extraction settles (P1-16; no document live message
-  // yet), and a file is a download, never a cached query.
-  "knowledgeGetDocument",
+  // A file is a download, never a cached query.
   "knowledgeGetFile",
   // A document's versions are read on demand when its history is opened (P1-17).
   "knowledgeListVersions",

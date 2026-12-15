@@ -177,23 +177,21 @@ test("[P5-07][FR-15.3][FR-3.9] T-P5-07-05 Ctrl+K finds passages while the task r
   }
 });
 
-test.fails(
-  "[P5-07][FR-15.3] T-P5-07-06 a synced document opens read-only with a safe source link and a way back",
-  async () => {
-    results();
-    const { user } = await renderRoute(
-      `/search?q=revisions&scope=knowledge&document=${note.id}`,
-    );
-    expect(
-      await screen.findByRole("heading", { name: note.title }),
-    ).toBeVisible();
-    expect(screen.getByText("Two rounds of revisions.")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: /Open in source/i }),
-    ).toHaveAttribute("href", note.provider_url);
-    expect(screen.queryByRole("textbox")).toBeNull();
-    await user.click(screen.getByRole("link", { name: /Back to search/i }));
-    expect(await screen.findByRole("searchbox")).toHaveValue("revisions");
-    expect(screen.getByRole("radio", { name: "Knowledge" })).toBeChecked();
-  },
-);
+test("[P5-07][FR-15.3] T-P5-07-06 a synced document opens read-only with a safe source link and a way back", async () => {
+  results();
+  const { user } = await renderRoute(
+    `/search?q=revisions&scope=knowledge&document=${note.id}`,
+  );
+  expect(
+    await screen.findByRole("heading", { name: note.title }),
+  ).toBeVisible();
+  expect(screen.getByText("Two rounds of revisions.")).toBeVisible();
+  expect(screen.getByRole("link", { name: /Open in source/i })).toHaveAttribute(
+    "href",
+    note.provider_url,
+  );
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(screen.getByRole("link", { name: /Back to search/i }));
+  expect(await screen.findByRole("searchbox")).toHaveValue("revisions");
+  expect(screen.getByRole("radio", { name: "Knowledge" })).toBeChecked();
+});
