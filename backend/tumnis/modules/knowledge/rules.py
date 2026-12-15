@@ -886,3 +886,37 @@ def may_delete(
 def trash_dir(p: WritePolicy) -> str:
     """`.tumnis/trash/` in a Tumnis-made folder; `Tumnis/.trash/` in an existing one."""
     return ".tumnis/trash/" if p.mode == "tumnis_made" else f"{p.tumnis_subdir}.trash/"
+
+
+# --- Google Drive linked sources (P3-11, FR-15.9) ---------------------------------------------
+
+# https://developers.google.com/workspace/drive/api/guides/ref-export-formats
+EXPORT_MIME: Final[Mapping[str, str]] = {
+    "application/vnd.google-apps.document": "text/markdown",
+    "application/vnd.google-apps.spreadsheet": (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ),
+    "application/vnd.google-apps.presentation": "text/plain",
+}
+
+
+def export_mime_for(mime_type: str) -> str | None:
+    """XLSX retains every tab. Non-Workspace files need a different download path."""
+    return EXPORT_MIME.get(mime_type)
+
+
+def drive_trust(meta: Mapping[str, object], connected_emails: set[str]) -> Trust:
+    """Only a verifiable connected owner confers trust. Shared drives omit owners."""
+    connected = {email.casefold() for email in connected_emails if email}
+    owners = meta.get("owners")
+    if isinstance(owners, list):
+        for owner in owners:
+            address = owner.get("emailAddress") if isinstance(owner, dict) else None
+            if isinstance(address, str) and address.casefold() in connected:
+                return "trusted"
+    return "untrusted"
+
+
+def folder_mode_allowed(deployment_mode: str) -> bool:
+    """Only an explicitly self-hosted deployment can request restricted read access."""
+    return deployment_mode == "self-hosted"

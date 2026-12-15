@@ -10,12 +10,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tumnis.core.tenancy import tenant_session
+from tumnis.core.tenancy import WorkspaceContext, tenant_session
+from tumnis.core.types import ActorRef
 from tumnis.modules.calendar import api
 from tumnis.modules.calendar.adapters.port import CalendarInfo, TokenSet
 from tumnis.modules.calendar.rules import READONLY_SCOPES
 from tumnis.modules.calendar.tests.integration._calendar import (
     ACCOUNTS,
+    all_rows,
     connect,
     refresh_token,
     wait_for_workflows,
@@ -28,9 +30,9 @@ if TYPE_CHECKING:
     from dbos import DBOSClient
 
     from tests._auth import SessionClient
+    from tests._pg import DbUrls
     from tests.fixtures import WorkspaceHandle
     from tumnis.core.clock import FixedClock
-    from tumnis.core.tenancy import WorkspaceContext
     from tumnis.modules.calendar.adapters.fake import FakeGoogleCalendar
 
 pytestmark = [
@@ -65,7 +67,6 @@ async def _callback(
     assert workflow.status == "SUCCESS"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_drive_consent_preserves_calendar_selection_and_refresh_token(  # noqa: PLR0917
     session_client: SessionClient,
     dbos_client: DBOSClient,
@@ -98,7 +99,6 @@ async def test_drive_consent_preserves_calendar_selection_and_refresh_token(  # 
     ("account", "requested", "returned"),
     [("b", FILE, COMBINED), ("a", FOLDER, COMBINED), ("a", FILE, FILE)],
 )
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_wrong_account_or_partial_grant_leaves_existing_credentials_intact(  # noqa: PLR0917
     session_client: SessionClient,
     dbos_client: DBOSClient,
@@ -134,7 +134,6 @@ async def _expiring(ctx: WorkspaceContext, clock: FixedClock) -> UUID:
     return cid
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_overlapping_drive_refreshes_keep_scope_and_rotate_once(
     google: FakeGoogleCalendar, oauth_client: None, workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -160,7 +159,6 @@ async def test_overlapping_drive_refreshes_keep_scope_and_rotate_once(
     assert stored["scope"] == COMBINED
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_revoked_google_refresh_marks_account_needing_new_consent(
     google: FakeGoogleCalendar, oauth_client: None, workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -173,7 +171,6 @@ async def test_revoked_google_refresh_marks_account_needing_new_consent(
     assert await api.account_status(ctx, cid) == "needs_reauth"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_drive_consent_state_cannot_be_consumed_by_an_mcp_callback(
     oauth_client: None, workspace: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -187,3 +184,54 @@ async def test_drive_consent_state_cannot_be_consumed_by_an_mcp_callback(
     assert accepted.outcome == "mismatch"
     declined = await api.accept_callback(ctx, state=state, code=None, now=clock.now())
     assert declined.outcome == "declined"
+
+
+async def test_drive_calls_using_a_calendar_grant_have_their_own_provider_limit(
+    oauth_client: None, workspace: WorkspaceHandle, clock: FixedClock
+) -> None:
+    """T-P3-11-38"""
+    ctx = workspace.ctx
+    cid = await integrations.upsert_connection(
+        ctx, kind="calendar", provider="google_calendar", account=f"{workspace.id}@example.org"
+    )
+    waits = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock.advance(seconds=seconds)
+
+    limit = integrations.PROVIDER_LIMITS["google_drive"]
+    for _ in range(limit.requests):
+        await integrations.wait_for_slot(ctx, cid, clock, sleep, provider="google_drive")
+    await integrations.wait_for_slot(ctx, cid, clock, sleep)
+    assert waits == []
+    await integrations.wait_for_slot(ctx, cid, clock, sleep, provider="google_drive")
+    assert waits == [limit.period_s]
+
+
+@pytest.mark.req("SEC-3")
+async def test_drive_grant_records_the_granting_user_without_credentials(  # noqa: PLR0917
+    session_client: SessionClient,
+    dbos_client: DBOSClient,
+    google: FakeGoogleCalendar,
+    oauth_client: None,
+    workspace: WorkspaceHandle,
+    clock: FixedClock,
+    db: DbUrls,
+) -> None:
+    """T-P3-11-39"""
+    ctx = WorkspaceContext(workspace.id, ActorRef(f"user:{workspace.user_id}"))
+    cid = await connect(ctx, "a")
+    state = await _consent(ctx, cid, clock, FOLDER)
+    tokens = TokenSet(
+        access_token="fake-access-a",
+        scope=f"{COMBINED} {FOLDER}",
+        expires_at=clock.now() + timedelta(hours=1),
+    )
+    await _callback(session_client, dbos_client, state, google, tokens)
+    (row,) = all_rows(
+        db, "SELECT * FROM audit_log WHERE action='connector.connected' AND target_id=%s", cid
+    )
+    assert row["actor_type"] == "user"
+    assert row["actor_id"] == workspace.user_id
+    assert row["details"] == {"kind": "knowledge", "provider": "google_drive", "scope": FOLDER}

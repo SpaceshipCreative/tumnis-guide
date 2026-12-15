@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 from tumnis.core import agent_surface, audit, deadletter, settings_store, tenancy
 from tumnis.core.adapters.errors import AdapterError, AdapterRejected, AdapterUnavailable
 from tumnis.core.adapters.registry import current_mode
-from tumnis.core.canonical import CanonicalRecord, UpsertStats, upsert_records
+from tumnis.core.canonical import UpsertStats, upsert_records
 from tumnis.core.clock import SystemClock
 from tumnis.core.errors import ProblemError
 from tumnis.core.ids import uuid7
@@ -56,12 +56,13 @@ from tumnis.core.net import NetPolicy, Resolver, SsrfBlocked, resolve_and_check,
 from tumnis.core.outbox import emit
 from tumnis.core.pagination import Cursor, Page, invalid_cursor, paginate
 from tumnis.core.routing import WORKSPACE_ROW, register_project_lookup
-from tumnis.core.schemas import versioned
 from tumnis.core.tenancy import WorkspaceContext, session_for, tenant_session
 from tumnis.core.types import SYSTEM_ACTOR
 from tumnis.core.versioning import NotFound, StaleVersion, update_versioned
 from tumnis.modules.integrations import api as integrations
+from tumnis.modules.knowledge import drive_sources as _drive
 from tumnis.modules.knowledge import embeddings as _embeddings
+from tumnis.modules.knowledge import records as _records
 from tumnis.modules.knowledge import s3_sources as _s3_sources
 from tumnis.modules.knowledge import search, store
 from tumnis.modules.knowledge.adapters.fake import FakeStorage
@@ -132,6 +133,17 @@ from tumnis.seed import DocumentSeed, LocationSeed, register_seed_writer
 
 _documents: Table = Document.__table__  # type: ignore[assignment]
 
+# Linked Google Drive sources (P3-11).
+GoogleSourcesOut = _drive.GoogleSourcesOut
+GoogleAuthorizeOut = _drive.GoogleAuthorizeOut
+GoogleAuthorizeIn = _drive.GoogleAuthorizeIn
+GooglePicksIn = _drive.GooglePicksIn
+GoogleFolderIn = _drive.GoogleFolderIn
+list_google_sources = _drive.list_sources
+authorize_google = _drive.authorize
+pick_google_files = _drive.pick
+unlink_google_source = _drive.unlink
+
 # S3 buckets as linked sources (P3-13, FR-15.11): the router and the tests reach them here.
 S3PrefixMap = _s3_sources.S3PrefixMap
 S3SourceIn = _s3_sources.S3SourceIn
@@ -155,15 +167,7 @@ set_embedding_model = _embeddings.set_embedding_model
 start_reembed = _embeddings.start_reembed
 
 
-@versioned("entities", "document", 1)
-class DocumentRecord(CanonicalRecord):
-    schema_version: Literal[1] = 1
-    record_type: Literal["document"] = "document"
-    title: str
-    kind: str = "file"
-    path: str | None = None
-    source_revision: str | None = None
-    tags: list[str] = Field(default_factory=list)
+DocumentRecord = _records.DocumentRecord
 
 
 async def upsert_synced_documents(

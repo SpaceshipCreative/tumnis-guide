@@ -241,6 +241,9 @@ import type {
   KnowledgeAddLinkData,
   KnowledgeAddLinkErrors,
   KnowledgeAddLinkResponses,
+  KnowledgeAuthorizeGoogleData,
+  KnowledgeAuthorizeGoogleErrors,
+  KnowledgeAuthorizeGoogleResponses,
   KnowledgeConfirmHostKeyData,
   KnowledgeConfirmHostKeyErrors,
   KnowledgeConfirmHostKeyResponses,
@@ -295,9 +298,15 @@ import type {
   KnowledgeIssueDeleteConfirmationData,
   KnowledgeIssueDeleteConfirmationErrors,
   KnowledgeIssueDeleteConfirmationResponses,
+  KnowledgeLinkGoogleFolderData,
+  KnowledgeLinkGoogleFolderErrors,
+  KnowledgeLinkGoogleFolderResponses,
   KnowledgeListDocumentsData,
   KnowledgeListDocumentsErrors,
   KnowledgeListDocumentsResponses,
+  KnowledgeListGoogleSourcesData,
+  KnowledgeListGoogleSourcesErrors,
+  KnowledgeListGoogleSourcesResponses,
   KnowledgeListLocationsData,
   KnowledgeListLocationsErrors,
   KnowledgeListLocationsResponses,
@@ -316,6 +325,9 @@ import type {
   KnowledgeMoveProjectFolderData,
   KnowledgeMoveProjectFolderErrors,
   KnowledgeMoveProjectFolderResponses,
+  KnowledgePickGoogleFilesData,
+  KnowledgePickGoogleFilesErrors,
+  KnowledgePickGoogleFilesResponses,
   KnowledgePreviewObsidianVaultData,
   KnowledgePreviewObsidianVaultErrors,
   KnowledgePreviewObsidianVaultResponses,
@@ -340,6 +352,9 @@ import type {
   KnowledgeTestLocationData,
   KnowledgeTestLocationErrors,
   KnowledgeTestLocationResponses,
+  KnowledgeUnlinkGoogleSourceData,
+  KnowledgeUnlinkGoogleSourceErrors,
+  KnowledgeUnlinkGoogleSourceResponses,
   KnowledgeUpdateDocumentData,
   KnowledgeUpdateDocumentErrors,
   KnowledgeUpdateDocumentResponses,
@@ -704,6 +719,7 @@ import {
   zHealthLiveResponse,
   zIntegrationsGetContextItemResponse,
   zKnowledgeAddLinkResponse,
+  zKnowledgeAuthorizeGoogleResponse,
   zKnowledgeConfirmHostKeyResponse,
   zKnowledgeConnectObsidianVaultResponse,
   zKnowledgeCreateLocationResponse,
@@ -722,13 +738,16 @@ import {
   zKnowledgeGetQuotaResponse,
   zKnowledgeGetS3SourceResponse,
   zKnowledgeIssueDeleteConfirmationResponse,
+  zKnowledgeLinkGoogleFolderResponse,
   zKnowledgeListDocumentsResponse,
+  zKnowledgeListGoogleSourcesResponse,
   zKnowledgeListLocationsResponse,
   zKnowledgeListObsidianVaultsResponse,
   zKnowledgeListS3SourcesResponse,
   zKnowledgeListVersionsResponse,
   zKnowledgeMinioNotificationResponse,
   zKnowledgeMoveProjectFolderResponse,
+  zKnowledgePickGoogleFilesResponse,
   zKnowledgePreviewObsidianVaultResponse,
   zKnowledgeProbeObsidianHostKeyResponse,
   zKnowledgeRestoreDocumentResponse,
@@ -737,6 +756,7 @@ import {
   zKnowledgeSetProjectFolderResponse,
   zKnowledgeSetTrustResponse,
   zKnowledgeTestLocationResponse,
+  zKnowledgeUnlinkGoogleSourceResponse,
   zKnowledgeUpdateDocumentResponse,
   zKnowledgeUploadDocumentResponse,
   zKnowledgeUseExistingFolderResponse,
@@ -3137,6 +3157,127 @@ export const knowledgeSearch = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) =>
       await zKnowledgeSearchResponse.parseAsync(data),
     url: "/v1/knowledge/search",
+    ...options,
+  });
+
+/**
+ * List Google Sources
+ */
+export const knowledgeListGoogleSources = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<KnowledgeListGoogleSourcesData, ThrowOnError>,
+): RequestResult<
+  KnowledgeListGoogleSourcesResponses,
+  KnowledgeListGoogleSourcesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    KnowledgeListGoogleSourcesResponses,
+    KnowledgeListGoogleSourcesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zKnowledgeListGoogleSourcesResponse.parseAsync(data),
+    url: "/v1/knowledge/sources/google",
+    ...options,
+  });
+
+/**
+ * Authorize Google
+ */
+export const knowledgeAuthorizeGoogle = <ThrowOnError extends boolean = false>(
+  options: Options<KnowledgeAuthorizeGoogleData, ThrowOnError>,
+): RequestResult<
+  KnowledgeAuthorizeGoogleResponses,
+  KnowledgeAuthorizeGoogleErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    KnowledgeAuthorizeGoogleResponses,
+    KnowledgeAuthorizeGoogleErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zKnowledgeAuthorizeGoogleResponse.parseAsync(data),
+    url: "/v1/knowledge/sources/google/authorize",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Link Google Folder
+ */
+export const knowledgeLinkGoogleFolder = <ThrowOnError extends boolean = false>(
+  options: Options<KnowledgeLinkGoogleFolderData, ThrowOnError>,
+): RequestResult<
+  KnowledgeLinkGoogleFolderResponses,
+  KnowledgeLinkGoogleFolderErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    KnowledgeLinkGoogleFolderResponses,
+    KnowledgeLinkGoogleFolderErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zKnowledgeLinkGoogleFolderResponse.parseAsync(data),
+    url: "/v1/knowledge/sources/google/folders",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Pick Google Files
+ */
+export const knowledgePickGoogleFiles = <ThrowOnError extends boolean = false>(
+  options: Options<KnowledgePickGoogleFilesData, ThrowOnError>,
+): RequestResult<
+  KnowledgePickGoogleFilesResponses,
+  KnowledgePickGoogleFilesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    KnowledgePickGoogleFilesResponses,
+    KnowledgePickGoogleFilesErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zKnowledgePickGoogleFilesResponse.parseAsync(data),
+    url: "/v1/knowledge/sources/google/picks",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Unlink Google Source
+ */
+export const knowledgeUnlinkGoogleSource = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<KnowledgeUnlinkGoogleSourceData, ThrowOnError>,
+): RequestResult<
+  KnowledgeUnlinkGoogleSourceResponses,
+  KnowledgeUnlinkGoogleSourceErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    KnowledgeUnlinkGoogleSourceResponses,
+    KnowledgeUnlinkGoogleSourceErrors,
+    ThrowOnError
+  >({
+    responseValidator: async (data) =>
+      await zKnowledgeUnlinkGoogleSourceResponse.parseAsync(data),
+    url: "/v1/knowledge/sources/google/picks/{google_drive_link_id}",
     ...options,
   });
 

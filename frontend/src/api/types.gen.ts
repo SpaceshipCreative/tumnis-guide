@@ -2041,6 +2041,193 @@ export type FreeBlockOut = {
 };
 
 /**
+ * GoogleAccountOut
+ */
+export type GoogleAccountOut = {
+  /**
+   * Connection Id
+   */
+  connection_id: string;
+  /**
+   * Folder Granted
+   */
+  folder_granted: boolean;
+  /**
+   * Google Email
+   */
+  google_email: string;
+  /**
+   * Picker Granted
+   */
+  picker_granted: boolean;
+};
+
+/**
+ * GoogleAuthorizeIn
+ */
+export type GoogleAuthorizeIn = {
+  /**
+   * Connection Id
+   */
+  connection_id: string;
+  /**
+   * Folder
+   */
+  folder?: boolean;
+};
+
+/**
+ * GoogleAuthorizeOut
+ */
+export type GoogleAuthorizeOut = {
+  /**
+   * Url
+   */
+  url: string;
+};
+
+/**
+ * GoogleFileIn
+ */
+export type GoogleFileIn = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Mimetype
+   */
+  mimeType:
+    | "application/vnd.google-apps.document"
+    | "application/vnd.google-apps.spreadsheet"
+    | "application/vnd.google-apps.presentation";
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
+ * GoogleFolderIn
+ */
+export type GoogleFolderIn = {
+  /**
+   * Connection Id
+   */
+  connection_id: string;
+  /**
+   * Folder Id
+   */
+  folder_id: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+};
+
+/**
+ * GoogleLinkOut
+ */
+export type GoogleLinkOut = {
+  /**
+   * Connection Id
+   */
+  connection_id: string;
+  /**
+   * Document Id
+   */
+  document_id: string | null;
+  /**
+   * File Id
+   */
+  file_id: string;
+  /**
+   * Folder
+   */
+  folder: boolean;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Last Sync At
+   */
+  last_sync_at: string | null;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Project Id
+   */
+  project_id: string;
+  /**
+   * Provider Url
+   */
+  provider_url: string | null;
+  /**
+   * Status
+   */
+  status: string;
+  /**
+   * Status Detail
+   */
+  status_detail: string | null;
+};
+
+/**
+ * GooglePicksIn
+ */
+export type GooglePicksIn = {
+  /**
+   * Connection Id
+   */
+  connection_id: string;
+  /**
+   * Files
+   */
+  files: Array<GoogleFileIn>;
+  /**
+   * Project Id
+   */
+  project_id: string;
+};
+
+/**
+ * GoogleSourcesOut
+ */
+export type GoogleSourcesOut = {
+  /**
+   * Accounts
+   */
+  accounts: Array<GoogleAccountOut>;
+  /**
+   * Client Id
+   */
+  client_id: string;
+  /**
+   * Folder Mode Allowed
+   */
+  folder_mode_allowed: boolean;
+  /**
+   * Links
+   */
+  links: Array<GoogleLinkOut>;
+  /**
+   * Picker Api Key
+   */
+  picker_api_key: string;
+  /**
+   * Project Name
+   */
+  project_name: string;
+  /**
+   * Project Number
+   */
+  project_number: string;
+};
+
+/**
  * GuardrailOut
  *
  * The one-task dashboard at Guardrail (P4-01, FR-10.6): the task it shows, the one it
@@ -13429,6 +13616,291 @@ export type KnowledgeSearchResponses = {
 
 export type KnowledgeSearchResponse =
   KnowledgeSearchResponses[keyof KnowledgeSearchResponses];
+
+export type KnowledgeListGoogleSourcesData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project Id
+     */
+    project_id: string;
+  };
+  url: "/v1/knowledge/sources/google";
+};
+
+export type KnowledgeListGoogleSourcesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type KnowledgeListGoogleSourcesError =
+  KnowledgeListGoogleSourcesErrors[keyof KnowledgeListGoogleSourcesErrors];
+
+export type KnowledgeListGoogleSourcesResponses = {
+  /**
+   * Successful Response
+   */
+  200: GoogleSourcesOut;
+};
+
+export type KnowledgeListGoogleSourcesResponse =
+  KnowledgeListGoogleSourcesResponses[keyof KnowledgeListGoogleSourcesResponses];
+
+export type KnowledgeAuthorizeGoogleData = {
+  body: GoogleAuthorizeIn;
+  path?: never;
+  query?: never;
+  url: "/v1/knowledge/sources/google/authorize";
+};
+
+export type KnowledgeAuthorizeGoogleErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type KnowledgeAuthorizeGoogleError =
+  KnowledgeAuthorizeGoogleErrors[keyof KnowledgeAuthorizeGoogleErrors];
+
+export type KnowledgeAuthorizeGoogleResponses = {
+  /**
+   * Successful Response
+   */
+  200: GoogleAuthorizeOut;
+};
+
+export type KnowledgeAuthorizeGoogleResponse =
+  KnowledgeAuthorizeGoogleResponses[keyof KnowledgeAuthorizeGoogleResponses];
+
+export type KnowledgeLinkGoogleFolderData = {
+  body: GoogleFolderIn;
+  path?: never;
+  query?: never;
+  url: "/v1/knowledge/sources/google/folders";
+};
+
+export type KnowledgeLinkGoogleFolderErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type KnowledgeLinkGoogleFolderError =
+  KnowledgeLinkGoogleFolderErrors[keyof KnowledgeLinkGoogleFolderErrors];
+
+export type KnowledgeLinkGoogleFolderResponses = {
+  /**
+   * Successful Response
+   */
+  201: GoogleSourcesOut;
+};
+
+export type KnowledgeLinkGoogleFolderResponse =
+  KnowledgeLinkGoogleFolderResponses[keyof KnowledgeLinkGoogleFolderResponses];
+
+export type KnowledgePickGoogleFilesData = {
+  body: GooglePicksIn;
+  path?: never;
+  query?: never;
+  url: "/v1/knowledge/sources/google/picks";
+};
+
+export type KnowledgePickGoogleFilesErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type KnowledgePickGoogleFilesError =
+  KnowledgePickGoogleFilesErrors[keyof KnowledgePickGoogleFilesErrors];
+
+export type KnowledgePickGoogleFilesResponses = {
+  /**
+   * Successful Response
+   */
+  201: GoogleSourcesOut;
+};
+
+export type KnowledgePickGoogleFilesResponse =
+  KnowledgePickGoogleFilesResponses[keyof KnowledgePickGoogleFilesResponses];
+
+export type KnowledgeUnlinkGoogleSourceData = {
+  body?: never;
+  path: {
+    /**
+     * Google Drive Link Id
+     */
+    google_drive_link_id: string;
+  };
+  query?: never;
+  url: "/v1/knowledge/sources/google/picks/{google_drive_link_id}";
+};
+
+export type KnowledgeUnlinkGoogleSourceErrors = {
+  /**
+   * Bad request (`idempotency_key_required`, `invalid_cursor`, ...)
+   */
+  400: Problem;
+  /**
+   * Unauthenticated (`unauthenticated`, `session_expired`)
+   */
+  401: Problem;
+  /**
+   * Forbidden (`csrf_failed`, `bad_origin`, `session_required`, `insufficient_scope`, ...)
+   */
+  403: Problem;
+  /**
+   * Not found
+   */
+  404: Problem;
+  /**
+   * Conflict (`stale_version` with `current`)
+   */
+  409: Problem;
+  /**
+   * Body too large
+   */
+  413: Problem;
+  /**
+   * Validation error or `idempotency_mismatch`
+   */
+  422: Problem;
+  /**
+   * Rate limited (`Retry-After`)
+   */
+  429: Problem;
+};
+
+export type KnowledgeUnlinkGoogleSourceError =
+  KnowledgeUnlinkGoogleSourceErrors[keyof KnowledgeUnlinkGoogleSourceErrors];
+
+export type KnowledgeUnlinkGoogleSourceResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type KnowledgeUnlinkGoogleSourceResponse =
+  KnowledgeUnlinkGoogleSourceResponses[keyof KnowledgeUnlinkGoogleSourceResponses];
 
 export type MeetingsListMeetingNotesData = {
   body?: never;

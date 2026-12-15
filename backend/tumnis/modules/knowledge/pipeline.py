@@ -76,7 +76,7 @@ STEPS: Final = (
     "fail",
 )
 # linked: an S3 linked source's object (P3-13); vault: an Obsidian attachment (P3-12)
-Source = Literal["spool", "storage", "linked", "vault"]
+Source = Literal["spool", "storage", "linked", "vault", "drive"]
 LinkedReader = Callable[[WorkspaceContext, UUID], AsyncGenerator[bytes]]
 
 
@@ -266,7 +266,7 @@ async def _fetch(
     """Copy the version's file to `dest`: the spool file when there is one, else the file
     on its location (a folder file, or an upload that was already placed)."""
     spool = _spool_file(version_id)
-    if source in {"spool", "linked", "vault"} and spool.is_file():
+    if source in {"spool", "linked", "vault", "drive"} and spool.is_file():
         return await _copy(_file_chunks(spool), dest)
     if source == "linked":
         reader = _linked[0]

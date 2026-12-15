@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -16,6 +16,7 @@ from tumnis.modules.knowledge.tests.integration._s3_source import (
     ExtractLog,
     source_documents,
     version_numbers,
+    wait_terminal,
 )
 from tumnis.modules.projects import api as projects
 
@@ -56,7 +57,7 @@ async def _account(ws: WorkspaceHandle, clock: FixedClock, scope: str = FILE) ->
     )
     async with tenant_session(ws.ctx) as session:
         project = await projects.create_project(
-            session, ws.ctx.actor, projects.ProjectCreate(name="Studio"), now=clock.now()
+            session, ws.ctx.actor, projects.ProjectCreate(name=f"Studio {uuid4()}"), now=clock.now()
         )
     return {"connection_id": str(account.connection_id), "project_id": str(project.id)}
 
@@ -102,7 +103,6 @@ def _reader() -> Any:
     return fake
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_folder_mode_refused_in_hosted_mode(
     app: FastAPI, session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -121,7 +121,6 @@ async def test_folder_mode_refused_in_hosted_mode(
     assert result.json()["links"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_changes_feed_skips_unchanged_files(
     session_client: SessionClient,
     knowledge_ws: WorkspaceHandle,
@@ -161,7 +160,6 @@ async def test_changes_feed_skips_unchanged_files(
 
 
 @pytest.mark.req("FR-15.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_synced_items_are_read_only(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -181,7 +179,6 @@ async def test_synced_items_are_read_only(
 
 
 @pytest.mark.req("FR-15.8")
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_removed_at_source_moves_to_trash(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -197,7 +194,6 @@ async def test_removed_at_source_moves_to_trash(
     assert "doc-a" in await source_documents(knowledge_ws, cid, trashed=True)
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_export_over_10mb_marks_item_error(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -217,7 +213,6 @@ async def test_export_over_10mb_marks_item_error(
     assert item["document_id"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_sync_cadence_default_10_minutes() -> None:
     """T-P3-11-11"""
     schedules = import_module("tumnis.modules.knowledge.workflows").schedules()
@@ -226,7 +221,6 @@ async def test_sync_cadence_default_10_minutes() -> None:
     assert drive["queue_name"] == "sync"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_linking_requires_grant_and_rejects_browser_tokens(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -247,7 +241,6 @@ async def test_linking_requires_grant_and_rejects_browser_tokens(
         assert refused.status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_duplicate_picks_do_not_reassign_files_and_unlink_trashes_only_the_local_copy(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -272,7 +265,6 @@ async def test_duplicate_picks_do_not_reassign_files_and_unlink_trashes_only_the
     ] == []
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_folder_sync_follows_children_and_reconciles_departures(
     session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
 ) -> None:
@@ -307,7 +299,6 @@ async def test_folder_sync_follows_children_and_reconciles_departures(
 
 
 @pytest.mark.req("REL-3")
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_drive_page_commit_survives_a_worker_kill(
     session_client: SessionClient,
     knowledge_ws: WorkspaceHandle,
@@ -331,3 +322,113 @@ async def test_drive_page_commit_survives_a_worker_kill(
     assert await integrations.get_sync_cursor(knowledge_ws.ctx, cid, scope="google_drive") == {
         "start_page_token": "begin"
     }
+
+
+@pytest.mark.req("REL-3")
+async def test_scheduled_drive_poll_enqueues_one_sync_across_worker_restart(
+    session_client: SessionClient,
+    knowledge_ws: WorkspaceHandle,
+    clock: FixedClock,
+    worker_killer: WorkerKillerFactory,
+) -> None:
+    """T-P3-11-16"""
+    cid = await _link(session_client, knowledge_ws, clock)
+    killer = worker_killer("knowledge.drive.tick_enqueued", events=0)
+    workflow_id = f"drive-tick:{cid}"
+    at = clock.now()
+    result = await killer.enqueue_until_killed(
+        queue_name="sync",
+        workflow_name="knowledge_google_drive_tick",
+        workflow_id=workflow_id,
+        args=[at, None],
+        timeout_s=25,
+    )
+    assert result == 137, killer.log_tail()
+    assert await killer.restart_until_done(workflow_id) == "SUCCESS", killer.log_tail()
+    jobs = killer.dbos_client().list_workflows(name="knowledge_google_drive_sync")
+    assert [job.workflow_id for job in jobs] == [f"google-drive:{cid}:{at.isoformat()}"]
+
+
+@pytest.mark.req("SEC-10", "FR-15.8")
+async def test_import_runs_the_scan_and_extraction_pipeline_before_reading(
+    session_client: SessionClient, extract_env: Any, clock: FixedClock, dbos: Any, db: Any
+) -> None:
+    """T-P3-11-17"""
+    ws = extract_env.ws
+    cid = await _link(session_client, ws, clock)
+    await import_module(SYNC).sync_source(ws.ctx, cid, reader=_reader(), clock=clock)
+    doc = (await source_documents(ws, cid))["doc-a"]
+    assert await wait_terminal(db, doc["id"]) == "ready"
+    current = (await source_documents(ws, cid))["doc-a"]
+    assert current["kind"] == "synced"
+    assert current["source_revision"] == "3"
+    assert "Studio brief" in current["body_md"]
+    assert current["current_version_id"]
+    assert "scan" in extract_env.steps
+
+
+async def test_drive_reconnect_clears_error_without_duplicate_export(
+    session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
+) -> None:
+    """T-P3-11-18"""
+    ids = await _account(knowledge_ws, clock)
+    cid = UUID(ids["connection_id"])
+    await session_client.post(ROOT + "/picks", json={**ids, "files": [_pick()]})
+    reader = _reader()
+    await _sync(knowledge_ws, cid, reader, clock)
+    reader.script("changes", integrations.ReauthRequired("google_drive", "revoked"))
+    await _sync(knowledge_ws, cid, reader, clock)
+    params = {"project_id": ids["project_id"]}
+    assert (await session_client.get(ROOT, params=params)).json()["links"][0]["status"] == "error"
+    reader.script("metadata", _doc())
+    reader.calls.clear()
+    await _sync(knowledge_ws, cid, reader, clock)
+    [link] = (await session_client.get(ROOT, params=params)).json()["links"]
+    assert link["status"] == "synced"
+    assert link["status_detail"] is None
+    assert all(call[0] != "export" for call in reader.calls)
+
+
+async def test_drive_restoration_on_later_page_keeps_the_project_copy(
+    session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
+) -> None:
+    """T-P3-11-19"""
+    cid = await _link(session_client, knowledge_ws, clock)
+    reader = _reader()
+    await _sync(knowledge_ws, cid, reader, clock)
+    reader.script(
+        "changes", {"changes": [{"fileId": "doc-a", "removed": True}], "nextPageToken": "later"}
+    )
+    reader.script(
+        "changes", {"changes": [{"fileId": "doc-a", "file": _doc()}], "newStartPageToken": "end"}
+    )
+    reader.script("export", b"# Studio brief")
+    await _sync(knowledge_ws, cid, reader, clock)
+    assert "doc-a" in await source_documents(knowledge_ws, cid)
+    assert not await source_documents(knowledge_ws, cid, trashed=True)
+
+
+async def test_drive_folder_shows_a_failed_child_and_recovers_after_retry(
+    session_client: SessionClient, knowledge_ws: WorkspaceHandle, clock: FixedClock
+) -> None:
+    """T-P3-11-50"""
+    ids = await _account(knowledge_ws, clock, FOLDER)
+    cid = UUID(ids["connection_id"])
+    await session_client.post(ROOT + "/folders", json={**ids, "folder_id": "a-folder"})
+    drive = import_module(DRIVE)
+    reader = drive.GoogleDriveFake()
+    reader.script("children", {"files": [_doc()]})
+    reader.script("export", drive.DriveTooLarge())
+    await _sync(knowledge_ws, cid, reader, clock)
+    params = {"project_id": ids["project_id"]}
+    [link] = (await session_client.get(ROOT, params=params)).json()["links"]
+    assert "a-folder" in link["name"]
+    assert link["status"] == "error"
+    assert "Studio brief" in link["status_detail"]
+    assert "Too large" in link["status_detail"]
+    reader.script("children", {"files": [_doc() | {"version": "4"}]})
+    reader.script("export", b"# Smaller brief")
+    await _sync(knowledge_ws, cid, reader, clock)
+    [recovered] = (await session_client.get(ROOT, params=params)).json()["links"]
+    assert recovered["status"] == "synced"
+    assert recovered["status_detail"] is None

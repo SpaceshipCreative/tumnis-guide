@@ -720,6 +720,92 @@ export const zFreeBlockOut = z.object({
 });
 
 /**
+ * GoogleAccountOut
+ */
+export const zGoogleAccountOut = z.object({
+  connection_id: z.uuid(),
+  folder_granted: z.boolean(),
+  google_email: z.string(),
+  picker_granted: z.boolean(),
+});
+
+/**
+ * GoogleAuthorizeIn
+ */
+export const zGoogleAuthorizeIn = z.object({
+  connection_id: z.uuid(),
+  folder: z.boolean().optional().default(false),
+});
+
+/**
+ * GoogleAuthorizeOut
+ */
+export const zGoogleAuthorizeOut = z.object({
+  url: z.string(),
+});
+
+/**
+ * GoogleFileIn
+ */
+export const zGoogleFileIn = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+  mimeType: z.enum([
+    "application/vnd.google-apps.document",
+    "application/vnd.google-apps.spreadsheet",
+    "application/vnd.google-apps.presentation",
+  ]),
+  name: z.string().min(1).max(1024),
+});
+
+/**
+ * GoogleFolderIn
+ */
+export const zGoogleFolderIn = z.object({
+  connection_id: z.uuid(),
+  folder_id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+  project_id: z.uuid(),
+});
+
+/**
+ * GoogleLinkOut
+ */
+export const zGoogleLinkOut = z.object({
+  connection_id: z.uuid(),
+  document_id: z.uuid().nullable(),
+  file_id: z.string(),
+  folder: z.boolean(),
+  id: z.uuid(),
+  last_sync_at: z.iso.datetime().nullable(),
+  name: z.string(),
+  project_id: z.uuid(),
+  provider_url: z.string().nullable(),
+  status: z.string(),
+  status_detail: z.string().nullable(),
+});
+
+/**
+ * GooglePicksIn
+ */
+export const zGooglePicksIn = z.object({
+  connection_id: z.uuid(),
+  files: z.array(zGoogleFileIn).min(1).max(100),
+  project_id: z.uuid(),
+});
+
+/**
+ * GoogleSourcesOut
+ */
+export const zGoogleSourcesOut = z.object({
+  accounts: z.array(zGoogleAccountOut),
+  client_id: z.string(),
+  folder_mode_allowed: z.boolean(),
+  links: z.array(zGoogleLinkOut),
+  picker_api_key: z.string(),
+  project_name: z.string(),
+  project_number: z.string(),
+});
+
+/**
  * GuardrailOut
  *
  * The one-task dashboard at Guardrail (P4-01, FR-10.6): the task it shows, the one it
@@ -4507,6 +4593,45 @@ export const zKnowledgeSearchQuery = z.object({
  * Successful Response
  */
 export const zKnowledgeSearchResponse = zPageKnowledgeHit;
+
+export const zKnowledgeListGoogleSourcesQuery = z.object({
+  project_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zKnowledgeListGoogleSourcesResponse = zGoogleSourcesOut;
+
+export const zKnowledgeAuthorizeGoogleBody = zGoogleAuthorizeIn;
+
+/**
+ * Successful Response
+ */
+export const zKnowledgeAuthorizeGoogleResponse = zGoogleAuthorizeOut;
+
+export const zKnowledgeLinkGoogleFolderBody = zGoogleFolderIn;
+
+/**
+ * Successful Response
+ */
+export const zKnowledgeLinkGoogleFolderResponse = zGoogleSourcesOut;
+
+export const zKnowledgePickGoogleFilesBody = zGooglePicksIn;
+
+/**
+ * Successful Response
+ */
+export const zKnowledgePickGoogleFilesResponse = zGoogleSourcesOut;
+
+export const zKnowledgeUnlinkGoogleSourcePath = z.object({
+  google_drive_link_id: z.uuid(),
+});
+
+/**
+ * Successful Response
+ */
+export const zKnowledgeUnlinkGoogleSourceResponse = z.void();
 
 export const zMeetingsListMeetingNotesQuery = z.object({
   cursor: z.string().max(2048).nullish(),

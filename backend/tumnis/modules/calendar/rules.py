@@ -1,6 +1,6 @@
 """calendar pure rules: no I/O, `now` and `tz` passed in.
 
-- `READONLY_SCOPES`: the only Google scopes Tumnis asks for (Data flow rule 1).
+- `READONLY_SCOPES`: the scopes requested for Calendar (Data flow rule 1).
 - `map_event`: one Google event to the fields of a canonical Event, or a Tombstone for a
   cancelled one (P1-09, FR-14.4).
 - `sync_window`: the bounded time window each sync reads (plan default: yesterday through
@@ -29,6 +29,11 @@ SYNC_EVERY_MINUTES: Final = 10  # plan default
 REFRESH_SKEW_S: Final = 60  # refresh an access token this close to its expiry
 
 AccountStatus = Literal["connected", "needs_reauth"]
+
+
+def has_combined_grant(granted: str, requested: str) -> bool:
+    """Keep a working Calendar grant if the user accepted only part of the request."""
+    return (READONLY_SCOPES | {requested}).issubset(granted.split())
 
 
 class Tombstone(BaseModel):

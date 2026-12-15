@@ -1474,13 +1474,16 @@ async def put_credentials(
 
 
 async def get_credentials(
-    ctx: WorkspaceContext, connection_id: UUID, *, session: AsyncSession | None = None
+    ctx: WorkspaceContext,
+    connection_id: UUID,
+    *,
+    session: AsyncSession | None = None,
+    lock: bool = False,
 ) -> dict[str, Any] | None:
     """The connection's credentials, opened with the workspace key; None when unset."""
     async with session_for(ctx, session) as s:
-        sealed = await s.scalar(
-            select(_connections.c.credentials_enc).where(_live_connection(connection_id))
-        )
+        stmt = select(_connections.c.credentials_enc).where(_live_connection(connection_id))
+        sealed = await s.scalar(stmt.with_for_update() if lock else stmt)
         if sealed is None:
             return None
         plaintext = await open_for_workspace(
@@ -1592,6 +1595,8 @@ class OAuthGrant(BaseModel):
     code: str
     code_verifier: str
     redirect_uri: str
+    connection_id: UUID | None = None
+    created_by: str = "system"
     iss: str | None = None
 
 
@@ -1609,6 +1614,7 @@ async def begin_oauth(
     *,
     redirect_uri: str,
     now: datetime,
+    connection_id: UUID | None = None,
     session: AsyncSession | None = None,
 ) -> OAuthStart:
     """A consent in flight: a random `state` (only its hash is kept) and a PKCE verifier
@@ -1622,6 +1628,7 @@ async def begin_oauth(
                 pg_insert(_pending)
                 .values(
                     provider=provider,
+                    connection_id=connection_id,
                     state_hash=_state_hash(state),
                     key_version=0,
                     redirect_uri=redirect_uri,
@@ -1654,7 +1661,7 @@ class OAuthAccepted(BaseModel):
 
 async def accept_oauth_code(
     ctx: WorkspaceContext,
-    provider: str,
+    provider: str | tuple[str, ...],
     *,
     state: str,
     code: str | None,
@@ -1663,6 +1670,7 @@ async def accept_oauth_code(
 ) -> OAuthAccepted:
     """The callback's half: the pending consent `state` names, if it is this provider's,
     unexpired and unused, is used up and its code stored sealed."""
+    providers = (provider,) if isinstance(provider, str) else provider
     async with session_for(ctx, session) as s:
         row = (
             (
@@ -1675,7 +1683,7 @@ async def accept_oauth_code(
                     )
                     .where(
                         _pending.c.state_hash == _state_hash(state),
-                        _pending.c.provider == provider,
+                        _pending.c.provider.in_(providers),
                     )
                     .with_for_update()
                 )
@@ -1727,6 +1735,8 @@ async def read_oauth_grant(
         )
     return OAuthGrant(
         provider=row["provider"],
+        connection_id=row["connection_id"],
+        created_by=row["created_by"],
         code=code.decode(),
         code_verifier=verifier.decode(),
         redirect_uri=row["redirect_uri"],
@@ -2287,7 +2297,8 @@ async def oauth_server_of(
 _refresh_locks: weakref.WeakValueDictionary[UUID, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
-def _refresh_lock(connection_id: UUID) -> asyncio.Lock:
+def refresh_lock(connection_id: UUID) -> asyncio.Lock:
+    """Coalesce simultaneous token refreshes in this worker, including shared grants."""
     lock = _refresh_locks.get(connection_id)
     if lock is None:
         lock = asyncio.Lock()
@@ -2302,7 +2313,7 @@ async def access_token(
     DB transaction (coalesced per connection via an in-process lock so slow OAuth HTTPS
     calls never hold a Postgres connection or row lock, #231). A refused refresh, or a
     grant with nothing to refresh with, raises ReauthRequired."""
-    async with _refresh_lock(connection_id):
+    async with refresh_lock(connection_id):
         async with tenant_session(ctx) as s:
             row = await _row(s, connection_id)
             blob = await _blob(s, ctx, connection_id)
@@ -2383,12 +2394,24 @@ async def wait_for_slot(
     connection_id: UUID,
     clock: Clock,
     sleep: Callable[[float], Awaitable[None]],
+    *,
+    provider: str | None = None,
 ) -> None:
-    """Apply the same limit to each individual MCP operation within a page."""
+    """Rate-limit each operation. APIs sharing a grant can have distinct quotas."""
     async with tenant_session(ctx) as s:
-        row = await _row(s, connection_id)
-    limit = rules.provider_limit(row.provider)
-    key = provider_limit_key(row.provider, row.account)
+        # Calendar maintains its own Google accounts, outside the MCP framework.
+        row = (
+            await s.execute(
+                select(_connections.c.provider, _connections.c.account).where(
+                    _live_connection(connection_id)
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            raise NotFound("connections", connection_id)
+    service = provider or row.provider
+    limit = rules.provider_limit(service)
+    key = provider_limit_key(service, row.account)
     while (wait := _windows.admit(key, limit.requests, limit.period_s, clock.now())) is not None:
         await sleep(wait)
 
@@ -2774,6 +2797,7 @@ async def accept_connection_callback(
                 .where(
                     _pending.c.state_hash == _state_hash(state),
                     _pending.c.connection_id.is_not(None),
+                    _pending.c.workflow_id.is_not(None),  # only MCP has a waiting workflow
                 )
                 .with_for_update()
             )

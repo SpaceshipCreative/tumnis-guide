@@ -7,9 +7,17 @@ from typing import Any
 import httpx
 import pytest
 
+from tests.fixtures import Fakes
+from tumnis.core.adapters.contract import AdapterContract
 from tumnis.core.adapters.errors import AdapterRejected, AdapterUnavailable
-from tumnis.modules.integrations.api import ReauthRequired
-from tumnis.modules.integrations.connector_contract import load_recordings
+from tumnis.core.adapters.registry import resolve
+from tumnis.core.clock import FixedClock
+from tumnis.modules.integrations.api import Connector, ReauthRequired
+from tumnis.modules.integrations.connector_contract import ConnectorContract, load_recordings
+from tumnis.modules.knowledge.adapters.google_drive import (
+    DriveReader,
+    GoogleDriveFake,
+)
 
 MODULE = "tumnis.modules.knowledge.adapters.google_drive"
 CASES = Path(__file__).resolve().parents[1] / "recordings" / "google_drive"
@@ -62,7 +70,6 @@ async def _read_files(reader: Any) -> None:
     assert await reader.download("asset-a") == b"asset"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_drive_reads_use_fixed_get_endpoints_and_minimal_fields() -> None:
     """T-P3-11-21"""
     seen: list[httpx.Request] = []
@@ -87,7 +94,6 @@ async def test_drive_reads_use_fixed_get_endpoints_and_minimal_fields() -> None:
     assert seen[5].url.params["alt"] == "media"
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_errors_distinguish_revocation_missing_oversize_and_quota() -> None:
     """T-P3-11-22"""
     drive = import_module(MODULE)
@@ -124,7 +130,6 @@ async def test_errors_distinguish_revocation_missing_oversize_and_quota() -> Non
     assert not responses
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_drive_ids_cannot_retarget_reads_or_expand_a_folder_query() -> None:
     """T-P3-11-23"""
     seen: list[httpx.Request] = []
@@ -140,7 +145,6 @@ async def test_drive_ids_cannot_retarget_reads_or_expand_a_folder_query() -> Non
     assert len(seen) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="spec:P3-11")
 async def test_export_limit_is_checked_even_without_content_length() -> None:
     """T-P3-11-26"""
     drive = import_module(MODULE)
@@ -154,3 +158,109 @@ async def test_export_limit_is_checked_even_without_content_length() -> None:
     reader = _client([httpx.Response(200, stream=Oversize())], [])
     with pytest.raises(drive.DriveTooLarge):
         await reader.export("doc-a", "text/markdown")
+
+
+class DriveContract(AdapterContract[DriveReader]):
+    port, adapter_name = DriveReader, "knowledge.google_drive"
+
+    async def test_the_contract_only_exposes_reads(self, subject: DriveReader) -> None:
+        """T-P3-11-27"""
+        assert isinstance(subject, self.port)
+        assert not any(hasattr(subject, name) for name in ("write", "delete", "update", "upload"))
+        await _read_files(subject)
+
+
+@pytest.mark.contract
+class TestDriveFake(DriveContract):
+    impl = "fake"
+
+    @pytest.fixture
+    def subject(self, fakes: Fakes) -> DriveReader:
+        reader: GoogleDriveFake = fakes[self.adapter_name]
+        reader.script("changes", {"changes": [], "newStartPageToken": "last"})
+        reader.script("children", {"files": [_metadata()]})
+        reader.script("export", b"# Brief")
+        reader.script("download", b"asset")
+        return reader
+
+
+@pytest.mark.contract
+class TestDriveRecorded(DriveContract):
+    impl = "recorded"
+
+    @pytest.fixture
+    def subject(self) -> DriveReader:
+        reader: DriveReader = _recorded([])
+        return reader
+
+
+def _changes() -> list[dict[str, Any]]:
+    return next(
+        row.raw.payload["pages"]
+        for row in load_recordings(CASES)
+        if row.name == "changes_list_two_pages"
+    )
+
+
+class DriveChangesContract(ConnectorContract):
+    provider = "google_drive"
+    recordings_dir = CASES
+
+
+@pytest.mark.contract
+@pytest.mark.req("FR-14.5")
+class TestDriveChangesFake(DriveChangesContract):
+    """T-P3-11-28"""
+
+    impl = "fake"
+
+    @pytest.fixture
+    def subject(self, fakes: Fakes, clock: FixedClock) -> Connector:
+        reader: GoogleDriveFake = fakes["knowledge.google_drive"]
+        for page in _changes():
+            reader.script("changes", page)
+        connector: Connector = resolve(
+            self.adapter_name, "fake", reader=reader, linked_ids={"doc-a", "slides-b"}, clock=clock
+        )
+        return connector
+
+
+@pytest.mark.contract
+@pytest.mark.req("FR-14.5")
+class TestDriveChangesRecorded(DriveChangesContract):
+    """T-P3-11-28"""
+
+    impl = "recorded"
+
+    @pytest.fixture
+    def subject(self, clock: FixedClock) -> Connector:
+        reader = _client(
+            [
+                httpx.Response(200, json={"startPageToken": "begin"}),
+                *(httpx.Response(200, json=data) for data in _changes()),
+            ],
+            [],
+        )
+        connector: Connector = resolve(
+            self.adapter_name, "real", reader=reader, linked_ids={"doc-a", "slides-b"}, clock=clock
+        )
+        return connector
+
+
+@pytest.mark.req("FR-15.8")
+async def test_partial_folder_listing_never_looks_like_every_file_was_removed() -> None:
+    """T-P3-11-29"""
+    fake = GoogleDriveFake()
+    pages: list[dict[str, Any]] = [
+        {"files": [], "incompleteSearch": True},
+        {"files": [], "nextPageToken": ""},
+        {"files": [], "nextPageToken": 0},
+        {"files": [], "nextPageToken": "start"},
+        {"files": [_metadata() | {"parents": ["somewhere-else"]}]},
+    ]
+    reader = _client([httpx.Response(200, json=data) for data in pages], [])
+    for data in pages:
+        fake.script("children", data)
+        for source in (reader, fake):
+            with pytest.raises(AdapterRejected):
+                await source.children("root-a", "start")

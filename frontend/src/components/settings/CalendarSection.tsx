@@ -14,6 +14,11 @@ import type {
   SettingSectionOut,
 } from "../../api/types.gen";
 import { ApiError, apiWrite, ConflictError, useWrite } from "../../lib/fetch";
+import {
+  googleReturn,
+  pickerUrl,
+  rememberGoogleReturn,
+} from "../knowledge/googleLinks";
 import { calendarAccountsQuery, calendarOAuthClientQuery } from "./queries";
 import {
   BUTTON,
@@ -47,12 +52,18 @@ export function CalendarSection({
   const accounts = useQuery(calendarAccountsQuery());
   const [message, setMessage] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const search = new URLSearchParams(window.location.search);
+  const pending =
+    search.has("connecting") || search.has("connect_error")
+      ? googleReturn()
+      : undefined;
 
   async function connect() {
     setMessage(null);
     setConnecting(true);
     try {
       const { data } = await calendarOauthStart({ throwOnError: true });
+      rememberGoogleReturn();
       openUrl(data.url);
     } catch (error) {
       setMessage(problemText(error, "Google could not be reached."));
@@ -67,6 +78,21 @@ export function CalendarSection({
       <h2 id="calendar-title" className={HEADING}>
         Calendar
       </h2>
+      {pending && (
+        <div className={CARD}>
+          <p className={HINT}>
+            {search.has("connect_error")
+              ? "Google access was not granted. You can try again."
+              : "Tumnis is checking the Google account. Return to your project to finish linking."}
+          </p>
+          <a
+            href={pickerUrl(pending.projectId)}
+            className={`${SECONDARY} self-start`}
+          >
+            Return to Google Docs
+          </a>
+        </div>
+      )}
       <p className={HINT}>
         Tumnis reads events and busy times from your Google accounts, read-only.
         The planner uses the calendars you choose.
@@ -247,6 +273,8 @@ function OAuthClientForm() {
   const ids = { clientId: useId(), secret: useId() };
   const [clientId, setClientId] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
+  const [projectNumber, setProjectNumber] = useState<string | null>(null);
+  const [pickerKey, setPickerKey] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
   const section = loaded.data;
@@ -255,6 +283,11 @@ function OAuthClientForm() {
       ? section.values.client_id
       : "";
   const secretSet = section?.secrets_set.includes("client_secret") ?? false;
+  const keySet = section?.secrets_set.includes("picker_api_key") ?? false;
+  const savedNumber =
+    typeof section?.values.project_number === "string"
+      ? section.values.project_number
+      : "";
 
   const save = useWrite<
     { values: Record<string, string>; idempotencyKey?: string },
@@ -281,6 +314,8 @@ function OAuthClientForm() {
       queryClient.setQueryData(calendarOAuthClientQuery().queryKey, saved);
       setSecret("");
       setClientId(null);
+      setProjectNumber(null);
+      setPickerKey("");
       setMessage("Saved.");
     },
     onError: (error) => {
@@ -297,6 +332,9 @@ function OAuthClientForm() {
           client_id: (clientId ?? storedId).trim(),
         };
         if (secret) values.client_secret = secret;
+        if (projectNumber !== null || savedNumber)
+          values.project_number = (projectNumber ?? savedNumber).trim();
+        if (pickerKey.trim()) values.picker_api_key = pickerKey.trim();
         save.mutate({ values });
       }}
     >
@@ -331,6 +369,46 @@ function OAuthClientForm() {
           setSecret(e.target.value);
         }}
       />
+      <fieldset className="mt-3 flex min-w-0 flex-col gap-2 border-t border-border pt-2">
+        <legend className="pr-2 text-sm font-medium">
+          Google Docs (optional)
+        </legend>
+        <p className={HINT}>
+          Enable the Drive API to sync files. Projects can link files already
+          authorized for this app by URL. If your installation supports Google
+          Picker, enable its API in the same Cloud project and add this site's
+          origin to the OAuth client's authorized JavaScript origins.
+        </p>
+        <label className={LABEL}>
+          Cloud project number
+          <input
+            className={INPUT}
+            value={projectNumber ?? savedNumber}
+            inputMode="numeric"
+            pattern="[0-9]+"
+            onChange={(e) => {
+              setProjectNumber(e.target.value);
+            }}
+          />
+        </label>
+        <label className={LABEL}>
+          Picker API key
+          <input
+            className={INPUT}
+            type="password"
+            autoComplete="new-password"
+            placeholder={keySet ? "Set (leave blank to keep)" : ""}
+            value={pickerKey}
+            onChange={(e) => {
+              setPickerKey(e.target.value);
+            }}
+          />
+        </label>
+        <p className={HINT}>
+          Picker uses this key in your browser. Restrict it to the Google Picker
+          API and allow this website and https://docs.google.com/*.
+        </p>
+      </fieldset>
       <p role="status" className={HINT}>
         {message}
       </p>

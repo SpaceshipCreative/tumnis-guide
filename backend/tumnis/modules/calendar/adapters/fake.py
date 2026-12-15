@@ -95,6 +95,8 @@ class FakeGoogleCalendar:
         self._failing: dict[str, AdapterError] = {}
         self._calendar_list_failures: list[AdapterError] = []
         self._calendar_lists: list[list[CalendarInfo]] = []
+        self._exchanges: list[TokenSet] = []
+        self._refreshes: list[TokenSet] = []
         self._holds: dict[str, Hold] = {}
         self._revoked: set[str] = set()
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -130,6 +132,14 @@ class FakeGoogleCalendar:
         """The next calendarList call answers `calendars` instead of the primary one."""
         self._calendar_lists.append(list(calendars))
 
+    def script_exchange(self, tokens: TokenSet) -> None:
+        """The next successful exchange grants exactly these scopes and credentials."""
+        self._exchanges.append(tokens)
+
+    def script_refresh(self, tokens: TokenSet) -> None:
+        """The next successful refresh returns this response, including any rotation."""
+        self._refreshes.append(tokens)
+
     def health_state(self) -> Health:
         return "ok"
 
@@ -142,6 +152,8 @@ class FakeGoogleCalendar:
         account = code.removeprefix("code-")
         if account not in ACCOUNTS or not code_verifier:
             raise AdapterRejected(NAME, "exchange_code", "400 invalid_grant")
+        if self._exchanges:
+            return self._exchanges.pop(0)
         return self._tokens(account, refresh=True)
 
     async def refresh(self, client: OAuthClient, *, refresh_token: str) -> TokenSet:
@@ -152,6 +164,8 @@ class FakeGoogleCalendar:
         account = refresh_token.removeprefix("fake-refresh-")
         if account not in ACCOUNTS:
             raise GrantRevoked(NAME, "refresh", INVALID_GRANT)
+        if self._refreshes:
+            return self._refreshes.pop(0)
         return self._tokens(account, refresh=False)
 
     async def list_calendars(self, access_token: str) -> list[CalendarInfo]:
