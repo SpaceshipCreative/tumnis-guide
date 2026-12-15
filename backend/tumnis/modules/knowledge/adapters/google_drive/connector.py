@@ -11,6 +11,7 @@ from tumnis.modules.integrations.api import Capability, ConnectorKind, RawItem, 
 from tumnis.modules.knowledge.adapters.google_drive.mapper import (
     file_id,
     map_document,
+    valid_page_token,
     validate_file,
 )
 from tumnis.modules.knowledge.adapters.port import DriveReader
@@ -19,7 +20,7 @@ from tumnis.modules.knowledge.adapters.port import DriveReader
 def _next_token(page: dict[str, Any], token: str) -> tuple[str, bool]:
     more = "nextPageToken" in page
     following = page.get("nextPageToken" if more else "newStartPageToken")
-    if not isinstance(following, str) or not following or (more and following == token):
+    if not valid_page_token(following, token if more else None):
         raise AdapterRejected("knowledge.google_drive", "changes", "Invalid Drive page token")
     return following, more
 
