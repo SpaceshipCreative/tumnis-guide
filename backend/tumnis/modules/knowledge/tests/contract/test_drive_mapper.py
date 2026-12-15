@@ -86,3 +86,18 @@ async def test_invalid_change_page_does_not_advance_or_skip_items(clock: FixedCl
         with pytest.raises(AdapterRejected):
             await connector.sync(cursor)
         assert cursor == {"start_page_token": "begin"}
+
+
+@pytest.mark.req("FR-15.8", "SEC-7")
+@pytest.mark.parametrize("invalid", ["next\x00page", "next\ud800page", "café"])
+async def test_drive_rejects_malformed_or_repeated_page_tokens(invalid: str) -> None:
+    """T-P3-11-51"""
+    drive = import_module(MODULE)
+    reader = drive.GoogleDriveFake()
+    reader.script("changes", {"changes": [], "nextPageToken": invalid})
+    reader.script("children", {"files": [], "nextPageToken": invalid})
+    connector = drive.GoogleDriveConnector(reader=reader)
+    with pytest.raises(AdapterRejected):
+        await connector.sync({"start_page_token": "café"})
+    with pytest.raises(AdapterRejected):
+        await reader.children("root-a", "café")

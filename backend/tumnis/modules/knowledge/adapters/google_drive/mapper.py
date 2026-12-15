@@ -1,7 +1,8 @@
 """Drive v3 metadata to canonical knowledge records. Export bytes stay in the worker."""
 
+import hmac
 import re
-from typing import Any
+from typing import Any, TypeGuard
 
 from tumnis.core.adapters.errors import AdapterRejected
 from tumnis.modules.integrations.api import RawItem
@@ -29,6 +30,17 @@ def validate_file(meta: Any, key: str) -> dict[str, Any]:
     return meta
 
 
+def valid_page_token(value: object, previous: str | None) -> TypeGuard[str]:
+    """Accept opaque UTF-8 cursors that can be persisted and make progress."""
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return False
+    try:
+        encoded = value.encode()
+        return previous is None or not hmac.compare_digest(encoded, previous.encode())
+    except UnicodeEncodeError:
+        return False
+
+
 def validate_listing(page: dict[str, Any], folder: str, token: str | None) -> dict[str, Any]:
     """A partial list must never be interpreted as removals from a linked folder."""
     invalid = AdapterRejected(
@@ -38,7 +50,7 @@ def validate_listing(page: dict[str, Any], folder: str, token: str | None) -> di
         raise invalid
     if "nextPageToken" in page:
         following = page["nextPageToken"]
-        if not isinstance(following, str) or not following or following == token:
+        if not valid_page_token(following, token):
             raise invalid
     for meta in page["files"]:
         validate_file(meta, file_id(meta.get("id") if isinstance(meta, dict) else None))
