@@ -61,51 +61,44 @@ function results() {
   );
 }
 
-test.fails(
-  "[P5-07][FR-15.3][FR-3.9] T-P5-07-01 knowledge hits under their own heading survive an independent search and failure",
-  async () => {
-    results();
-    const requests: string[] = [];
-    server.use(
-      http.get("/v1/knowledge/search", ({ request }) => {
-        const params = new URL(request.url).searchParams;
-        requests.push(params.get("q") ?? "");
-        if (params.get("q") === "unavailable")
-          return HttpResponse.json({ title: "Failed" }, { status: 500 });
-        return HttpResponse.json({ items: [hit], next_cursor: null });
-      }),
-    );
-    const { user } = await renderRoute("/search?q=revisions", {
-      viewport: "phone",
-    });
-    const group = await screen.findByRole("region", { name: "Knowledge" });
-    const link = await within(group).findByRole("link", {
-      name: /Print estimate/,
-    });
-    expect(link.getAttribute("href")).toContain(note.id);
-    await waitFor(() => expect(link).toHaveTextContent(project.name));
-    expect(link).toHaveTextContent("Pages 2–3");
-    expect(link).toHaveTextContent("Fees");
-    expect(
-      within(link).getByText("revisions", { selector: "mark" }),
-    ).toBeVisible();
-    expect(link).toHaveTextContent("<img src=x>");
-    expect(link.querySelector("img")).toBeNull();
-    expect(link).not.toHaveTextContent(hit.text);
-    expect(
-      screen.getByRole("link", { name: /Review revisions/ }),
-    ).toBeVisible();
-    const box = screen.getByRole("searchbox");
-    await user.clear(box);
-    await user.type(box, "unavailable");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/knowledge/i);
-    expect(
-      screen.getByRole("link", { name: /Review revisions/ }),
-    ).toBeVisible();
-    expect(screen.queryByText(note.title)).toBeNull();
-    expect(requests).toContain("revisions");
-  },
-);
+test("[P5-07][FR-15.3][FR-3.9] T-P5-07-01 knowledge hits under their own heading survive an independent search and failure", async () => {
+  results();
+  const requests: string[] = [];
+  server.use(
+    http.get("/v1/knowledge/search", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params.get("q") ?? "");
+      if (params.get("q") === "unavailable")
+        return HttpResponse.json({ title: "Failed" }, { status: 500 });
+      return HttpResponse.json({ items: [hit], next_cursor: null });
+    }),
+  );
+  const { user } = await renderRoute("/search?q=revisions", {
+    viewport: "phone",
+  });
+  const group = await screen.findByRole("region", { name: "Knowledge" });
+  const link = await within(group).findByRole("link", {
+    name: /Print estimate/,
+  });
+  expect(link.getAttribute("href")).toContain(note.id);
+  await waitFor(() => expect(link).toHaveTextContent(project.name));
+  expect(link).toHaveTextContent("Pages 2–3");
+  expect(link).toHaveTextContent("Fees");
+  expect(
+    within(link).getByText("revisions", { selector: "mark" }),
+  ).toBeVisible();
+  expect(link).toHaveTextContent("<img src=x>");
+  expect(link.querySelector("img")).toBeNull();
+  expect(link).not.toHaveTextContent(hit.text);
+  expect(screen.getByRole("link", { name: /Review revisions/ })).toBeVisible();
+  const box = screen.getByRole("searchbox");
+  await user.clear(box);
+  await user.type(box, "unavailable");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/knowledge/i);
+  expect(screen.getByRole("link", { name: /Review revisions/ })).toBeVisible();
+  expect(screen.queryByText(note.title)).toBeNull();
+  expect(requests).toContain("revisions");
+});
 
 test.fails(
   "[P5-07][FR-15.3] T-P5-07-04 knowledge-only scope follows its own cursor and ignores task searches",

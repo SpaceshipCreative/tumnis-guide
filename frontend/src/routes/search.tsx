@@ -8,6 +8,8 @@ import * as z from "zod";
 import { SearchPage, type SearchScope } from "../components/search/SearchPage";
 
 export const searchSearch = z.object({
+  document: z.uuid().optional().catch(undefined),
+  page: z.number().int().positive().optional().catch(undefined),
   q: z.string().max(200).catch(""),
   scope: z.enum(["all", "tasks", "projects"]).catch("all"),
 });

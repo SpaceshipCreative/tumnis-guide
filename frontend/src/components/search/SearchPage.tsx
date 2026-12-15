@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { searchSearchInfiniteOptions } from "../../api/@tanstack/react-query.gen";
 import type { SearchHit } from "../../api/types.gen";
 import { useDebounced } from "../../lib/debounce";
+import { KnowledgeResults, useKnowledgeSearch } from "./KnowledgeResults";
 import { Card } from "../common/Card";
 import { BUTTON_SECONDARY, FIELD, HINT } from "../common/ui";
 
@@ -97,6 +98,26 @@ function Hit({ hit }: { hit: SearchHit }) {
 }
 
 function Results({ q, scope }: { q: string; scope: SearchScope }) {
+  const knowledge = useKnowledgeSearch(q, scope === "all");
+  const showEmpty =
+    scope !== "all" || (!knowledge.isPending && !knowledge.data?.items.length);
+  return (
+    <>
+      <WorkResults q={q} scope={scope} showEmpty={showEmpty} />
+      {scope === "all" && <KnowledgeResults q={q} results={knowledge} />}
+    </>
+  );
+}
+
+function WorkResults({
+  q,
+  scope,
+  showEmpty,
+}: {
+  q: string;
+  scope: SearchScope;
+  showEmpty: boolean;
+}) {
   const results = useInfiniteQuery({
     ...searchSearchInfiniteOptions({
       query: { q, scope, limit: PAGE_SIZE },
@@ -119,6 +140,7 @@ function Results({ q, scope }: { q: string; scope: SearchScope }) {
     );
   }
   const hits = results.data.pages.flatMap((page) => page.items);
+  if (hits.length === 0 && !showEmpty) return null;
   return (
     <Card title="Results" bodyClassName="px-2 py-1">
       {hits.length === 0 ? (
@@ -226,12 +248,12 @@ export function SearchPage({
         }}
       >
         <label htmlFor={boxId} className="sr-only">
-          Search tasks and projects
+          Search tasks, projects and knowledge
         </label>
         <input
           id={boxId}
           type="search"
-          placeholder="Search tasks and projects"
+          placeholder="Search tasks, projects and knowledge"
           maxLength={200}
           value={text}
           onChange={(event) => {
@@ -263,7 +285,7 @@ export function SearchPage({
       </form>
       {q === "" ? (
         <p className={HINT}>
-          Type to search task titles, first actions, comments and projects.
+          Search tasks, first actions, comments, projects and document passages.
         </p>
       ) : (
         <Results q={q} scope={scope} />
