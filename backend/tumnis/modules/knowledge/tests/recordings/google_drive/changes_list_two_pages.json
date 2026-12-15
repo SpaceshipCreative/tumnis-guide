@@ -1,0 +1,55 @@
+{
+  "notes": "Scrubbed: synthetic Google Drive data. All IDs, names, URLs, addresses and revisions are invented.",
+  "raw": {
+    "external_id": "feed",
+    "record_type": "changes",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "pages": [
+        {
+          "changes": [
+            {
+              "fileId": "doc-a",
+              "file": {
+                "id": "doc-a",
+                "name": "Project brief",
+                "mimeType": "application/vnd.google-apps.document",
+                "owners": [
+                  {
+                    "emailAddress": "owner@example.com"
+                  }
+                ],
+                "webViewLink": "https://example.com/doc-a",
+                "version": "3",
+                "trashed": false
+              }
+            }
+          ],
+          "nextPageToken": "middle"
+        },
+        {
+          "changes": [
+            {
+              "fileId": "slides-b",
+              "file": {
+                "id": "slides-b",
+                "name": "Launch slides",
+                "mimeType": "application/vnd.google-apps.presentation",
+                "owners": [
+                  {
+                    "emailAddress": "collaborator@example.org"
+                  }
+                ],
+                "webViewLink": "https://example.org/slides-b",
+                "version": "5",
+                "trashed": false
+              }
+            }
+          ],
+          "newStartPageToken": "last"
+        }
+      ]
+    }
+  },
+  "expected": []
+}

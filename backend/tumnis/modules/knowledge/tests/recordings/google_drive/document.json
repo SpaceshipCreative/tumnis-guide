@@ -1,0 +1,35 @@
+{
+  "notes": "Scrubbed: synthetic Google Drive data. All IDs, names, URLs, addresses and revisions are invented.",
+  "raw": {
+    "external_id": "doc-a",
+    "record_type": "document",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "id": "doc-a",
+      "name": "Project brief",
+      "mimeType": "application/vnd.google-apps.document",
+      "owners": [
+        {
+          "emailAddress": "owner@example.com"
+        }
+      ],
+      "webViewLink": "https://example.com/doc-a",
+      "version": "3",
+      "trashed": false
+    }
+  },
+  "expected": [
+    {
+      "schema_version": 1,
+      "record_type": "document",
+      "external_id": "doc-a",
+      "provider_url": "https://example.com/doc-a",
+      "fetched_at": "2026-03-09T12:00:00Z",
+      "title": "Project brief",
+      "kind": "synced",
+      "path": null,
+      "source_revision": "3",
+      "tags": []
+    }
+  ]
+}

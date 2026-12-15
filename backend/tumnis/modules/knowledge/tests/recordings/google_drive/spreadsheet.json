@@ -1,0 +1,35 @@
+{
+  "notes": "Scrubbed: synthetic Google Drive data. All IDs, names, URLs, addresses and revisions are invented.",
+  "raw": {
+    "external_id": "sheet-c",
+    "record_type": "document",
+    "fetched_at": "2026-03-09T12:00:00Z",
+    "payload": {
+      "id": "sheet-c",
+      "name": "Inventory",
+      "mimeType": "application/vnd.google-apps.spreadsheet",
+      "owners": [
+        {
+          "emailAddress": "owner@example.com"
+        }
+      ],
+      "webViewLink": "https://example.com/sheet-c",
+      "version": "7",
+      "trashed": false
+    }
+  },
+  "expected": [
+    {
+      "schema_version": 1,
+      "record_type": "document",
+      "external_id": "sheet-c",
+      "provider_url": "https://example.com/sheet-c",
+      "fetched_at": "2026-03-09T12:00:00Z",
+      "title": "Inventory",
+      "kind": "synced",
+      "path": null,
+      "source_revision": "7",
+      "tags": []
+    }
+  ]
+}
