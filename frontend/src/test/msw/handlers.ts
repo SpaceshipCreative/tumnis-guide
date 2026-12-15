@@ -48,6 +48,10 @@ export function session(signedIn: boolean): RequestHandler {
 // its own answers, with `server.use(...)`.
 export const handlers: RequestHandler[] = [
   session(true),
+  // The search page and the global palette read this alongside /v1/search.
+  http.get("*/v1/knowledge/search", () =>
+    HttpResponse.json({ items: [], next_cursor: null }),
+  ),
   reviewKinds([]),
   http.get("/v1/messages/unread-count", () => HttpResponse.json({ count: 0 })),
   http.get("/v1/communication-digest", () =>

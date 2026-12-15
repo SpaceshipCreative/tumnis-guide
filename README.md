@@ -244,7 +244,7 @@ Then, in the app:
 - **Clients and follow-ups.** Open a project and choose **Clients** or **Inbox**. Choose **Add client** for a person (email) or company (domain). Use **Add follow-up** to turn a request or check-in into a task with a due date. The project header counts open follow-ups due today or overdue. Open a follow-up to work on it in the task drawer. Removing a client leaves existing tasks in place.
 - **Messages.** When a source has supplied messages, the project Inbox shows incoming mail from linked clients and messages from linked Discord channels. A person's exact address takes priority over a company domain. If several projects share the same match, the message stays out of their feeds. Choose **Follow up** to review the title and due date, then **Create task** to link the original. Tumnis read status stays local. Reply in your mail client or Discord.
 - **Inbox and Activity.** The Inbox also shows task proposals. Activity shows what happened in the project. **Ask the agent** sends a question to the project's agent.
-- **Search.** The Search page (`/search`), or Ctrl+K (Cmd+K on a Mac) on any screen, finds tasks and projects.
+- **Search.** Press Ctrl+K (Cmd+K on a Mac) anywhere to find tasks, projects and passages in your documents. On the Search page (`/search`), select **Knowledge** to see just passages. Each result shows its project or workspace and highlights matching words. Open a result to read it, jump to the cited page of a PDF or open a linked Google document in Drive.
 
 ## Connect sources
 
@@ -343,7 +343,7 @@ Tumnis is a PWA: open `https://<TUMNIS_HOST>` on your phone over Tailscale and a
 These are planned but not in this release:
 
 - **Live Google Picker** needs a decision on loading Google scripts. Live verification of the Google Drive and communication connectors and the automated proposal workflow is still pending. The master agent continues to use its Hermes profile for Discord notifications ([Agents](#agents)).
-- **Settings screens for GitHub and Coolify, and knowledge in search results.** Today GitHub and Coolify are set through the API ([Connect sources](#connect-sources)), and agents and the API search knowledge (`GET /v1/knowledge/search`).
+- **Settings screens for GitHub and Coolify.** Connect them through the API ([Connect sources](#connect-sources)).
 - **Hosted mode** (Tumnis run for several customers) is v2.
 
 ## Develop

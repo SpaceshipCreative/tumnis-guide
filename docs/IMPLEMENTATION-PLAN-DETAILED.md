@@ -459,6 +459,7 @@ Static schedules register in `worker.py` after `DBOS.launch()` with `DBOS.apply_
 | `APP_DB_PASSWORD`, `OWNER_DB_PASSWORD`, `POSTGRES_PASSWORD` | Compose interpolation only: role passwords set by initdb and placed in the database URLs (P0-04) | none (`deploy/test.env` for compose.test) | Coolify |
 | `TUMNIS_VERSION` | Image tag compose.yaml runs (`sha-<commit>` from deploy.yml, `pr-<n>-<sha>` for previews) | `latest` | Coolify (set by deploy.yml / preview.yml) |
 | `TUMNIS_IMAGE`, `TUMNIS_TEST_PORT` | compose.test.yaml only: image to run (default `tumnis:test`, built from the checkout) and loopback port for the api (default 8080) | see meaning | developer machine, CI |
+| `TUMNIS_TEST_STORAGE_DIR` | Isolated directory in the Compose test volume. The API and workers share uploaded files by generated location ID when running with fake adapters (P5-07). | unset | compose.test.yaml only |
 | `SPEC_CHANGE_ACTORS` | Logins whose `spec-change` label waives spec-guard (P0-03) | Scott's login | GitHub repo variable |
 | `HOMELAB_RUNNER` | `true` moves the Skills and Performance jobs to `[self-hosted, homelab]` | unset (GitHub-hosted stubs) | GitHub repo variable |
 | `GH_API_STUB` | Test-only JSON file standing in for `gh api` in spec-guard | unset | tests |

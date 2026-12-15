@@ -5,7 +5,6 @@ test(
   "T-P5-07-02 find an uploaded rate card and open the cited page",
   { tag: ["@P5-07", "@A1.5", "@FR-15.3", "@FR-3.9"] },
   async ({ signedInPage: page }) => {
-    test.fail();
     const name = ACME; // A1.5 supplies a default storage location.
     const project = await projectIdByName(page.request, name);
     const filename = "rate-card-table.pdf";

@@ -5,11 +5,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback } from "react";
 import * as z from "zod";
 
+import { KnowledgeDocument } from "../components/search/KnowledgeDocument";
 import { SearchPage, type SearchScope } from "../components/search/SearchPage";
 
 export const searchSearch = z.object({
+  document: z.uuid().optional().catch(undefined),
+  page: z.number().int().positive().max(999999).optional().catch(undefined),
   q: z.string().max(200).catch(""),
-  scope: z.enum(["all", "tasks", "projects"]).catch("all"),
+  scope: z.enum(["all", "tasks", "projects", "knowledge"]).catch("all"),
 });
 
 export const Route = createFileRoute("/search")({
@@ -18,7 +21,7 @@ export const Route = createFileRoute("/search")({
 });
 
 function SearchRoute() {
-  const { q, scope } = Route.useSearch();
+  const { q, scope, document: documentId, page } = Route.useSearch();
   const navigate = Route.useNavigate();
   const onSearch = useCallback(
     (next: { q: string; scope: SearchScope }) => {
@@ -26,5 +29,9 @@ function SearchRoute() {
     },
     [navigate],
   );
+  if (documentId)
+    return (
+      <KnowledgeDocument id={documentId} q={q} scope={scope} page={page} />
+    );
   return <SearchPage q={q} scope={scope} onSearch={onSearch} />;
 }

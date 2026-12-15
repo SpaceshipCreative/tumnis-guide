@@ -737,6 +737,12 @@ def _backend(
 ) -> StorageBackend:
     _refuse_hosted_server_path(row["kind"], net)
     if current_mode() == "fake":
+        # Compose tests run extraction and downloads in separate processes.
+        # Use only the test volume and the generated location id, never the
+        # folder supplied by a caller. In-process fakes keep their own trees.
+        test_dir = os.environ.get("TUMNIS_TEST_STORAGE_DIR")
+        if test_dir and row["kind"] == "server_path":
+            return ServerPathStorage(Path(test_dir) / str(row["id"]))
         return _FAKES.setdefault(row["id"], FakeStorage())
     caps = row["capabilities"] or {}
     if row["kind"] in ("server_path", "share"):
@@ -1178,6 +1184,10 @@ async def _first_check(
     """Health, and for S3 the conditional-write probe, before the row exists."""
     backend = _backend(row, config, net=net, resolver=resolver)
     try:
+        if current_mode() == "fake" and isinstance(backend, ServerPathStorage):
+            # Provision the isolated test folder once, when its location is created.
+            await asyncio.to_thread(backend.root.mkdir, parents=True)
+            await asyncio.to_thread((backend.root / backend.MARKER).touch)
         health = await _health(backend)
         if isinstance(backend, S3Storage) and health.status == "ok":
             try:

@@ -46,7 +46,8 @@ function SearchButton() {
     >
       <Icon name="search" />
       <span aria-hidden="true" className="hidden truncate md:inline">
-        Search<span className="hidden lg:inline"> tasks and projects</span>
+        Search
+        <span className="hidden lg:inline"> tasks, projects and knowledge</span>
       </span>
       <kbd
         aria-hidden="true"

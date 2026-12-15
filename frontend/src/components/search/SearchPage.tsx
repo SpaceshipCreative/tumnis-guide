@@ -1,5 +1,5 @@
 // The Search page (P0-22's route and search schema, FR-3.9; APP-02): a search box bound to
-// `?q=`, the scope (`?scope=` all, tasks or projects) and the results of `GET /v1/search`,
+// `?q=`, the scope (`?scope=`) and independently ranked work and knowledge results,
 // best first, a page at a time ("Load more"). A task result opens that task on its project
 // page, a project result the project, as in the Mod+K palette (SearchPalette).
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -9,15 +9,18 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { searchSearchInfiniteOptions } from "../../api/@tanstack/react-query.gen";
 import type { SearchHit } from "../../api/types.gen";
 import { useDebounced } from "../../lib/debounce";
+import { KnowledgeResults, useKnowledgeSearch } from "./KnowledgeResults";
 import { Card } from "../common/Card";
 import { BUTTON_SECONDARY, FIELD, HINT } from "../common/ui";
 
-export type SearchScope = "all" | "tasks" | "projects";
+type WorkScope = "all" | "tasks" | "projects";
+export type SearchScope = WorkScope | "knowledge";
 
 const SCOPES: readonly { value: SearchScope; text: string }[] = [
   { value: "all", text: "All" },
   { value: "tasks", text: "Tasks" },
   { value: "projects", text: "Projects" },
+  { value: "knowledge", text: "Knowledge" },
 ];
 const PAGE_SIZE = 20;
 
@@ -97,6 +100,34 @@ function Hit({ hit }: { hit: SearchHit }) {
 }
 
 function Results({ q, scope }: { q: string; scope: SearchScope }) {
+  const withKnowledge = scope === "all" || scope === "knowledge";
+  const knowledge = useKnowledgeSearch(q, withKnowledge);
+  const hasPassages = !!knowledge.data?.pages[0]?.items.length;
+  return (
+    <>
+      {scope !== "knowledge" && (
+        <WorkResults
+          q={q}
+          scope={scope}
+          showEmpty={!withKnowledge || (!knowledge.isPending && !hasPassages)}
+        />
+      )}
+      {withKnowledge && (
+        <KnowledgeResults q={q} scope={scope} results={knowledge} />
+      )}
+    </>
+  );
+}
+
+function WorkResults({
+  q,
+  scope,
+  showEmpty,
+}: {
+  q: string;
+  scope: WorkScope;
+  showEmpty: boolean;
+}) {
   const results = useInfiniteQuery({
     ...searchSearchInfiniteOptions({
       query: { q, scope, limit: PAGE_SIZE },
@@ -114,11 +145,12 @@ function Results({ q, scope }: { q: string; scope: SearchScope }) {
   if (results.data === undefined) {
     return (
       <p role="alert" className="text-sm text-danger">
-        Search is not available right now.
+        Task and project search is unavailable.
       </p>
     );
   }
   const hits = results.data.pages.flatMap((page) => page.items);
+  if (hits.length === 0 && !showEmpty) return null;
   return (
     <Card title="Results" bodyClassName="px-2 py-1">
       {hits.length === 0 ? (
@@ -226,12 +258,12 @@ export function SearchPage({
         }}
       >
         <label htmlFor={boxId} className="sr-only">
-          Search tasks and projects
+          Search tasks, projects and knowledge
         </label>
         <input
           id={boxId}
           type="search"
-          placeholder="Search tasks and projects"
+          placeholder="Search tasks, projects and knowledge"
           maxLength={200}
           value={text}
           onChange={(event) => {
@@ -239,7 +271,7 @@ export function SearchPage({
           }}
           className={`${FIELD} w-full`}
         />
-        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <fieldset className="grid grid-cols-2 items-center gap-x-4 sm:flex sm:flex-wrap">
           <legend className="sr-only">Search in</legend>
           {SCOPES.map((option) => (
             <label
@@ -263,7 +295,7 @@ export function SearchPage({
       </form>
       {q === "" ? (
         <p className={HINT}>
-          Type to search task titles, first actions, comments and projects.
+          Search tasks, first actions, comments, projects and document passages.
         </p>
       ) : (
         <Results q={q} scope={scope} />
