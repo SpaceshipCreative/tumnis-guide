@@ -11,7 +11,7 @@ export const searchSearch = z.object({
   document: z.uuid().optional().catch(undefined),
   page: z.number().int().positive().optional().catch(undefined),
   q: z.string().max(200).catch(""),
-  scope: z.enum(["all", "tasks", "projects"]).catch("all"),
+  scope: z.enum(["all", "tasks", "projects", "knowledge"]).catch("all"),
 });
 
 export const Route = createFileRoute("/search")({

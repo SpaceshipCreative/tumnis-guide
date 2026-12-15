@@ -100,53 +100,50 @@ test("[P5-07][FR-15.3][FR-3.9] T-P5-07-01 knowledge hits under their own heading
   expect(requests).toContain("revisions");
 });
 
-test.fails(
-  "[P5-07][FR-15.3] T-P5-07-04 knowledge-only scope follows its own cursor and ignores task searches",
-  async () => {
-    const calls: string[] = [];
-    const more = {
-      ...hit,
-      chunk_id: crypto.randomUUID(),
-      project_id: null,
-      document_id: crypto.randomUUID(),
-      document_title: "House rates",
-      page: null,
-      page_to: null,
-    };
-    server.use(
-      projectsList([project]),
-      http.get("/v1/search", () => {
-        calls.push("tasks");
-        return HttpResponse.json(tasks);
-      }),
-      http.get("/v1/knowledge/search", ({ request }) => {
-        const cursor = new URL(request.url).searchParams.get("cursor");
-        calls.push(cursor ?? "start");
-        return HttpResponse.json(
-          cursor === "remaining"
-            ? { items: [more], next_cursor: null }
-            : { items: [hit], next_cursor: "remaining" },
-        );
-      }),
-    );
-    const { user } = await renderRoute("/search?q=fees&scope=knowledge");
-    expect(screen.getByRole("radio", { name: "Knowledge" })).toBeChecked();
-    await user.click(
-      await screen.findByRole("button", { name: /more passages/i }),
-    );
-    expect(
-      await screen.findByRole("link", { name: /House rates/ }),
-    ).toHaveTextContent(/Workspace/);
-    expect(screen.getByRole("link", { name: /Print estimate/ })).toBeVisible();
-    expect(calls).toEqual(["start", "remaining"]);
-    await user.click(screen.getByRole("radio", { name: "Tasks" }));
-    expect(
-      await screen.findByRole("link", { name: /Review revisions/ }),
-    ).toBeVisible();
-    expect(screen.queryByText(note.title)).toBeNull();
-    expect(calls).toEqual(["start", "remaining", "tasks"]);
-  },
-);
+test("[P5-07][FR-15.3] T-P5-07-04 knowledge-only scope follows its own cursor and ignores task searches", async () => {
+  const calls: string[] = [];
+  const more = {
+    ...hit,
+    chunk_id: crypto.randomUUID(),
+    project_id: null,
+    document_id: crypto.randomUUID(),
+    document_title: "House rates",
+    page: null,
+    page_to: null,
+  };
+  server.use(
+    projectsList([project]),
+    http.get("/v1/search", () => {
+      calls.push("tasks");
+      return HttpResponse.json(tasks);
+    }),
+    http.get("/v1/knowledge/search", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      calls.push(cursor ?? "start");
+      return HttpResponse.json(
+        cursor === "remaining"
+          ? { items: [more], next_cursor: null }
+          : { items: [hit], next_cursor: "remaining" },
+      );
+    }),
+  );
+  const { user } = await renderRoute("/search?q=fees&scope=knowledge");
+  expect(screen.getByRole("radio", { name: "Knowledge" })).toBeChecked();
+  await user.click(
+    await screen.findByRole("button", { name: /more passages/i }),
+  );
+  expect(
+    await screen.findByRole("link", { name: /House rates/ }),
+  ).toHaveTextContent(/Workspace/);
+  expect(screen.getByRole("link", { name: /Print estimate/ })).toBeVisible();
+  expect(calls).toEqual(["start", "remaining"]);
+  await user.click(screen.getByRole("radio", { name: "Tasks" }));
+  expect(
+    await screen.findByRole("link", { name: /Review revisions/ }),
+  ).toBeVisible();
+  expect(screen.queryByText(note.title)).toBeNull();
+  expect(calls).toEqual(["start", "remaining", "tasks"]);
+});
 
 test.fails(
   "[P5-07][FR-15.3][FR-3.9] T-P5-07-05 Ctrl+K finds passages while the task request is still pending",

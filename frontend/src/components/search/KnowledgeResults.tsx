@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { knowledgeSearchOptions } from "../../api/@tanstack/react-query.gen";
+import { knowledgeSearchInfiniteOptions } from "../../api/@tanstack/react-query.gen";
 import type { KnowledgeHit } from "../../api/types.gen";
 import { projectsQuery } from "../dashboard/queries";
 import { Card } from "../common/Card";
@@ -9,8 +9,10 @@ import { TaintBadge } from "../common/TaintBadge";
 import { BUTTON_QUIET, ERROR_TEXT, HINT } from "../common/ui";
 
 export function useKnowledgeSearch(q: string, enabled: boolean) {
-  return useQuery({
-    ...knowledgeSearchOptions({ query: { q, limit: 5 } }),
+  return useInfiniteQuery({
+    ...knowledgeSearchInfiniteOptions({ query: { q, limit: 5 } }),
+    initialPageParam: { query: { q } },
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled,
     retry: false,
   });
@@ -37,7 +39,15 @@ function pageLabel(hit: KnowledgeHit) {
     : `Page ${String(hit.page)}`;
 }
 
-function Passages({ q, hits }: { q: string; hits: KnowledgeHit[] }) {
+interface PassageSearch {
+  q: string;
+  scope: "all" | "knowledge";
+}
+function Passages({
+  q,
+  scope,
+  hits,
+}: PassageSearch & { hits: KnowledgeHit[] }) {
   // The dashboard and project picker share this cache. No per-hit requests.
   const projects = useQuery({
     ...projectsQuery(),
@@ -60,7 +70,7 @@ function Passages({ q, hits }: { q: string; hits: KnowledgeHit[] }) {
               to="/search"
               search={{
                 q,
-                scope: "all",
+                scope,
                 document: hit.document_id,
                 page: hit.page ?? undefined,
               }}
@@ -88,37 +98,54 @@ function Passages({ q, hits }: { q: string; hits: KnowledgeHit[] }) {
 
 export function KnowledgeResults({
   q,
+  scope,
   results,
-}: {
-  q: string;
-  results: ReturnType<typeof useKnowledgeSearch>;
-}) {
-  const hits = results.data?.items ?? [];
-  if (!results.isPending && !results.isError && hits.length === 0) return null;
+}: PassageSearch & { results: ReturnType<typeof useKnowledgeSearch> }) {
+  const hits = results.data?.pages.flatMap((page) => page.items) ?? [];
+  const empty = hits.length === 0 && !results.isPending && !results.isError;
+  if (empty && scope === "all") return null;
   return (
     <Card title="Knowledge" bodyClassName="px-2 py-1">
-      {results.isPending ? (
+      {results.isPending && (
         <p role="status" className={`${HINT} p-3`}>
           Searching documents…
         </p>
-      ) : results.isError ? (
+      )}
+      {empty && <p className={`${HINT} p-3`}>No matching passages</p>}
+      {hits.length > 0 && <Passages q={q} scope={scope} hits={hits} />}
+      {results.isError ? (
         <p
           role="alert"
           className={`${ERROR_TEXT} flex flex-wrap items-center gap-2 px-3 py-1`}
         >
-          Knowledge search is unavailable.
+          {results.isFetchNextPageError
+            ? "Could not load more passages."
+            : "Knowledge search is unavailable."}
           <button
             type="button"
             className={BUTTON_QUIET}
+            disabled={results.isFetching}
             onClick={() => {
-              void results.refetch();
+              if (results.isFetchNextPageError) void results.fetchNextPage();
+              else void results.refetch();
             }}
           >
             Try again
           </button>
         </p>
       ) : (
-        <Passages q={q} hits={hits} />
+        results.hasNextPage && (
+          <button
+            type="button"
+            className={`${BUTTON_QUIET} my-1 ml-1`}
+            disabled={results.isFetching}
+            onClick={() => {
+              void results.fetchNextPage();
+            }}
+          >
+            {results.isFetchingNextPage ? "Loading…" : "Load more passages"}
+          </button>
+        )
       )}
     </Card>
   );
