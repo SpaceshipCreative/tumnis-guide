@@ -288,8 +288,19 @@ def _body(route: Any, path: str, tables: Mapping[str, str]) -> tuple[Any, bool]:
         return None, False
     from polyfactory.factories.pydantic_factory import ModelFactory  # noqa: PLC0415
 
+    from tumnis.modules.projects import api as projects  # noqa: PLC0415
+
     model = _annotation(body_field)
-    body = ModelFactory.create_factory(model).build().model_dump(mode="json")
+    overrides: dict[str, Any] = {}
+    if model in (projects.ProjectCreateIn, projects.ProjectPatch):
+        # A chat link's value depends on its kind. Polyfactory otherwise chooses
+        # those fields independently and can fail before the tenant check runs.
+        overrides["links"] = [
+            projects.ProjectLinkIn(kind="chat_channel", value="123456789012345678"),
+            projects.ProjectLinkIn(kind="person", value="designer@example.com"),
+            projects.ProjectLinkIn(kind="domain", value="example.org"),
+        ]
+    body = ModelFactory.create_factory(model).build(**overrides).model_dump(mode="json")
     names_a = False
     for key in list(body):
         table = _table(path, key, tables) if key != "id" else None
