@@ -43,11 +43,12 @@ interface PassageSearch {
   q: string;
   scope: "all" | "knowledge";
 }
-function Passages({
+export function Passages({
   q,
   scope,
   hits,
-}: PassageSearch & { hits: KnowledgeHit[] }) {
+  onPick,
+}: PassageSearch & { hits: KnowledgeHit[]; onPick?: () => void }) {
   // The dashboard and project picker share this cache. No per-hit requests.
   const projects = useQuery({
     ...projectsQuery(),
@@ -68,6 +69,7 @@ function Passages({
           <li key={hit.chunk_id}>
             <Link
               to="/search"
+              onClick={onPick}
               search={{
                 q,
                 scope,
@@ -85,7 +87,13 @@ function Passages({
               <span className="mt-1 block text-xs font-medium text-muted">
                 {location}
               </span>
-              <span className="mt-1.5 block text-sm leading-relaxed">
+              <span
+                className={
+                  onPick
+                    ? "mt-1 line-clamp-2 text-sm"
+                    : "mt-1.5 block text-sm leading-relaxed"
+                }
+              >
                 <Passage snippet={hit.snippet} />
               </span>
             </Link>

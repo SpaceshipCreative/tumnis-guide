@@ -1,6 +1,4 @@
-// Global search (P0-25, FR-3.9): Mod+K on any screen opens a palette over
-// `GET /v1/search?q=` (debounced). A task result opens that task on its project page; a
-// project result opens the project. Escape (or Mod+K again) closes it.
+// Mod+K searches work and knowledge in parallel. Each group can finish independently.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +7,7 @@ import { searchSearchOptions } from "../../api/@tanstack/react-query.gen";
 import type { SearchHit } from "../../api/types.gen";
 import { useDebounced } from "../../lib/debounce";
 import { dialogKeyDown } from "../../lib/focusTrap";
+import { Passages, useKnowledgeSearch } from "../search/KnowledgeResults";
 
 import { Icon } from "./icons";
 import { BUTTON_QUIET, FIELD } from "./ui";
@@ -54,6 +53,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const boxRef = useRef<HTMLInputElement>(null);
   const q = useDebounced(text.trim());
+  const knowledge = useKnowledgeSearch(q, q !== "");
   const results = useQuery({
     ...searchSearchOptions({ query: { q, limit: LIMIT } }),
     enabled: q !== "",
@@ -72,6 +72,10 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   }, []);
 
   const hits = q === "" ? [] : (results.data?.items ?? []);
+  const passages = knowledge.data?.pages[0]?.items.slice(0, 3) ?? [];
+  // Leave room while documents load so a late result never removes a focused link.
+  const workLimit = knowledge.isPending || passages.length > 0 ? 4 : LIMIT;
+  const empty = hits.length === 0 && passages.length === 0;
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 sm:pt-[12dvh]"
@@ -93,7 +97,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
             ref={boxRef}
             type="search"
             aria-label="Search"
-            placeholder="Search tasks and projects"
+            placeholder="Search tasks, projects and knowledge"
             maxLength={200}
             value={text}
             onChange={(event) => {
@@ -115,22 +119,39 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         </div>
         {q !== "" && q === text.trim() && (
           <div className="mt-2 max-h-[50vh] overflow-auto">
-            {results.isError ? (
+            {results.isError && (
               <p role="alert" className="px-3 py-2 text-sm text-danger">
-                Search is not available right now.
+                Task and project search is unavailable.
               </p>
-            ) : hits.length === 0 ? (
-              <p role="status" className="px-3 py-2 text-sm text-muted">
-                {results.isFetching ? "Searching…" : "Nothing found"}
-              </p>
-            ) : (
+            )}
+            {hits.length > 0 && (
               <ul aria-label="Results" className="flex flex-col">
-                {hits.map((hit) => (
+                {hits.slice(0, workLimit).map((hit) => (
                   <li key={`${hit.entity_type}:${hit.entity_id}`}>
                     <Result hit={hit} onPick={onClose} />
                   </li>
                 ))}
               </ul>
+            )}
+            {passages.length > 0 && (
+              <>
+                <h2 className="mt-2 border-t border-border px-3 pt-3 text-sm font-semibold">
+                  Knowledge
+                </h2>
+                <Passages q={q} scope="all" hits={passages} onPick={onClose} />
+              </>
+            )}
+            {knowledge.isError && (
+              <p role="alert" className="px-3 py-2 text-sm text-danger">
+                Knowledge search is unavailable.
+              </p>
+            )}
+            {empty && !results.isError && !knowledge.isError && (
+              <p role="status" className="px-3 py-2 text-sm text-muted">
+                {results.isPending || knowledge.isPending
+                  ? "Searching…"
+                  : "Nothing found"}
+              </p>
             )}
             <Link
               to="/search"

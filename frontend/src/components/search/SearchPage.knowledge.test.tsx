@@ -145,40 +145,37 @@ test("[P5-07][FR-15.3] T-P5-07-04 knowledge-only scope follows its own cursor an
   expect(calls).toEqual(["start", "remaining", "tasks"]);
 });
 
-test.fails(
-  "[P5-07][FR-15.3][FR-3.9] T-P5-07-05 Ctrl+K finds passages while the task request is still pending",
-  async () => {
-    results();
-    let finish!: () => void;
-    const wait = new Promise<void>((resolve) => {
-      finish = resolve;
+test("[P5-07][FR-15.3][FR-3.9] T-P5-07-05 Ctrl+K finds passages while the task request is still pending", async () => {
+  results();
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let started = false;
+  server.use(
+    http.get("/v1/search", async () => {
+      started = true;
+      await wait;
+      return HttpResponse.json(tasks);
+    }),
+  );
+  const { user } = await renderRoute("/");
+  try {
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = await screen.findByRole("dialog", { name: "Search" });
+    await user.keyboard("revisions");
+    const entry = await within(palette).findByRole("link", {
+      name: /Print estimate/,
     });
-    let started = false;
-    server.use(
-      http.get("/v1/search", async () => {
-        started = true;
-        await wait;
-        return HttpResponse.json(tasks);
-      }),
-    );
-    const { user } = await renderRoute("/");
-    try {
-      await user.keyboard("{Control>}k{/Control}");
-      const palette = await screen.findByRole("dialog", { name: "Search" });
-      await user.keyboard("revisions");
-      const entry = await within(palette).findByRole("link", {
-        name: /Print estimate/,
-      });
-      expect(started).toBe(true);
-      expect(entry).toHaveTextContent("revisions");
-      expect(entry.getAttribute("href")).toContain(note.id);
-      await user.click(entry);
-      expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
-    } finally {
-      finish();
-    }
-  },
-);
+    expect(started).toBe(true);
+    expect(entry).toHaveTextContent("revisions");
+    expect(entry.getAttribute("href")).toContain(note.id);
+    await user.click(entry);
+    expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+  } finally {
+    finish();
+  }
+});
 
 test.fails(
   "[P5-07][FR-15.3] T-P5-07-06 a synced document opens read-only with a safe source link and a way back",
