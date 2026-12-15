@@ -11,15 +11,29 @@ x-image: &image
     context: ..
     dockerfile: deploy/Dockerfile
 
+# Keep test files in the stack's existing throwaway volume. Each location has
+# its own generated id, including after a seed reset.
+x-test-storage: &test-storage
+  TUMNIS_TEST_STORAGE_DIR: /var/lib/tumnis/spool/test-locations
+
 services:
   secrets: *image
   migrate: *image
-  worker: *image
-  worker-extract: *image
-  seed: *image
+  worker:
+    <<: *image
+    environment: *test-storage
+  worker-extract:
+    <<: *image
+    environment: *test-storage
+  seed:
+    <<: *image
+    environment: *test-storage
+    volumes:
+      - spool:/var/lib/tumnis/spool
   api:
     <<: *image
     environment:
+      <<: *test-storage
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${TUMNIS_TEST_PORT:-8080}}
     ports:
       - "127.0.0.1:${TUMNIS_TEST_PORT:-8080}:8080"
