@@ -39,6 +39,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 #   - zlib (CVE-2026-76844, CVE-2026-85091): zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1
 #   - glibc (CVE-2026-136270): libc-bin and libc6 2.41-12+deb13u6
 #   - zstd (CVE-2026-124851): libzstd1 1.5.7+dfsg-1+deb13u1
+#   - DSA-6714-1 shadow (CVE-2026-150246): login.defs and passwd 1:4.17.5-0+deb13u1
 # --only-upgrade installs nothing new. Unpinned on purpose: the security suite keeps only the
 # current version, so a pin would break the build at the next DSA. Once Renovate bumps the
 # digest above to one that ships these versions or later, drop the package from this list;
@@ -52,8 +53,10 @@ RUN apt-get update --error-on=any \
         libpcre2-8-0 \
         libssl3t64 \
         libzstd1 \
+        login.defs \
         openssl \
         openssl-provider-legacy \
+        passwd \
         zlib1g \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.0.4 \

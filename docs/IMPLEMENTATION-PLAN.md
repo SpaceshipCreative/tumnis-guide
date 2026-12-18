@@ -1593,7 +1593,7 @@ Size M · Traces FR-4.7, FR-5.9
 
 ### M5.3 · Close the gaps (week 17)
 
-The two items the README lists under Not yet available, each a thin screen over a route that already exists.
+Finish the settings, search and Guardrail screens using the existing routes.
 
 #### P5-06 · GitHub and Coolify settings screens
 
@@ -1619,6 +1619,20 @@ Size S · Traces FR-15.3, FR-3.9
 
 **Done when:** Knowledge search no longer needs the API.
 
+#### P5-09 · Guardrail Now for suggestions, decisions and a finished day
+
+Size M · Traces FR-10.10, FR-10.6, FR-4.3, FR-5.8, REL-2, J8 · Needs P1-11, P4-01
+
+**Red first**
+
+- A day with only suggestions offers one Accept. Start waits for the answer.
+- Waiting work and reviews have a way forward. Finishing the chosen set survives reload until work reopens or the local day changes.
+- Read and write failures, missing publication, empty plans and fit issues each have the appropriate recovery action.
+
+**Green.** Select the Now state from the day's plan and reuse the existing writes and links.
+
+**Done when** the phone and laptop journeys end with the completed title and optional suggestions, with no extra assignments.
+
 ## Traceability
 
 Every requirement ID in the PRD maps to at least one work package or acceptance test; the traceability CI job rebuilds this table from test tags once code exists.
@@ -1632,7 +1646,7 @@ Every requirement ID in the PRD maps to at least one work package or acceptance 
 | J5 | A3.2, P3-07 | 3 |
 | J6 | A1.3, P1-11 | 1 |
 | J7 | A1.6, P1-18, A4.3, P4-04 | 1 |
-| J8 | A2.6, P2-15, A4.1 | 2 |
+| J8 | A2.6, P2-15, A4.1, P5-09 | 2 |
 | FR-1.1 | A0.1, P0-05, P0-17, P0-23 | 0 |
 | FR-1.2 | A0.1, P0-23, A1.2, P1-11 | 0 |
 | FR-1.3 | P1-09, P1-10 | 1 |
@@ -1658,7 +1672,7 @@ Every requirement ID in the PRD maps to at least one work package or acceptance 
 | FR-3.10 | A0.2, P0-05, P0-25 | 0 |
 | FR-4.1 | A1.1, P1-07 | 1 |
 | FR-4.2 | P1-07 | 1 |
-| FR-4.3 | A1.2, A1.4, P1-11 | 1 |
+| FR-4.3 | A1.2, A1.4, P1-11, P5-09 | 1 |
 | FR-4.4 | P0-18, A1.1, P1-08 | 0 |
 | FR-4.5 | P2-08, A4.3, P4-04 | 2 |
 | FR-4.6 | A1.4, P1-08 | 1 |
@@ -1670,7 +1684,7 @@ Every requirement ID in the PRD maps to at least one work package or acceptance 
 | FR-5.5 | A2.1, P2-04 | 2 |
 | FR-5.6 | P0-17, A2.3, P2-05, P2-12 | 0 |
 | FR-5.7 | A2.2, P2-05 | 2 |
-| FR-5.8 | A2.1, P2-04 | 2 |
+| FR-5.8 | A2.1, P2-04, P5-09 | 2 |
 | FR-5.9 | P1-04, P2-10 | 1 |
 | FR-5.10 | P1-05, P1-06, P2-18, P3-09 | 1 |
 | FR-5.11 | P1-04, P2-07 | 1 |
@@ -1691,10 +1705,11 @@ Every requirement ID in the PRD maps to at least one work package or acceptance 
 | FR-10.3 | P2-16 | 2 |
 | FR-10.4 | A2.6, P2-15 | 2 |
 | FR-10.5 | A4.2, P4-02 | 4 |
-| FR-10.6 | A4.1, P4-01 | 4 |
+| FR-10.6 | A4.1, P4-01, P5-09 | 4 |
 | FR-10.7 | P2-15 | 2 |
 | FR-10.8 | P4-03 | 4 |
 | FR-10.9 | P2-15 | 2 |
+| FR-10.10 | P5-09 | 5 |
 | FR-11.1 | P1-01 | 1 |
 | FR-11.2 | P1-01 | 1 |
 | FR-11.3 | P1-02 | 1 |
@@ -1753,7 +1768,7 @@ Every requirement ID in the PRD maps to at least one work package or acceptance 
 | SEC-9 | P0-16, P0-28 | 0 |
 | SEC-10 | A1.5, P1-16 | 1 |
 | REL-1 | A0.4, P0-05, P0-28, P1-15 | 0 |
-| REL-2 | A0.2, P0-10 | 0 |
+| REL-2 | A0.2, P0-10, P5-09 | 0 |
 | REL-3 | P0-07, P0-26, P3-02 | 0 |
 | REL-4 | P0-06, P0-11, P0-30, P2-07, P4-06 | 0 |
 | REL-5 | P0-04, P0-27 | 0 |
