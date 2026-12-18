@@ -1267,7 +1267,7 @@ phases:
   - id: M5.3
     name: Close the gaps
     weeks: week 17
-    intro: The two items the README lists under Not yet available, each a thin screen over a route that already exists.
+    intro: Finish the settings, search and Guardrail screens using the existing routes.
     wps:
     - id: P5-06
       title: GitHub and Coolify settings screens
@@ -1285,6 +1285,17 @@ phases:
       - "A query that matches an uploaded document shows its passage under Knowledge on the Search page (which Ctrl+K opens), linking to the document; a project-limited API key sees only its projects' passages"
       green: "Search page and Ctrl+K reading GET /v1/knowledge/search."
       done: "Knowledge search no longer needs the API."
+    - id: P5-09
+      title: Guardrail Now for suggestions, decisions and a finished day
+      size: M
+      needs: [P1-11, P4-01]
+      traces: [FR-10.10, FR-10.6, FR-4.3, FR-5.8, REL-2, J8]
+      red:
+      - "Done on the last chosen task leaves a finish message after reload, even with unused suggestions. Waiting, blocked and review work keep a way to act."
+      - "One suggestion can be accepted in place. Start waits for confirmation and a failed write leaves a recovery path."
+      - "A pending, failed, stale, unpublished or empty plan never earns completion. Reopening and workspace midnight clear an obsolete finish."
+      green: "A pure presentation selector and Now card states over the existing plan, task and review paths."
+      done: "Accept, Start, Done and reload work at both widths. No plan or task changes without a user action."
 
 out_of_scope:
 - "v1.1: Tauri desktop client (FR-7.2), screen awareness (FR-10.7c), desktop voice and voice replies (FR-10.8), filters and saved views, budgets, export and import, admin page, WCAG AA pass, run-log audit of gated actions, webhooks"

@@ -539,6 +539,7 @@ The work packages below add these names. Each WP's **Files** and **Interfaces** 
 | Discord chat (P3-05) | `discord` uses `bot_token` authentication. The worker updates `ConnectionSettings.extra.conversations` for `guild_id`. Only `allowlist` IDs enable reading. `chat_channel` project links match `discord:<channel_id>` message labels. See [ADR-0014](adr/0014-discord-chat.md). |
 | Commitment reconciliation (P3-21) | `integrations_0012` adds `due_on` and private `link_undo` to proposals. `integrations.commitment_source` resolves same-project references and a revision including the thread’s messages. `tasks.get_commitments` returns `CommitmentOptions` for one open proposal. `ProposalEdit.link` takes a `ProposalLink` and requires a deadline decision when dates differ. `undo_proposals` restores the previous date and removes only evidence added by that link. |
 | Granola MCP (P3-04) | `integrations_0009` adds `connections.consent_version`, `connections.test_pending` and `notes.event_id`. Integrations owns `POST /v1/connections/{connection_id}/consent`, `connector.consent_acknowledged`, `register_calendar_events`, `granola_after_meeting`, `Granola` and `GranolaFake`. `McpSource.inputs` exposes allow-listed input schemas. A first manual sync through the existing sync endpoint enables scheduled imports on success. |
+| Guardrail Now | `frontend/src/lib/levelRules.ts` adds `guardrailState`, a pure presentation selector over the workspace day and the plan query. It shares `currentGuardrailItem` and `nextGuardrailItem` with P4-01. | P5-09 |
 
 ### A13 · Cross-work-package contracts (R-01 to R-38)
 
@@ -18421,7 +18422,7 @@ The phone item is done when the owner has a push subscription whose user agent i
 
 ### M5.3 · Close the gaps (week 17)
 
-These are the two items the README lists under "Not yet available", each a thin screen over a route that already exists. They have no `needs` and can start on the phase's first day.
+The settings and search screens have no dependencies. Guardrail builds on the existing daily plan and one-task view.
 
 #### P5-06 · GitHub and Coolify settings screens
 
@@ -18478,6 +18479,60 @@ These are the two items the README lists under "Not yet available", each a thin 
 
 **Done checklist**
 - [ ] Knowledge search no longer needs the API; the README's "Not yet available" section goes away
+
+#### P5-09 · Guardrail Now for suggestions, decisions and a finished day
+
+| Field | Value |
+| --- | --- |
+| Milestone | M5.3 Close the gaps |
+| Size | M, separate spec and implementation PRs |
+| Needs | P1-11, P4-01 |
+| Traces | FR-10.10, FR-10.6, FR-4.3, FR-5.8, REL-2, J8 |
+
+**Goal.** Answer “what now?” with one action or a clear stopping point. P4-01 already covers current selection and prefetch. FR-10.10 covers how to present the plan when that selection is absent or needs a decision.
+
+**Files and interfaces**
+
+- `frontend/src/lib/levelRules.ts` — `guardrailState` takes the known workspace day and the plan query's data, pending and error flags. Never mutate the query data. Order live rows (`removed_at === null`) by position. Only live rows with `accepted_at !== null` count as chosen.
+- `frontend/src/components/dashboard/GuardrailDashboard.tsx` — render the selected state inside Now. Keep selection and prefetch in sync with `focus/rules.py`. For an eligible proposal reuse `usePlanAction(day)` and `accepted(task_id)`. Keep pending state across the optimistic cache update. A removed item can return 404. Refresh the day so a stale row cannot start. Use the task version for status writes.
+- `DashboardPage.tsx` — refresh the plan key on workspace day change. Keep the calendar, Review count, stop controls, temporary level controls and local Close the day threshold. Use existing task drawer, Today and Review links. No additional API, persistence, scheduling or agent behavior.
+
+| Check in order | Now |
+| --- | --- |
+| No day or initial read pending | Hold space and indicate loading. |
+| Read error | Offer a read retry. Identify stale data on refresh failure and withhold completion. |
+| Successful null | Say the plan is not ready yet. Offer Today and explicit Re-plan. |
+| Current chosen task | Prefer In progress, count only remaining commitments and prepare the next context. Show Start for eligible Backlog or Today, Done only for human work in progress. Route pending labels, blocks, agent work, results and unsupported states to details or review. |
+| All unfinished choices waiting on a person | Link to the decision, even with completed tasks. |
+| Nonempty choices all Done | Show the completed title or summary at any hour. Keep open issues accessible and unused suggestions behind “See other suggestions”. |
+| No choices and an eligible suggestion | Show one proposal with reason, first step, estimate where applicable, Accept and access to alternatives. |
+| Unresolved issue or other live work | Explain the problem and link to the relevant task or Review. |
+| No live work or open issues | Offer “Nothing planned. Re-plan?” |
+
+**Spec tests (commit first as expected failures)**
+
+Tests 01–15 exercise the dashboard in `frontend/src/components/dashboard/GuardrailDashboard.states.test.tsx` with the existing fixed-day MSW fixtures. Test 16 uses `frontend/e2e/P5-09-guardrail.spec.ts` on the seeded test stack. All trace FR-10.10.
+
+| ID | Proves | Also traces |
+| --- | --- | --- |
+| T-P5-09-01 | The live chosen set finishes even before Close the day. Removed work stays out. | |
+| T-P5-09-02 | Suggestions stay optional after completion and an open fit decision stays accessible. | |
+| T-P5-09-03 | Done plus waiting or waiting alone leads to the decision. | |
+| T-P5-09-04 | One proposal by position, offline notice, explicit Accept, no Start during the write. | FR-4.3, REL-2 |
+| T-P5-09-05 | A timeout or conflict rolls back and allows retry. | REL-2 |
+| T-P5-09-06 | A concurrent removal refreshes the plan without starting stale work. | REL-2 |
+| T-P5-09-07 | In progress wins, the next context loads once, the last Done finishes the set. | FR-10.6 |
+| T-P5-09-08 | AI and Hybrid work in progress links to task details. In review links to `/review?kind=result` for human acceptance. | FR-5.8 |
+| T-P5-09-09 | Pending labels, blocks and unsupported states lead to task details. | |
+| T-P5-09-10 | Null publication offers Today and explicit Re-plan. | FR-4.3 |
+| T-P5-09-11 | Empty and removed-only plans differ from an unresolved fit issue. | FR-4.3 |
+| T-P5-09-12 | Pending day and plan reads stay quiet. A failed read retries without a write. | |
+| T-P5-09-13 | A failed refresh marks cached information stale and cannot confirm completion. | |
+| T-P5-09-14 | Reopening and workspace midnight clear the previous finish. | |
+| T-P5-09-15 | A failed Done leaves the current task actionable and uses the task version. | REL-2 |
+| T-P5-09-16 | Accept, Start, Done and reload at 375 and 1280 px with keyboard access. Only the chosen task changes. | J8 |
+
+**TDD sequence.** After the spec merges, work one marker at a time. Start with 01 and the smallest selector branch. Add suggestions after completion and waiting (02–03), then acceptance and rollback (04–06). Check the existing selection and transitions (07–09), then read states and recovery (10–15). Remove 16 as soon as the complete journey passes at both widths. Keep the existing Guardrail, Today, focus and day-close suites green. Check light and dark themes and keyboard focus.
 
 ## Part H · Schedule and capacity
 
@@ -18587,7 +18642,7 @@ Every requirement ID in the PRD, the work packages that build it, the number of 
 | J5 | P3-07 | 2 | A3.2 |
 | J6 | P1-11 | 4 | A1.3 |
 | J7 | P1-18, P4-04 | 6 | A1.6, A4.3 |
-| J8 | P2-15 | 0 | A2.6, A4.1 |
+| J8 | P2-15, P5-09 | 1 | A2.6, A4.1 |
 | FR-1.1 | P0-05, P0-17, P0-18, P0-23 | 12 | A0.1 |
 | FR-1.2 | P0-05, P0-23, P1-11 | 7 | A0.1, A1.2 |
 | FR-1.3 | P1-09, P1-10 | 10 |  |
@@ -18613,7 +18668,7 @@ Every requirement ID in the PRD, the work packages that build it, the number of 
 | FR-3.10 | P0-05, P0-25 | 9 | A0.2 |
 | FR-4.1 | P1-01, P1-07, P1-08 | 8 | A1.1 |
 | FR-4.2 | P1-07 | 3 |  |
-| FR-4.3 | P1-11 | 15 | A1.2, A1.4 |
+| FR-4.3 | P1-11, P5-09 | 18 | A1.2, A1.4 |
 | FR-4.4 | P0-18, P1-05, P1-08 | 14 | A1.1 |
 | FR-4.5 | P2-08, P4-04 | 6 | A4.3 |
 | FR-4.6 | P1-08 | 4 | A1.4 |
@@ -18625,7 +18680,7 @@ Every requirement ID in the PRD, the work packages that build it, the number of 
 | FR-5.5 | P2-04 | 2 | A2.1 |
 | FR-5.6 | P0-17, P2-05, P2-12, P3-03 | 13 | A2.3 |
 | FR-5.7 | P2-05 | 3 | A2.2 |
-| FR-5.8 | P2-04 | 5 | A2.1 |
+| FR-5.8 | P2-04, P5-09 | 6 | A2.1 |
 | FR-5.9 | P1-04, P2-10 | 4 |  |
 | FR-5.10 | P1-05, P1-06, P2-18, P3-09 | 16 |  |
 | FR-5.11 | P1-04, P2-07 | 23 |  |
@@ -18646,10 +18701,11 @@ Every requirement ID in the PRD, the work packages that build it, the number of 
 | FR-10.3 | P2-16, P4-01 | 3 |  |
 | FR-10.4 | P2-15 | 4 | A2.6 |
 | FR-10.5 | P4-02 | 8 | A4.2 |
-| FR-10.6 | P4-01 | 9 | A4.1 |
+| FR-10.6 | P4-01, P5-09 | 10 | A4.1 |
 | FR-10.7 | P2-15 | 1 |  |
 | FR-10.8 | P4-03 | 4 |  |
 | FR-10.9 | P2-15, P4-01 | 4 |  |
+| FR-10.10 | P5-09 | 16 |  |
 | FR-11.1 | P1-01, P3-10 | 3 |  |
 | FR-11.2 | P1-01 | 6 |  |
 | FR-11.3 | P1-02, P3-06 | 6 |  |
@@ -18708,7 +18764,7 @@ Every requirement ID in the PRD, the work packages that build it, the number of 
 | SEC-9 | P0-16, P0-28 | 4 |  |
 | SEC-10 | P1-16, P3-13 | 7 | A1.5 |
 | REL-1 | P0-05, P0-28, P1-15 | 12 | A0.4 |
-| REL-2 | P0-05, P0-06, P0-08, P0-10, P0-19, P0-22, P0-25, P3-03, P3-07, P4-02 | 25 | A0.2 |
+| REL-2 | P0-05, P0-06, P0-08, P0-10, P0-19, P0-22, P0-25, P3-03, P3-07, P4-02, P5-09 | 29 | A0.2 |
 | REL-3 | P0-07, P0-19, P0-26, P3-02, P3-06, P3-09, P3-10, P3-14, P4-04 | 17 |  |
 | REL-4 | P0-06, P0-11, P0-30, P2-07, P4-06 | 15 |  |
 | REL-5 | P0-04, P0-15, P0-27 | 13 |  |
