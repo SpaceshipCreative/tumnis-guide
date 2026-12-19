@@ -96,6 +96,32 @@ function TaskSummary({ item }: { item: PlanItemViewOut }) {
   );
 }
 
+function TaskDecision({ item }: { item: PlanItemViewOut }) {
+  if (item.status === "in_review") {
+    return (
+      <Link
+        className={`${BUTTON_SECONDARY} self-start`}
+        to="/review"
+        search={{ kind: "result" }}
+      >
+        Open result in Review
+      </Link>
+    );
+  }
+  return (
+    <>
+      {item.status === "in_progress" && <p className="text-sm">In progress</p>}
+      <Link
+        className={`${BUTTON_SECONDARY} self-start`}
+        to="/"
+        search={{ task: item.task_id }}
+      >
+        Open task
+      </Link>
+    </>
+  );
+}
+
 function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
   const queryClient = useQueryClient();
   const queries = taskContextQueries(item.task_id);
@@ -147,7 +173,9 @@ function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
           ))}
         </ul>
       )}
-      {action !== null && (
+      {action === null ? (
+        <TaskDecision item={item} />
+      ) : (
         <div className="flex gap-2">
           <button
             type="button"

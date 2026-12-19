@@ -326,43 +326,40 @@ test("[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next contex
   );
 });
 
-test.fails(
-  "[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and review without completing it",
-  async () => {
-    for (const label of ["ai", "hybrid"]) {
-      for (const status of ["in_review", "in_progress"]) {
-        const task = planItem(2, {
-          accepted_at: AT,
-          label,
-          status,
-          estimate_minutes: label === "ai" ? null : 30,
-        });
-        serve([done, task]);
-        const view = await renderRoute("/", { viewport: "phone" });
-        expect(now()).toHaveTextContent(task.title);
-        expect(now()).toHaveTextContent(
-          status === "in_review" ? /in review/i : /in progress/i,
-        );
-        if (status === "in_review") {
-          // The plan gives a task ID, not the result's review item ID.
-          expect(
-            within(now()).getByRole("link", { name: /review/i }),
-          ).toHaveAttribute("href", "/review?kind=result");
-        } else {
-          expect(
-            within(now()).getByRole("link", { name: /task|open/i }),
-          ).toHaveAttribute("href", `/?task=${task.task_id}`);
-        }
+test("[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and review without completing it", async () => {
+  for (const label of ["ai", "hybrid"]) {
+    for (const status of ["in_review", "in_progress"]) {
+      const task = planItem(2, {
+        accepted_at: AT,
+        label,
+        status,
+        estimate_minutes: label === "ai" ? null : 30,
+      });
+      serve([done, task]);
+      const view = await renderRoute("/", { viewport: "phone" });
+      expect(now()).toHaveTextContent(task.title);
+      expect(now()).toHaveTextContent(
+        status === "in_review" ? /in review/i : /in progress/i,
+      );
+      if (status === "in_review") {
+        // The plan gives a task ID, not the result's review item ID.
         expect(
-          within(now()).queryByRole("button", { name: /accept|start|done/i }),
-        ).toBeNull();
-        expect(now()).not.toHaveTextContent(FINISHED);
-        view.unmount();
+          within(now()).getByRole("link", { name: /review/i }),
+        ).toHaveAttribute("href", "/review?kind=result");
+      } else {
+        expect(
+          within(now()).getByRole("link", { name: /task|open/i }),
+        ).toHaveAttribute("href", `/?task=${task.task_id}`);
       }
+      expect(
+        within(now()).queryByRole("button", { name: /accept|start|done/i }),
+      ).toBeNull();
+      expect(now()).not.toHaveTextContent(FINISHED);
+      view.unmount();
     }
-    expect(writes).toEqual([]);
-  },
-);
+  }
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details",
