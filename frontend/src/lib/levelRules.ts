@@ -43,10 +43,10 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
   const issues = plan.data.issues.filter((issue) => issue.resolved_at === null);
   const chosen = live.filter((item) => item.accepted_at !== null);
   const current = currentGuardrailItem(chosen);
-  if (current) return { kind: "current", day, current } as const;
+  if (current) return { kind: "current", day, current, issues } as const;
   // With no current task, the only unfinished choices are waiting on a person.
   const waiting = chosen.find((item) => item.status === "waiting_on_human");
-  if (waiting) return { kind: "waiting", waiting } as const;
+  if (waiting) return { kind: "waiting", waiting, issues } as const;
   const suggestions = live.filter(
     (item) => item.accepted_at === null && item.status !== "done",
   );
@@ -63,7 +63,8 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
     } as const;
   }
   const [other] = live;
-  if (other) return { kind: "attention", other } as const;
+  if (other || issues.length)
+    return { kind: "attention", other, issues } as const;
   return { kind: "empty", day } as const;
 }
 

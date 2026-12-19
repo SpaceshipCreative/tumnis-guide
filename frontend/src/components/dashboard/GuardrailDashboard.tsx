@@ -444,23 +444,22 @@ export function GuardrailDashboard({
             </ul>
           </div>
         )}
-        {(state.kind === "finished" || state.kind === "proposed") && (
-          <>
-            {state.issues.map((issue) => (
-              <FitDecision key={issue.id} issue={issue} />
-            ))}
-            <OtherSuggestions
-              key={plan.data?.id}
-              items={state.suggestions}
-              onAccept={acceptItem}
-            />
-          </>
-        )}
-        {state.kind === "attention" && (
+        {state.kind === "attention" && state.other && (
           <>
             <TaskSummary item={state.other} />
             <TaskDecision item={state.other} />
           </>
+        )}
+        {"issues" in state &&
+          state.issues.map((issue) => (
+            <FitDecision key={issue.id} issue={issue} />
+          ))}
+        {(state.kind === "finished" || state.kind === "proposed") && (
+          <OtherSuggestions
+            key={plan.data?.id}
+            items={state.suggestions}
+            onAccept={acceptItem}
+          />
         )}
         {(state.kind === "empty" || state.kind === "unpublished") && (
           <PlanOptions

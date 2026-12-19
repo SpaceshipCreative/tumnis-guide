@@ -438,31 +438,28 @@ test("[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a del
   expect(writes).toEqual(["POST /v1/plan/replan"]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without open issues offers the empty state",
-  async () => {
-    const removed = { ...done, removed_at: AT };
-    for (const items of [[], [removed]]) {
-      serve(items, { issues: [ninetyMinuteIssue({ resolved_at: AT })] });
-      const view = await renderRoute("/", { viewport: "laptop" });
-      expect(now()).toHaveTextContent(EMPTY);
-      expect(button("Re-plan")).toBeEnabled();
-      expect(now()).not.toHaveTextContent(FINISHED);
-      view.unmount();
-    }
-    const issue = ninetyMinuteIssue();
-    if (!issue.review_item_id) throw new Error("Missing fit review");
-    serve([removed], { issues: [issue] });
-    await renderRoute("/", { viewport: "laptop" });
-    expect(now()).not.toHaveTextContent(EMPTY);
+test("[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without open issues offers the empty state", async () => {
+  const removed = { ...done, removed_at: AT };
+  for (const items of [[], [removed]]) {
+    serve(items, { issues: [ninetyMinuteIssue({ resolved_at: AT })] });
+    const view = await renderRoute("/", { viewport: "laptop" });
+    expect(now()).toHaveTextContent(EMPTY);
+    expect(button("Re-plan")).toBeEnabled();
     expect(now()).not.toHaveTextContent(FINISHED);
-    expect(now()).toHaveTextContent(issue.title);
-    expect(
-      within(now()).getByRole("link", { name: /fit|review|proposal/i }),
-    ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
-    expect(writes).toEqual([]);
-  },
-);
+    view.unmount();
+  }
+  const issue = ninetyMinuteIssue();
+  if (!issue.review_item_id) throw new Error("Missing fit review");
+  serve([removed], { issues: [issue] });
+  await renderRoute("/", { viewport: "laptop" });
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(now()).toHaveTextContent(issue.title);
+  expect(
+    within(now()).getByRole("link", { name: /fit|review|proposal/i }),
+  ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable plan retries the read only",
