@@ -12,7 +12,7 @@ import type { FocusCurrentOut, PlanItemViewOut } from "../../api/types.gen";
 import { zFocusCurrentOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import {
-  currentGuardrailItem,
+  guardrailState,
   guardrailItems,
   nextGuardrailItem,
 } from "../../lib/levelRules";
@@ -174,7 +174,8 @@ export function GuardrailDashboard({
     enabled: planDay !== undefined,
   });
   const items = plan.data?.items ?? [];
-  const current = currentGuardrailItem(items);
+  const state = guardrailState(planDay, plan);
+  const current = state.kind === "current" ? state.current : undefined;
   const next = nextGuardrailItem(items, current);
   const remaining =
     guardrailItems(items).length - (current === undefined ? 0 : 1);
@@ -204,15 +205,33 @@ export function GuardrailDashboard({
     <div className="flex min-w-0 flex-col gap-4 md:mx-auto md:w-full md:max-w-2xl">
       {planDay !== undefined && <CalendarStrip day={planDay} />}
       <Card title="Now">
-        {current !== undefined && planDay !== undefined ? (
-          <GuardrailCard key={current.task_id} item={current} day={planDay} />
-        ) : plan.isPending && planDay !== undefined ? null : plan.isError ? (
+        {state.kind === "current" && (
+          <GuardrailCard
+            key={state.current.task_id}
+            item={state.current}
+            day={state.day}
+          />
+        )}
+        {state.kind === "unavailable" && (
           <p className="text-sm text-muted">
             Today's plan could not be loaded.
           </p>
-        ) : (
-          planDay !== undefined && <NothingPlanned day={planDay} />
         )}
+        {state.kind === "finished" && (
+          <div role="status">
+            <h3 className="text-lg font-semibold">
+              You finished what you chose.
+            </h3>
+            <ul className="text-sm text-muted">
+              {state.chosen.map((item) => (
+                <li key={item.id} className="break-words">
+                  {item.title}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {state.kind === "empty" && <NothingPlanned day={state.day} />}
         {remaining > 0 && (
           <p className="text-sm text-muted">{`${String(remaining)} more today`}</p>
         )}

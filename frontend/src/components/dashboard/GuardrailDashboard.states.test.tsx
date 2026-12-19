@@ -97,28 +97,25 @@ function button(name: string) {
   return within(now()).getByRole("button", { name });
 }
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-01 all live choices done shows a finish at any hour",
-  async () => {
-    const removed = planItem(2, {
-      accepted_at: AT,
-      removed_at: AT,
-      status: "today",
-    });
-    serve([done, removed]);
-    await renderRoute("/", { viewport: "phone" });
+test("[P5-09][FR-10.10] T-P5-09-01 all live choices done shows a finish at any hour", async () => {
+  const removed = planItem(2, {
+    accepted_at: AT,
+    removed_at: AT,
+    status: "today",
+  });
+  serve([done, removed]);
+  await renderRoute("/", { viewport: "phone" });
 
-    expect(screen.queryByRole("button", { name: "Close the day" })).toBeNull();
-    expect(now()).toHaveTextContent(FINISHED);
-    expect(now()).toHaveTextContent(done.title);
-    expect(now()).not.toHaveTextContent(removed.title);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    expect(
-      within(now()).queryByRole("button", { name: /re-plan|start|accept/i }),
-    ).toBeNull();
-    expect(writes).toEqual([]);
-  },
-);
+  expect(screen.queryByRole("button", { name: "Close the day" })).toBeNull();
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(now()).toHaveTextContent(done.title);
+  expect(now()).not.toHaveTextContent(removed.title);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(
+    within(now()).queryByRole("button", { name: /re-plan|start|accept/i }),
+  ).toBeNull();
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestions optional",
@@ -313,45 +310,42 @@ test.fails(
   },
 );
 
-test.fails(
-  "[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next context loads once through the last Done",
-  async () => {
-    const first = planItem(1, { status: "today", accepted_at: AT });
-    const running = planItem(2, { status: "in_progress", accepted_at: AT });
-    const last = planItem(3, { status: "today", accepted_at: AT });
-    const { counts } = serve([last, first, running]);
-    const { user } = await renderRoute("/", { viewport: "laptop" });
-    expect(now()).toHaveTextContent(running.title);
-    expect(now()).toHaveTextContent("2 more today");
-    expect(now()).not.toHaveTextContent(first.title);
-    expect(now()).not.toHaveTextContent(last.title);
-    await waitFor(() => {
-      expect(counts.packet.get(last.task_id)).toBe(1);
-    });
-    expect(counts.task.get(last.task_id)).toBe(1);
-    expect(writes).toEqual([]);
+test("[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next context loads once through the last Done", async () => {
+  const first = planItem(1, { status: "today", accepted_at: AT });
+  const running = planItem(2, { status: "in_progress", accepted_at: AT });
+  const last = planItem(3, { status: "today", accepted_at: AT });
+  const { counts } = serve([last, first, running]);
+  const { user } = await renderRoute("/", { viewport: "laptop" });
+  expect(now()).toHaveTextContent(running.title);
+  expect(now()).toHaveTextContent("2 more today");
+  expect(now()).not.toHaveTextContent(first.title);
+  expect(now()).not.toHaveTextContent(last.title);
+  await waitFor(() => {
+    expect(counts.packet.get(last.task_id)).toBe(1);
+  });
+  expect(counts.task.get(last.task_id)).toBe(1);
+  expect(writes).toEqual([]);
 
+  await waitFor(() => expect(button("Done")).toBeEnabled());
+  await user.click(button("Done"));
+  for (const item of [first, last]) {
+    await waitFor(() => expect(now()).toHaveTextContent(item.title));
+    await waitFor(() => expect(button("Start")).toBeEnabled());
+    await user.click(button("Start"));
     await waitFor(() => expect(button("Done")).toBeEnabled());
     await user.click(button("Done"));
-    for (const item of [first, last]) {
-      await waitFor(() => expect(now()).toHaveTextContent(item.title));
-      await waitFor(() => expect(button("Start")).toBeEnabled());
-      await user.click(button("Start"));
-      await waitFor(() => expect(button("Done")).toBeEnabled());
-      await user.click(button("Done"));
-    }
-    await waitFor(() => {
-      expect(within(now()).queryByRole("button", { name: "Done" })).toBeNull();
-    });
-    expect(counts.packet.get(last.task_id)).toBe(1);
-    expect(now()).toHaveTextContent(FINISHED);
-    expect(writes).toEqual(
-      [running, first, first, last, last].map(
-        (item) => `POST /v1/tasks/${item.task_id}/status`,
-      ),
-    );
-  },
-);
+  }
+  await waitFor(() => {
+    expect(within(now()).queryByRole("button", { name: "Done" })).toBeNull();
+  });
+  expect(counts.packet.get(last.task_id)).toBe(1);
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(writes).toEqual(
+    [running, first, first, last, last].map(
+      (item) => `POST /v1/tasks/${item.task_id}/status`,
+    ),
+  );
+});
 
 test.fails(
   "[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and review without completing it",

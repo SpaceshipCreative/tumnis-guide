@@ -2,7 +2,11 @@
 // FR-10.6): each level's name, and Guardrail's one-task rules, the client's mirror of
 // `focus/rules.py` (`current_guardrail_task`, `next_guardrail_task`, `guardrail_tasks`)
 // over the day's plan as `GET /v1/plan/{day}` gives it.
-import type { FocusCurrentOut, PlanItemViewOut } from "../api/types.gen";
+import type {
+  FocusCurrentOut,
+  PlanItemViewOut,
+  PlanOut,
+} from "../api/types.gen";
 
 export type Level = FocusCurrentOut["level"];
 
@@ -12,6 +16,28 @@ export const LEVEL_TEXT: Record<Level, string> = {
   coach: "Coach",
   guardrail: "Guardrail",
 };
+
+interface PlanRead {
+  data: PlanOut | null | undefined;
+  isPending: boolean;
+  isError: boolean;
+}
+
+/** Only live commitments for this workspace day can establish a finish. */
+export function guardrailState(day: string | undefined, plan: PlanRead) {
+  if (!day || plan.isPending) return { kind: "loading" } as const;
+  if (plan.isError) return { kind: "unavailable" } as const;
+  const live = (plan.data?.items ?? [])
+    .filter((item) => item.removed_at === null)
+    .sort((a, b) => a.position - b.position);
+  const chosen = live.filter((item) => item.accepted_at !== null);
+  const current = currentGuardrailItem(chosen);
+  if (current) return { kind: "current", day, current } as const;
+  if (chosen.length && chosen.every((item) => item.status === "done")) {
+    return { kind: "finished", chosen } as const;
+  }
+  return { kind: "empty", day } as const;
+}
 
 const SKIPPED = new Set(["done", "waiting_on_human"]);
 
