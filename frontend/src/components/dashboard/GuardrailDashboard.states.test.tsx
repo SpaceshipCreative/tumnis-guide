@@ -528,37 +528,34 @@ test("[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and wit
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolete finish",
-  async () => {
-    vi.useRealTimers();
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    vi.setSystemTime(new Date("2026-03-10T03:59:30Z")); // Monday 23:59 in New York
-    const { plan } = serve([done]);
-    const days: string[] = [];
-    server.use(
-      http.get(PLAN, ({ params }) => {
-        days.push(String(params.day));
-        return HttpResponse.json(params.day === DAY ? plan.current : null);
-      }),
-    );
-    const { queryClient } = await renderRoute("/", { viewport: "laptop" });
-    expect(days[0]).toBe(DAY);
-    expect(now()).toHaveTextContent(FINISHED);
-    plan.current = mondayPlan({ items: [{ ...done, status: "backlog" }] });
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    await waitFor(() => expect(button("Start")).toBeEnabled());
-    expect(now()).not.toHaveTextContent(FINISHED);
-    plan.current = mondayPlan({ items: [done] });
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    await waitFor(() => expect(now()).toHaveTextContent(/isn['’]t ready yet/));
-    expect(days.at(-1)).toBe("2026-03-10");
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(writes).toEqual([]);
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolete finish", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-03-10T03:59:30Z")); // Monday 23:59 in New York
+  const { plan } = serve([done]);
+  const days: string[] = [];
+  server.use(
+    http.get(PLAN, ({ params }) => {
+      days.push(String(params.day));
+      return HttpResponse.json(params.day === DAY ? plan.current : null);
+    }),
+  );
+  const { queryClient } = await renderRoute("/", { viewport: "laptop" });
+  expect(days[0]).toBe(DAY);
+  expect(now()).toHaveTextContent(FINISHED);
+  plan.current = mondayPlan({ items: [{ ...done, status: "backlog" }] });
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  await waitFor(() => expect(button("Start")).toBeEnabled());
+  expect(now()).not.toHaveTextContent(FINISHED);
+  plan.current = mondayPlan({ items: [done] });
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await waitFor(() => expect(now()).toHaveTextContent(/isn['’]t ready yet/));
+  expect(days.at(-1)).toBe("2026-03-10");
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10][REL-2] T-P5-09-15 failed Done keeps the current task and a retry",

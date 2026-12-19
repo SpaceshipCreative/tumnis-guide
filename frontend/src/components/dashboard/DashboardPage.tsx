@@ -57,29 +57,21 @@ const TaskDrawer = lazy(() =>
 /** The Close the day button shows from this hour, local time (plan default). */
 export const CLOSE_DAY_FROM_HOUR = 16;
 
-/** Close the day, shown from 16:00 in `timeZone`; it checks the clock each minute. */
-function CloseDayButton({
-  timeZone,
-  onOpen,
-}: {
-  timeZone: string;
-  onOpen: () => void;
-}) {
+/** Keep the header, close button and plan key on the same workspace day. */
+function useDashboardClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const tick = window.setInterval(() => {
+    const refresh = () => {
       setNow(new Date());
-    }, 60_000);
+    };
+    const tick = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
     return () => {
       window.clearInterval(tick);
+      window.removeEventListener("focus", refresh);
     };
   }, []);
-  if (localHour(now, timeZone) < CLOSE_DAY_FROM_HOUR) return null;
-  return (
-    <button type="button" className={BUTTON_SECONDARY} onClick={onOpen}>
-      Close the day
-    </button>
-  );
+  return now;
 }
 
 /** Performance mark once the cards and Today render with data (A0.6, P0-29 reads it). */
@@ -115,9 +107,9 @@ export function DashboardPage() {
   const digest = useCommunicationDigest(!guardrail);
   const timeZone = workspace.data?.timezone ?? deviceTimeZone();
   // The day's plan is read for the workspace's own day, once its zone is known (P1-11).
-  const planDay = workspace.data
-    ? localDay(new Date(), workspace.data.timezone)
-    : undefined;
+  const now = useDashboardClock();
+  const closeDay = localDay(now, timeZone);
+  const planDay = workspace.data ? closeDay : undefined;
   const plan = useQuery({
     ...planQuery(planDay ?? ""),
     enabled: planDay !== undefined,
@@ -132,7 +124,6 @@ export function DashboardPage() {
     (deployStatus.data ?? []).map((entry) => [entry.project_id, entry.apps]),
   );
 
-  const closeDay = planDay ?? localDay(new Date(), timeZone);
   const setPanel = (next: "close" | undefined) => {
     void navigate({ search: (prev) => ({ ...prev, panel: next }) });
   };
@@ -157,23 +148,28 @@ export function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold lg:text-[1.75rem]">Dashboard</h1>
           <p className="mt-0.5 text-sm text-muted">
-            {formatToday(new Date(), timeZone)}
+            {formatToday(now, timeZone)}
           </p>
         </div>
         <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
           <ReviewBadge count={reviewCount.data?.count ?? 0} />
           <FocusLevel />
           <KillSwitch />
-          <CloseDayButton
-            timeZone={timeZone}
-            onOpen={() => {
-              setPanel("close");
-            }}
-          />
+          {localHour(now, timeZone) >= CLOSE_DAY_FROM_HOUR && (
+            <button
+              type="button"
+              className={BUTTON_SECONDARY}
+              onClick={() => {
+                setPanel("close");
+              }}
+            >
+              Close the day
+            </button>
+          )}
         </div>
       </header>
       {guardrail ? (
-        <GuardrailDashboard planDay={planDay} />
+        <GuardrailDashboard key={planDay} planDay={planDay} />
       ) : (
         <div className="flex flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]">
           <div className="flex min-h-0 min-w-0 flex-col gap-4">
