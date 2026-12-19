@@ -15,7 +15,7 @@ import type {
   PlanItemViewOut,
 } from "../../api/types.gen";
 import { zFocusCurrentOut } from "../../api/zod.gen";
-import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
+import { ApiError, apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import {
   canStart,
   guardrailState,
@@ -275,6 +275,11 @@ export function GuardrailDashboard({
         optimistic: accepted(item.task_id),
       },
       {
+        // Another planner can remove the proposal before this write lands.
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 404)
+            void plan.refetch();
+        },
         // Accept may move Backlog to Today, changing the task version.
         onSuccess: () =>
           void queryClient.invalidateQueries({

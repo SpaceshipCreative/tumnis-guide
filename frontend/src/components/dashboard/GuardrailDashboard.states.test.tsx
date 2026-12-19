@@ -269,28 +269,25 @@ test("[P5-09][FR-10.10][REL-2] T-P5-09-05 timeout and conflict restore a retryab
   expect(writes).toEqual([acceptWrite, acceptWrite, acceptWrite, acceptWrite]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10][REL-2] T-P5-09-06 a removed suggestion is reconciled after a 404",
-  async () => {
-    const { plan } = serve([suggestion]);
-    server.use(
-      http.post(ACCEPT, () => {
-        plan.current = mondayPlan({
-          items: [{ ...suggestion, removed_at: AT }],
-        });
-        return problem(404, "not_found");
-      }),
-    );
-    const { user } = await renderRoute("/", { viewport: "phone" });
-    await user.click(button("Accept"));
-    await waitFor(() => expect(now()).toHaveTextContent(EMPTY));
-    expect(now()).not.toHaveTextContent(suggestion.title);
-    expect(
-      within(now()).queryByRole("button", { name: /accept|start/i }),
-    ).toBeNull();
-    expect(writes).toEqual([acceptWrite]);
-  },
-);
+test("[P5-09][FR-10.10][REL-2] T-P5-09-06 a removed suggestion is reconciled after a 404", async () => {
+  const { plan } = serve([suggestion]);
+  server.use(
+    http.post(ACCEPT, () => {
+      plan.current = mondayPlan({
+        items: [{ ...suggestion, removed_at: AT }],
+      });
+      return problem(404, "not_found");
+    }),
+  );
+  const { user } = await renderRoute("/", { viewport: "phone" });
+  await user.click(button("Accept"));
+  await waitFor(() => expect(now()).toHaveTextContent(EMPTY));
+  expect(now()).not.toHaveTextContent(suggestion.title);
+  expect(
+    within(now()).queryByRole("button", { name: /accept|start/i }),
+  ).toBeNull();
+  expect(writes).toEqual([acceptWrite]);
+});
 
 test("[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next context loads once through the last Done", async () => {
   const first = planItem(1, { status: "today", accepted_at: AT });
