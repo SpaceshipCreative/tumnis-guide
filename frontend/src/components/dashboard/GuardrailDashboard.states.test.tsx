@@ -136,34 +136,31 @@ test("[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestio
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-03 waiting choices keep the decision ahead of a finish or a proposal",
-  async () => {
-    const waiting = planItem(3, {
-      title: "Approve the proof",
-      status: "waiting_on_human",
-      blocked: true,
-      accepted_at: AT,
-    });
-    for (const items of [[done, waiting, suggestion], [waiting]]) {
-      serve(items);
-      const view = await renderRoute("/", { viewport: "phone" });
-      expect(now()).toHaveTextContent("A decision is waiting for you.");
-      expect(now()).toHaveTextContent(waiting.title);
-      expect(within(now()).getByRole("link")).toHaveAttribute(
-        "href",
-        `/?task=${waiting.task_id}`,
-      );
-      expect(now()).not.toHaveTextContent(FINISHED);
-      expect(now()).not.toHaveTextContent(suggestion.title);
-      expect(
-        within(now()).queryByRole("button", { name: /accept|start|done/i }),
-      ).toBeNull();
-      view.unmount();
-    }
-    expect(writes).toEqual([]);
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-03 waiting choices keep the decision ahead of a finish or a proposal", async () => {
+  const waiting = planItem(3, {
+    title: "Approve the proof",
+    status: "waiting_on_human",
+    blocked: true,
+    accepted_at: AT,
+  });
+  for (const items of [[done, waiting, suggestion], [waiting]]) {
+    serve(items);
+    const view = await renderRoute("/", { viewport: "phone" });
+    expect(now()).toHaveTextContent("A decision is waiting for you.");
+    expect(now()).toHaveTextContent(waiting.title);
+    expect(within(now()).getByRole("link")).toHaveAttribute(
+      "href",
+      `/?task=${waiting.task_id}`,
+    );
+    expect(now()).not.toHaveTextContent(FINISHED);
+    expect(now()).not.toHaveTextContent(suggestion.title);
+    expect(
+      within(now()).queryByRole("button", { name: /accept|start|done/i }),
+    ).toBeNull();
+    view.unmount();
+  }
+  expect(writes).toEqual([]);
+});
 
 function acceptedSuggestion() {
   return { ...suggestion, accepted_at: AT, status: "today" };

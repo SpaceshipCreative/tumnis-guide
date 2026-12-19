@@ -36,6 +36,9 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
   const chosen = live.filter((item) => item.accepted_at !== null);
   const current = currentGuardrailItem(chosen);
   if (current) return { kind: "current", day, current } as const;
+  // With no current task, the only unfinished choices are waiting on a person.
+  const waiting = chosen.find((item) => item.status === "waiting_on_human");
+  if (waiting) return { kind: "waiting", waiting } as const;
   if (chosen.length && chosen.every((item) => item.status === "done")) {
     const suggestions = live.filter(
       (item) => item.accepted_at === null && item.status !== "done",

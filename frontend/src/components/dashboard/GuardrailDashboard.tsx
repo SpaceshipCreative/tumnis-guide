@@ -272,6 +272,20 @@ export function GuardrailDashboard({
             Today's plan could not be loaded.
           </p>
         )}
+        {state.kind === "waiting" && (
+          <>
+            <h3 className="text-lg font-semibold">
+              A decision is waiting for you.
+            </h3>
+            <Link
+              className={`${BUTTON_SECONDARY} self-start wrap-anywhere`}
+              to="/"
+              search={{ task: state.waiting.task_id }}
+            >
+              {state.waiting.title}
+            </Link>
+          </>
+        )}
         {state.kind === "finished" && (
           <>
             <div role="status">
