@@ -23,6 +23,14 @@ interface PlanRead {
   isError: boolean;
 }
 
+export function canStart(item: PlanItemViewOut) {
+  return (
+    !item.blocked &&
+    (item.status === "backlog" || item.status === "today") &&
+    (item.label === "human" || item.label === "hybrid" || item.label === "ai")
+  );
+}
+
 /** Only live commitments for this workspace day can establish a finish. */
 export function guardrailState(day: string | undefined, plan: PlanRead) {
   if (!day || plan.isPending) return { kind: "loading" } as const;
@@ -39,11 +47,20 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
   // With no current task, the only unfinished choices are waiting on a person.
   const waiting = chosen.find((item) => item.status === "waiting_on_human");
   if (waiting) return { kind: "waiting", waiting } as const;
+  const suggestions = live.filter(
+    (item) => item.accepted_at === null && item.status !== "done",
+  );
   if (chosen.length && chosen.every((item) => item.status === "done")) {
-    const suggestions = live.filter(
-      (item) => item.accepted_at === null && item.status !== "done",
-    );
     return { kind: "finished", chosen, suggestions, issues } as const;
+  }
+  const proposal = suggestions.find(canStart);
+  if (proposal) {
+    return {
+      kind: "proposed",
+      proposal,
+      suggestions: suggestions.filter((item) => item !== proposal),
+      issues,
+    } as const;
   }
   return { kind: "empty", day } as const;
 }

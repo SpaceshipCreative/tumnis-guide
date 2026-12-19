@@ -17,17 +17,25 @@ import type {
 import { zFocusCurrentOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import {
+  canStart,
   guardrailState,
   guardrailItems,
   nextGuardrailItem,
 } from "../../lib/levelRules";
+import { taskQueryKey } from "../../lib/optimistic";
 import { prefetchTaskContext, taskContextQueries } from "../../lib/prefetch";
 import { uiStore } from "../../stores/uiStore";
 import { Card } from "../common/Card";
-import { BUTTON_PRIMARY, BUTTON_QUIET, BUTTON_SECONDARY } from "../common/ui";
+import {
+  badge,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  BUTTON_SECONDARY,
+} from "../common/ui";
 import { CalendarStrip } from "./CalendarStrip";
 import { formatMinutes } from "./format";
-import { useReplan } from "./planWrites";
+import { NOTICE_TEXT } from "./TodayPanel";
+import { accepted, usePlanAction, useReplan } from "./planWrites";
 import { planQuery, todayQuery } from "./queries";
 
 const LABEL_TEXT: Record<string, string> = {
@@ -57,13 +65,35 @@ function contextTexts(body: Record<string, unknown> | undefined): string[] {
 function primaryAction(
   item: PlanItemViewOut,
 ): { to: "in_progress" | "done"; text: string } | null {
-  if (item.status === "today" || item.status === "backlog") {
+  if (canStart(item)) {
     return { to: "in_progress", text: "Start" };
   }
   if (item.status === "in_progress" && item.label === "human") {
     return { to: "done", text: "Done" };
   }
   return null;
+}
+
+function TaskSummary({ item }: { item: PlanItemViewOut }) {
+  const facts = [
+    item.project_name,
+    item.label === null ? null : (LABEL_TEXT[item.label] ?? item.label),
+    item.estimate_minutes === null || item.label === "ai"
+      ? null
+      : formatMinutes(item.estimate_minutes),
+  ].filter((f): f is string => f !== null);
+
+  return (
+    <>
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3 className="text-lg font-semibold break-words">{item.title}</h3>
+        <p className="text-sm text-muted">{facts.join(" · ")}</p>
+      </div>
+      {item.first_action !== null && (
+        <p className="text-sm break-words">{`First step: ${item.first_action}`}</p>
+      )}
+    </>
+  );
 }
 
 function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
@@ -99,25 +129,12 @@ function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
       ]),
   });
   const action = primaryAction(item);
-  const version = task.data?.version;
+  const version =
+    task.isFetching || task.isError ? undefined : task.data?.version;
   const context = contextTexts(packet.data?.body);
-  const facts = [
-    item.project_name,
-    item.label === null ? null : (LABEL_TEXT[item.label] ?? item.label),
-    item.estimate_minutes === null || item.label === "ai"
-      ? null
-      : formatMinutes(item.estimate_minutes),
-  ].filter((f): f is string => f !== null);
-
   return (
     <article data-testid="today-item" className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-lg font-semibold break-words">{item.title}</h3>
-        <p className="text-sm text-muted">{facts.join(" · ")}</p>
-      </div>
-      {item.first_action !== null && (
-        <p className="text-sm break-words">{`First step: ${item.first_action}`}</p>
-      )}
+      <TaskSummary item={item} />
       {context.length > 0 && (
         <ul aria-label="Linked context" className="flex flex-col gap-1 text-sm">
           {context.map((text, i) => (
@@ -165,7 +182,13 @@ function FitDecision({ issue }: { issue: PlanIssueOut }) {
   );
 }
 
-function OtherSuggestions({ items }: { items: PlanItemViewOut[] }) {
+function OtherSuggestions({
+  items,
+  onAccept,
+}: {
+  items: PlanItemViewOut[];
+  onAccept: (item: PlanItemViewOut) => void;
+}) {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   return (
@@ -183,14 +206,28 @@ function OtherSuggestions({ items }: { items: PlanItemViewOut[] }) {
       {open && (
         <ul className="divide-y divide-border text-sm">
           {items.map((item) => (
-            <li key={item.id}>
+            <li
+              key={item.id}
+              className="flex flex-wrap items-center justify-between gap-2 py-1"
+            >
               <Link
-                className={BUTTON_QUIET}
+                className={`${BUTTON_QUIET} min-w-0 wrap-anywhere`}
                 to="/"
                 search={{ task: item.task_id }}
               >
                 {item.title}
               </Link>
+              {canStart(item) && (
+                <button
+                  type="button"
+                  className={BUTTON_SECONDARY}
+                  onClick={() => {
+                    onAccept(item);
+                  }}
+                >
+                  Accept
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -228,12 +265,32 @@ export function GuardrailDashboard({
     ...planQuery(planDay ?? ""),
     enabled: planDay !== undefined,
   });
+  // Keep the mutation mounted when the optimistic accept changes the selected card.
+  const accept = usePlanAction(planDay ?? "");
+  const acceptItem = (item: PlanItemViewOut) => {
+    if (planDay === undefined || accept.isPending) return;
+    accept.mutate(
+      {
+        path: `/plan/${planDay}/items/${item.task_id}/accept`,
+        optimistic: accepted(item.task_id),
+      },
+      {
+        // Accept may move Backlog to Today, changing the task version.
+        onSuccess: () =>
+          void queryClient.invalidateQueries({
+            queryKey: taskQueryKey(item.task_id),
+          }),
+      },
+    );
+  };
   const items = plan.data?.items ?? [];
-  const state = guardrailState(planDay, plan);
+  const state = accept.isPending
+    ? ({ kind: "accepting" } as const)
+    : guardrailState(planDay, plan);
+  const notice = plan.data?.notice && NOTICE_TEXT[plan.data.notice];
   const current = state.kind === "current" ? state.current : undefined;
   const next = nextGuardrailItem(items, current);
-  const remaining =
-    guardrailItems(items).length - (current === undefined ? 0 : 1);
+  const remaining = current ? guardrailItems(items).length - 1 : 0;
 
   const nextId = next?.task_id;
   useEffect(() => {
@@ -260,6 +317,28 @@ export function GuardrailDashboard({
     <div className="flex min-w-0 flex-col gap-4 md:mx-auto md:w-full md:max-w-2xl">
       {planDay !== undefined && <CalendarStrip day={planDay} />}
       <Card title="Now">
+        {state.kind === "accepting" && (
+          <p role="status" className="text-sm text-muted">
+            Accepting…
+          </p>
+        )}
+        {state.kind === "proposed" && (
+          <>
+            <span className={`${badge("accent")} self-start`}>Suggestion</span>
+            <TaskSummary item={state.proposal} />
+            <p className="text-sm wrap-anywhere">{state.proposal.reason}</p>
+            {notice && <p className="text-sm text-muted">{notice}</p>}
+            <button
+              type="button"
+              className={`${BUTTON_PRIMARY} md:self-start`}
+              onClick={() => {
+                acceptItem(state.proposal);
+              }}
+            >
+              Accept
+            </button>
+          </>
+        )}
         {state.kind === "current" && (
           <GuardrailCard
             key={state.current.task_id}
@@ -287,23 +366,29 @@ export function GuardrailDashboard({
           </>
         )}
         {state.kind === "finished" && (
+          <div role="status">
+            <h3 className="text-lg font-semibold">
+              You finished what you chose.
+            </h3>
+            <ul className="text-sm text-muted">
+              {state.chosen.map((item) => (
+                <li key={item.id} className="break-words">
+                  {item.title}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {(state.kind === "finished" || state.kind === "proposed") && (
           <>
-            <div role="status">
-              <h3 className="text-lg font-semibold">
-                You finished what you chose.
-              </h3>
-              <ul className="text-sm text-muted">
-                {state.chosen.map((item) => (
-                  <li key={item.id} className="break-words">
-                    {item.title}
-                  </li>
-                ))}
-              </ul>
-            </div>
             {state.issues.map((issue) => (
               <FitDecision key={issue.id} issue={issue} />
             ))}
-            <OtherSuggestions key={plan.data?.id} items={state.suggestions} />
+            <OtherSuggestions
+              key={plan.data?.id}
+              items={state.suggestions}
+              onAccept={acceptItem}
+            />
           </>
         )}
         {state.kind === "empty" && <NothingPlanned day={state.day} />}

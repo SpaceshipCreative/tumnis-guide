@@ -13,7 +13,6 @@ test(
   "T-P5-09-16 Guardrail finishes the one accepted suggestion and keeps the others optional on reload",
   { tag: ["@P5-09", "@FR-10.10", "@J8"] },
   async ({ page, fakes }) => {
-    test.fail();
     await signIn(page.request, "acceptance");
     await page.clock.install({ time: MONDAY_PLAN_TIME });
     const plan = await publishMondayPlan(page.request, fakes);
