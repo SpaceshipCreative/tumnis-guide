@@ -411,10 +411,25 @@ export function GuardrailDashboard({
             day={state.day}
           />
         )}
-        {state.kind === "unavailable" && (
-          <p className="text-sm text-muted">
-            Today's plan could not be loaded.
+        {state.kind === "loading" && (
+          <p role="status" className="min-h-16 text-sm text-muted">
+            Loading today’s plan…
           </p>
+        )}
+        {state.kind === "unavailable" && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <p role="status">Today's plan could not be loaded.</p>
+            <button
+              type="button"
+              className={BUTTON_SECONDARY}
+              disabled={plan.isFetching}
+              onClick={() => {
+                void plan.refetch();
+              }}
+            >
+              Retry
+            </button>
+          </div>
         )}
         {state.kind === "waiting" && (
           <>

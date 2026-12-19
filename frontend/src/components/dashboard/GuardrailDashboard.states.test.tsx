@@ -461,52 +461,47 @@ test("[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without o
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable plan retries the read only",
-  async () => {
-    const { gate: pending, release: finishRead } = holdResponse();
-    server.use(
-      http.get(PLAN, async () => {
-        await pending;
-        return HttpResponse.json(null);
-      }),
-    );
-    try {
-      for (const day of [undefined, DAY]) {
-        const view = await renderWithRouter(
-          <GuardrailDashboard planDay={day} />,
-        );
-        expect(now()).not.toHaveTextContent(EMPTY);
-        expect(now()).not.toHaveTextContent(FINISHED);
-        expect(within(now()).queryByRole("button")).toBeNull();
-        view.unmount();
-      }
-    } finally {
-      finishRead();
-    }
-
-    server.use(http.get(PLAN, () => problem(500, "internal")));
-    const { user } = await renderRoute("/", { viewport: "laptop" });
-    expect(now()).toHaveTextContent("Today's plan could not be loaded.");
-    expect(now()).not.toHaveTextContent(EMPTY);
-    const { gate, release } = holdResponse();
-    server.use(
-      http.get(PLAN, async () => {
-        await gate;
-        return HttpResponse.json(mondayPlan({ items: [done] }));
-      }),
-    );
-    try {
-      await user.click(button("Retry"));
+test("[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable plan retries the read only", async () => {
+  const { gate: pending, release: finishRead } = holdResponse();
+  server.use(
+    http.get(PLAN, async () => {
+      await pending;
+      return HttpResponse.json(null);
+    }),
+  );
+  try {
+    for (const day of [undefined, DAY]) {
+      const view = await renderWithRouter(<GuardrailDashboard planDay={day} />);
       expect(now()).not.toHaveTextContent(EMPTY);
       expect(now()).not.toHaveTextContent(FINISHED);
-    } finally {
-      release();
+      expect(within(now()).queryByRole("button")).toBeNull();
+      view.unmount();
     }
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    expect(writes).toEqual([]);
-  },
-);
+  } finally {
+    finishRead();
+  }
+
+  server.use(http.get(PLAN, () => problem(500, "internal")));
+  const { user } = await renderRoute("/", { viewport: "laptop" });
+  expect(now()).toHaveTextContent("Today's plan could not be loaded.");
+  expect(now()).not.toHaveTextContent(EMPTY);
+  const { gate, release } = holdResponse();
+  server.use(
+    http.get(PLAN, async () => {
+      await gate;
+      return HttpResponse.json(mondayPlan({ items: [done] }));
+    }),
+  );
+  try {
+    await user.click(button("Retry"));
+    expect(now()).not.toHaveTextContent(EMPTY);
+    expect(now()).not.toHaveTextContent(FINISHED);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and withholds completion",
