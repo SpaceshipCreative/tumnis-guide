@@ -186,6 +186,11 @@ function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
           ))}
         </ul>
       )}
+      {change.isError && !(change.error instanceof ConflictError) && (
+        <p role="alert" className="text-sm text-danger">
+          We could not save that change. Try again.
+        </p>
+      )}
       {action === null ? (
         <TaskDecision item={item} />
       ) : (

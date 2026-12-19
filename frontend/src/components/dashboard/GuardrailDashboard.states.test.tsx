@@ -557,32 +557,29 @@ test("[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolet
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10][REL-2] T-P5-09-15 failed Done keeps the current task and a retry",
-  async () => {
-    const running = { ...done, status: "in_progress" };
-    serve([running]);
-    let body: unknown;
-    server.use(
-      http.post("*/v1/tasks/:taskId/status", async ({ request }) => {
-        body = await request.json();
-        return problem(503, "unavailable");
-      }),
-    );
-    const { user, queryClient } = await renderRoute("/", { viewport: "phone" });
-    await waitFor(() => expect(button("Done")).toBeEnabled());
-    await user.click(button("Done"));
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
-    // guardrailTasks returns task version 3. The plan item has its own version 1.
-    expect(body).toEqual({ to: "done", version: 3 });
-    expect(writes).toEqual([`POST /v1/tasks/${running.task_id}/status`]);
-    expect(now()).toHaveTextContent(running.title);
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(button("Done")).toBeEnabled();
-    expect(
-      screen.getByText(/try again|could not (save|complete|mark)/i),
-    ).toBeVisible();
-  },
-);
+test("[P5-09][FR-10.10][REL-2] T-P5-09-15 failed Done keeps the current task and a retry", async () => {
+  const running = { ...done, status: "in_progress" };
+  serve([running]);
+  let body: unknown;
+  server.use(
+    http.post("*/v1/tasks/:taskId/status", async ({ request }) => {
+      body = await request.json();
+      return problem(503, "unavailable");
+    }),
+  );
+  const { user, queryClient } = await renderRoute("/", { viewport: "phone" });
+  await waitFor(() => expect(button("Done")).toBeEnabled());
+  await user.click(button("Done"));
+  await waitFor(() => {
+    expect(queryClient.isMutating()).toBe(0);
+  });
+  // guardrailTasks returns task version 3. The plan item has its own version 1.
+  expect(body).toEqual({ to: "done", version: 3 });
+  expect(writes).toEqual([`POST /v1/tasks/${running.task_id}/status`]);
+  expect(now()).toHaveTextContent(running.title);
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(button("Done")).toBeEnabled();
+  expect(
+    screen.getByText(/try again|could not (save|complete|mark)/i),
+  ).toBeVisible();
+});
