@@ -277,11 +277,30 @@ function OtherSuggestions({
   );
 }
 
-function NothingPlanned({ day }: { day: string }) {
+function PlanOptions({
+  day,
+  unpublished,
+}: {
+  day: string;
+  unpublished: boolean;
+}) {
   const replan = useReplan(day);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <p>Nothing planned. Re-plan?</p>
+      {unpublished ? (
+        <>
+          <p>Today’s plan isn’t ready yet.</p>
+          <Link
+            to="/tasks"
+            search={{ status: "today" }}
+            className={BUTTON_QUIET}
+          >
+            Open Today
+          </Link>
+        </>
+      ) : (
+        <p>Nothing planned. Re-plan?</p>
+      )}
       <button
         type="button"
         className={BUTTON_SECONDARY}
@@ -443,7 +462,12 @@ export function GuardrailDashboard({
             <TaskDecision item={state.other} />
           </>
         )}
-        {state.kind === "empty" && <NothingPlanned day={state.day} />}
+        {(state.kind === "empty" || state.kind === "unpublished") && (
+          <PlanOptions
+            day={state.day}
+            unpublished={state.kind === "unpublished"}
+          />
+        )}
         {remaining > 0 && (
           <p className="text-sm text-muted">{`${String(remaining)} more today`}</p>
         )}

@@ -34,13 +34,13 @@ export function canStart(item: PlanItemViewOut) {
 /** Only live commitments for this workspace day can establish a finish. */
 export function guardrailState(day: string | undefined, plan: PlanRead) {
   if (!day || plan.isPending) return { kind: "loading" } as const;
-  if (plan.isError) return { kind: "unavailable" } as const;
-  const live = (plan.data?.items ?? [])
+  if (plan.isError || plan.data === undefined)
+    return { kind: "unavailable" } as const;
+  if (plan.data === null) return { kind: "unpublished", day } as const;
+  const live = plan.data.items
     .filter((item) => item.removed_at === null)
     .sort((a, b) => a.position - b.position);
-  const issues = (plan.data?.issues ?? []).filter(
-    (issue) => issue.resolved_at === null,
-  );
+  const issues = plan.data.issues.filter((issue) => issue.resolved_at === null);
   const chosen = live.filter((item) => item.accepted_at !== null);
   const current = currentGuardrailItem(chosen);
   if (current) return { kind: "current", day, current } as const;

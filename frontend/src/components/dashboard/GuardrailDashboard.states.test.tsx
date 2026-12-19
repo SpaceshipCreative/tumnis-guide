@@ -411,35 +411,32 @@ test(
   },
 );
 
-test.fails(
-  "[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan",
-  async () => {
-    let body: unknown;
-    server.use(
-      http.get(PLAN, () => HttpResponse.json(null)),
-      http.post("*/v1/plan/replan", async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json(
-          { day: DAY, workflow_id: "build_plan:replan" },
-          { status: 202 },
-        );
-      }),
-    );
-    const { user } = await renderRoute("/", { viewport: "phone" });
-    expect(now()).toHaveTextContent(/Today['’]s plan isn['’]t ready yet\./);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    expect(within(now()).getByRole("link", { name: /today/i })).toHaveAttribute(
-      "href",
-      "/tasks?status=today",
-    );
-    expect(writes).toEqual([]);
-    await user.click(button("Re-plan"));
-    await waitFor(() => {
-      expect(body).toEqual({ day: DAY });
-    });
-    expect(writes).toEqual(["POST /v1/plan/replan"]);
-  },
-);
+test("[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan", async () => {
+  let body: unknown;
+  server.use(
+    http.get(PLAN, () => HttpResponse.json(null)),
+    http.post("*/v1/plan/replan", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json(
+        { day: DAY, workflow_id: "build_plan:replan" },
+        { status: 202 },
+      );
+    }),
+  );
+  const { user } = await renderRoute("/", { viewport: "phone" });
+  expect(now()).toHaveTextContent(/Today['’]s plan isn['’]t ready yet\./);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(within(now()).getByRole("link", { name: /today/i })).toHaveAttribute(
+    "href",
+    "/tasks?status=today",
+  );
+  expect(writes).toEqual([]);
+  await user.click(button("Re-plan"));
+  await waitFor(() => {
+    expect(body).toEqual({ day: DAY });
+  });
+  expect(writes).toEqual(["POST /v1/plan/replan"]);
+});
 
 test.fails(
   "[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without open issues offers the empty state",
