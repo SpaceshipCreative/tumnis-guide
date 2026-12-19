@@ -503,35 +503,30 @@ test("[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable p
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and withholds completion",
-  async () => {
-    serve([done]);
-    const { queryClient, user } = await renderRoute("/", { viewport: "phone" });
-    await waitFor(() => {
-      expect(queryClient.isFetching({ queryKey: planKey(DAY) })).toBe(0);
-    });
-    server.use(http.get(PLAN, () => problem(503, "unavailable")));
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    expect(queryClient.getQueryData<PlanOut>(planKey(DAY))?.items).toEqual([
-      done,
-    ]);
-    await waitFor(() => {
-      expect(now()).toHaveTextContent(
-        /stale|out of date|could not|last known/i,
-      );
-    });
-    expect(now()).toHaveTextContent(
-      /stale|out of date|could not (refresh|update)|last known/i,
-    );
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    serve([done]);
-    await user.click(button("Retry"));
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    expect(writes).toEqual([]);
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and withholds completion", async () => {
+  serve([done]);
+  const { queryClient, user } = await renderRoute("/", { viewport: "phone" });
+  await waitFor(() => {
+    expect(queryClient.isFetching({ queryKey: planKey(DAY) })).toBe(0);
+  });
+  server.use(http.get(PLAN, () => problem(503, "unavailable")));
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  expect(queryClient.getQueryData<PlanOut>(planKey(DAY))?.items).toEqual([
+    done,
+  ]);
+  await waitFor(() => {
+    expect(now()).toHaveTextContent(/stale|out of date|could not|last known/i);
+  });
+  expect(now()).toHaveTextContent(
+    /stale|out of date|could not (refresh|update)|last known/i,
+  );
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  serve([done]);
+  await user.click(button("Retry"));
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolete finish",

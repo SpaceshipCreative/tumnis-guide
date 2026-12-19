@@ -418,7 +418,11 @@ export function GuardrailDashboard({
         )}
         {state.kind === "unavailable" && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <p role="status">Today's plan could not be loaded.</p>
+            <p role="status">
+              {state.stale
+                ? "We could not refresh today’s plan. The saved plan may be out of date."
+                : "Today's plan could not be loaded."}
+            </p>
             <button
               type="button"
               className={BUTTON_SECONDARY}

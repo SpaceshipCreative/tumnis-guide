@@ -34,8 +34,9 @@ export function canStart(item: PlanItemViewOut) {
 /** Only live commitments for this workspace day can establish a finish. */
 export function guardrailState(day: string | undefined, plan: PlanRead) {
   if (!day || plan.isPending) return { kind: "loading" } as const;
-  if (plan.isError || plan.data === undefined)
-    return { kind: "unavailable" } as const;
+  if (plan.isError || plan.data === undefined) {
+    return { kind: "unavailable", stale: plan.data !== undefined } as const;
+  }
   if (plan.data === null) return { kind: "unpublished", day } as const;
   const live = plan.data.items
     .filter((item) => item.removed_at === null)
