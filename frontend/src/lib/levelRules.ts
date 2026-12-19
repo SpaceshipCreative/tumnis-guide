@@ -30,11 +30,17 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
   const live = (plan.data?.items ?? [])
     .filter((item) => item.removed_at === null)
     .sort((a, b) => a.position - b.position);
+  const issues = (plan.data?.issues ?? []).filter(
+    (issue) => issue.resolved_at === null,
+  );
   const chosen = live.filter((item) => item.accepted_at !== null);
   const current = currentGuardrailItem(chosen);
   if (current) return { kind: "current", day, current } as const;
   if (chosen.length && chosen.every((item) => item.status === "done")) {
-    return { kind: "finished", chosen } as const;
+    const suggestions = live.filter(
+      (item) => item.accepted_at === null && item.status !== "done",
+    );
+    return { kind: "finished", chosen, suggestions, issues } as const;
   }
   return { kind: "empty", day } as const;
 }

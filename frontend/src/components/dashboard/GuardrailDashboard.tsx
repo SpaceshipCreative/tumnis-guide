@@ -5,10 +5,15 @@
 // packet in the cache, `prefetchTaskContext`), so on Done it renders at once. The calendar
 // strip stays (FR-1.3), and "Show everything for now" lowers today's level one step.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 import { focusGetCurrentQueryKey } from "../../api/@tanstack/react-query.gen";
-import type { FocusCurrentOut, PlanItemViewOut } from "../../api/types.gen";
+import type {
+  FocusCurrentOut,
+  PlanIssueOut,
+  PlanItemViewOut,
+} from "../../api/types.gen";
 import { zFocusCurrentOut } from "../../api/zod.gen";
 import { apiWrite, ConflictError, useWrite } from "../../lib/fetch";
 import {
@@ -144,6 +149,56 @@ function GuardrailCard({ item, day }: { item: PlanItemViewOut; day: string }) {
   );
 }
 
+function FitDecision({ issue }: { issue: PlanIssueOut }) {
+  return issue.review_item_id ? (
+    <Link
+      className={BUTTON_QUIET}
+      to="/review"
+      search={{ item: issue.review_item_id }}
+    >
+      Review fit for {issue.title}
+    </Link>
+  ) : (
+    <Link className={BUTTON_QUIET} to="/" search={{ task: issue.task_id }}>
+      Check fit for {issue.title}
+    </Link>
+  );
+}
+
+function OtherSuggestions({ items }: { items: PlanItemViewOut[] }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  return (
+    <div>
+      <button
+        type="button"
+        className={BUTTON_QUIET}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {open ? "Hide other suggestions" : "See other suggestions"}
+      </button>
+      {open && (
+        <ul className="divide-y divide-border text-sm">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Link
+                className={BUTTON_QUIET}
+                to="/"
+                search={{ task: item.task_id }}
+              >
+                {item.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function NothingPlanned({ day }: { day: string }) {
   const replan = useReplan(day);
   return (
@@ -218,18 +273,24 @@ export function GuardrailDashboard({
           </p>
         )}
         {state.kind === "finished" && (
-          <div role="status">
-            <h3 className="text-lg font-semibold">
-              You finished what you chose.
-            </h3>
-            <ul className="text-sm text-muted">
-              {state.chosen.map((item) => (
-                <li key={item.id} className="break-words">
-                  {item.title}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <>
+            <div role="status">
+              <h3 className="text-lg font-semibold">
+                You finished what you chose.
+              </h3>
+              <ul className="text-sm text-muted">
+                {state.chosen.map((item) => (
+                  <li key={item.id} className="break-words">
+                    {item.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {state.issues.map((issue) => (
+              <FitDecision key={issue.id} issue={issue} />
+            ))}
+            <OtherSuggestions key={plan.data?.id} items={state.suggestions} />
+          </>
         )}
         {state.kind === "empty" && <NothingPlanned day={state.day} />}
         {remaining > 0 && (

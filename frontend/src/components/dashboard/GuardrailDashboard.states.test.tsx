@@ -117,27 +117,24 @@ test("[P5-09][FR-10.10] T-P5-09-01 all live choices done shows a finish at any h
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestions optional",
-  async () => {
-    const issue = ninetyMinuteIssue();
-    if (!issue.review_item_id) throw new Error("Missing fit review");
-    serve([suggestion, done], { issues: [issue] });
-    const { user } = await renderRoute("/", { viewport: "laptop" });
+test("[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestions optional", async () => {
+  const issue = ninetyMinuteIssue();
+  if (!issue.review_item_id) throw new Error("Missing fit review");
+  serve([suggestion, done], { issues: [issue] });
+  const { user } = await renderRoute("/", { viewport: "laptop" });
 
-    expect(now()).toHaveTextContent(FINISHED);
-    expect(now()).not.toHaveTextContent(suggestion.title);
-    expect(within(now()).queryByRole("button", { name: "Accept" })).toBeNull();
-    expect(
-      within(now()).getByRole("link", { name: /fit|review|proposal/i }),
-    ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
-    const more = button("See other suggestions");
-    more.focus();
-    await user.keyboard("{Enter}");
-    expect(await screen.findByText(suggestion.title)).toBeVisible();
-    expect(writes).toEqual([]);
-  },
-);
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(now()).not.toHaveTextContent(suggestion.title);
+  expect(within(now()).queryByRole("button", { name: "Accept" })).toBeNull();
+  expect(
+    within(now()).getByRole("link", { name: /fit|review|proposal/i }),
+  ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
+  const more = button("See other suggestions");
+  more.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(suggestion.title)).toBeVisible();
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10] T-P5-09-03 waiting choices keep the decision ahead of a finish or a proposal",
