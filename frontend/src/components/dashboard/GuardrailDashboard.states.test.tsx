@@ -175,99 +175,115 @@ function problem(status: number, code: string) {
 
 const acceptWrite = `POST /v1/plan/${DAY}/items/${suggestion.task_id}/accept`;
 
-test("[P5-09][FR-10.10][FR-4.3][REL-2] T-P5-09-04 one suggestion by position and Start only after confirmed acceptance", async () => {
-  const later = planItem(3);
-  const removed = planItem(1, { removed_at: AT });
-  const { plan } = serve([later, removed, suggestion], {
-    source: "fallback",
-    notice: "agent_offline",
-  });
-  const { gate, release } = holdResponse();
-  let key: string | null = null;
-  server.use(
-    http.post(ACCEPT, async ({ request }) => {
-      key = request.headers.get("Idempotency-Key");
-      await gate;
-      plan.current = {
-        ...plan.current,
-        items: [removed, acceptedSuggestion(), later],
-      };
-      return HttpResponse.json(plan.current);
-    }),
-  );
-  const queryClient = createTestQueryClient();
-  await queryClient.query(taskQueryOptions(suggestion.task_id));
-  const { user } = await renderRoute("/", { queryClient, viewport: "phone" });
-  expect(now()).toHaveTextContent(suggestion.title);
-  expect(now()).toHaveTextContent(/proposed|suggestion/i);
-  expect(now()).toHaveTextContent(suggestion.reason);
-  expect(now()).toHaveTextContent("Open the sample pack");
-  expect(now()).toHaveTextContent("25 min");
-  expect(now()).toHaveTextContent(/agent is offline/i);
-  expect(now()).not.toHaveTextContent(later.title);
-  expect(now()).not.toHaveTextContent(removed.title);
-  expect(button("See other suggestions")).toBeEnabled();
-  expect(within(now()).queryByRole("button", { name: "Start" })).toBeNull();
-  expect(writes).toEqual([]);
-  try {
-    await user.click(button("Accept"));
-    await waitFor(() => {
-      expect(key).toBeTruthy();
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
+  "[P5-09][FR-10.10][FR-4.3][REL-2] T-P5-09-04 one suggestion by position and Start only after confirmed acceptance",
+  async () => {
+    const later = planItem(3);
+    const removed = planItem(1, { removed_at: AT });
+    const { plan } = serve([later, removed, suggestion], {
+      source: "fallback",
+      notice: "agent_offline",
     });
-    const cached = queryClient.getQueryData<PlanOut>(planKey(DAY));
-    expect(
-      cached?.items.find((i) => i.task_id === suggestion.task_id)?.accepted_at,
-    ).toEqual(expect.any(String));
-    // Even a cached task version cannot authorize a start on a pending acceptance.
-    expect(
-      within(now())
-        .queryByRole("button", { name: "Start" })
-        ?.matches(":enabled"),
-    ).not.toBe(true);
-    expect(
-      within(now())
-        .queryByRole("button", { name: "Accept" })
-        ?.matches(":enabled"),
-    ).not.toBe(true);
-  } finally {
-    release();
-  }
-  await waitFor(() => expect(button("Start")).toBeEnabled());
-  expect(writes).toEqual([acceptWrite]);
-  expect(now()).not.toHaveTextContent(later.title);
-});
-
-test("[P5-09][FR-10.10][REL-2] T-P5-09-05 timeout and conflict restore a retryable suggestion", async () => {
-  for (const status of [504, 409]) {
-    const { plan } = serve([suggestion]);
-    let attempts = 0;
+    const { gate, release } = holdResponse();
+    let key: string | null = null;
     server.use(
-      http.post(ACCEPT, () => {
-        if (++attempts === 1)
-          return problem(status, status === 409 ? "conflict" : "timeout");
-        plan.current = mondayPlan({ items: [acceptedSuggestion()] });
+      http.post(ACCEPT, async ({ request }) => {
+        key = request.headers.get("Idempotency-Key");
+        await gate;
+        plan.current = {
+          ...plan.current,
+          items: [removed, acceptedSuggestion(), later],
+        };
         return HttpResponse.json(plan.current);
       }),
     );
-    const view = await renderRoute("/", { viewport: "laptop" });
-    await view.user.click(button("Accept"));
-    expect(
-      await screen.findByText(
-        status === 409 ? /changed elsewhere/i : /try again/i,
-      ),
-    ).toBeVisible();
-    expect(button("Accept")).toBeEnabled();
+    const queryClient = createTestQueryClient();
+    await queryClient.query(taskQueryOptions(suggestion.task_id));
+    const { user } = await renderRoute("/", { queryClient, viewport: "phone" });
+    expect(now()).toHaveTextContent(suggestion.title);
+    expect(now()).toHaveTextContent(/proposed|suggestion/i);
+    expect(now()).toHaveTextContent(suggestion.reason);
+    expect(now()).toHaveTextContent("Open the sample pack");
+    expect(now()).toHaveTextContent("25 min");
+    expect(now()).toHaveTextContent(/agent is offline/i);
+    expect(now()).not.toHaveTextContent(later.title);
+    expect(now()).not.toHaveTextContent(removed.title);
+    expect(button("See other suggestions")).toBeEnabled();
     expect(within(now()).queryByRole("button", { name: "Start" })).toBeNull();
-    expect(
-      view.queryClient.getQueryData<PlanOut>(planKey(DAY))?.items[0]
-        ?.accepted_at,
-    ).toBeNull();
-    await view.user.click(button("Accept"));
+    expect(writes).toEqual([]);
+    try {
+      await user.click(button("Accept"));
+      await waitFor(() => {
+        expect(key).toBeTruthy();
+      });
+      const cached = queryClient.getQueryData<PlanOut>(planKey(DAY));
+      expect(
+        cached?.items.find((i) => i.task_id === suggestion.task_id)
+          ?.accepted_at,
+      ).toEqual(expect.any(String));
+      // Even a cached task version cannot authorize a start on a pending acceptance.
+      expect(
+        within(now())
+          .queryByRole("button", { name: "Start" })
+          ?.matches(":enabled"),
+      ).not.toBe(true);
+      expect(
+        within(now())
+          .queryByRole("button", { name: "Accept" })
+          ?.matches(":enabled"),
+      ).not.toBe(true);
+    } finally {
+      release();
+    }
     await waitFor(() => expect(button("Start")).toBeEnabled());
-    view.unmount();
-  }
-  expect(writes).toEqual([acceptWrite, acceptWrite, acceptWrite, acceptWrite]);
-});
+    expect(writes).toEqual([acceptWrite]);
+    expect(now()).not.toHaveTextContent(later.title);
+  },
+);
+
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
+  "[P5-09][FR-10.10][REL-2] T-P5-09-05 timeout and conflict restore a retryable suggestion",
+  async () => {
+    for (const status of [504, 409]) {
+      const { plan } = serve([suggestion]);
+      let attempts = 0;
+      server.use(
+        http.post(ACCEPT, () => {
+          if (++attempts === 1)
+            return problem(status, status === 409 ? "conflict" : "timeout");
+          plan.current = mondayPlan({ items: [acceptedSuggestion()] });
+          return HttpResponse.json(plan.current);
+        }),
+      );
+      const view = await renderRoute("/", { viewport: "laptop" });
+      await view.user.click(button("Accept"));
+      expect(
+        await screen.findByText(
+          status === 409 ? /changed elsewhere/i : /try again/i,
+        ),
+      ).toBeVisible();
+      expect(button("Accept")).toBeEnabled();
+      expect(within(now()).queryByRole("button", { name: "Start" })).toBeNull();
+      expect(
+        view.queryClient.getQueryData<PlanOut>(planKey(DAY))?.items[0]
+          ?.accepted_at,
+      ).toBeNull();
+      await view.user.click(button("Accept"));
+      await waitFor(() => expect(button("Start")).toBeEnabled());
+      view.unmount();
+    }
+    expect(writes).toEqual([
+      acceptWrite,
+      acceptWrite,
+      acceptWrite,
+      acceptWrite,
+    ]);
+  },
+);
 
 test("[P5-09][FR-10.10][REL-2] T-P5-09-06 a removed suggestion is reconciled after a 404", async () => {
   const { plan } = serve([suggestion]);
@@ -361,31 +377,39 @@ test("[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and revie
   expect(writes).toEqual([]);
 });
 
-test("[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details", async () => {
-  for (const [item, explanation] of [
-    [planItem(1, { label: null, accepted_at: AT, status: "today" }), /label/i],
-    [
-      planItem(2, { status: "waiting_on_human", blocked: true }),
-      /blocked|waiting/i,
-    ],
-    [planItem(3, { status: "unrecognized" }), /status|attention/i],
-  ] as const) {
-    serve([item]);
-    const view = await renderRoute("/", { viewport: "laptop" });
-    expect(now()).toHaveTextContent(item.title);
-    expect(now()).toHaveTextContent(explanation);
-    expect(within(now()).getByRole("link")).toHaveAttribute(
-      "href",
-      `/?task=${item.task_id}`,
-    );
-    expect(
-      within(now()).queryByRole("button", { name: /accept|start|done/i }),
-    ).toBeNull();
-    expect(now()).not.toHaveTextContent(FINISHED);
-    view.unmount();
-  }
-  expect(writes).toEqual([]);
-});
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
+  "[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details",
+  async () => {
+    for (const [item, explanation] of [
+      [
+        planItem(1, { label: null, accepted_at: AT, status: "today" }),
+        /label/i,
+      ],
+      [
+        planItem(2, { status: "waiting_on_human", blocked: true }),
+        /blocked|waiting/i,
+      ],
+      [planItem(3, { status: "unrecognized" }), /status|attention/i],
+    ] as const) {
+      serve([item]);
+      const view = await renderRoute("/", { viewport: "laptop" });
+      expect(now()).toHaveTextContent(item.title);
+      expect(now()).toHaveTextContent(explanation);
+      expect(within(now()).getByRole("link")).toHaveAttribute(
+        "href",
+        `/?task=${item.task_id}`,
+      );
+      expect(
+        within(now()).queryByRole("button", { name: /accept|start|done/i }),
+      ).toBeNull();
+      expect(now()).not.toHaveTextContent(FINISHED);
+      view.unmount();
+    }
+    expect(writes).toEqual([]);
+  },
+);
 
 test.fails(
   "[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan",
