@@ -68,7 +68,11 @@ function primaryAction(
   if (canStart(item)) {
     return { to: "in_progress", text: "Start" };
   }
-  if (item.status === "in_progress" && item.label === "human") {
+  if (
+    !item.blocked &&
+    item.status === "in_progress" &&
+    item.label === "human"
+  ) {
     return { to: "done", text: "Done" };
   }
   return null;
@@ -96,6 +100,15 @@ function TaskSummary({ item }: { item: PlanItemViewOut }) {
   );
 }
 
+function attentionReason(item: PlanItemViewOut) {
+  if (item.blocked || item.status === "waiting_on_human")
+    return "Waiting for a decision";
+  if (item.label === null) return "Choose a label to continue.";
+  if (item.status === "in_progress") return "In progress";
+  if (item.status === "done") return "Already done";
+  return "This task needs attention.";
+}
+
 function TaskDecision({ item }: { item: PlanItemViewOut }) {
   if (item.status === "in_review") {
     return (
@@ -110,7 +123,7 @@ function TaskDecision({ item }: { item: PlanItemViewOut }) {
   }
   return (
     <>
-      {item.status === "in_progress" && <p className="text-sm">In progress</p>}
+      <p className="text-sm">{attentionReason(item)}</p>
       <Link
         className={`${BUTTON_SECONDARY} self-start`}
         to="/"
@@ -422,6 +435,12 @@ export function GuardrailDashboard({
               items={state.suggestions}
               onAccept={acceptItem}
             />
+          </>
+        )}
+        {state.kind === "attention" && (
+          <>
+            <TaskSummary item={state.other} />
+            <TaskDecision item={state.other} />
           </>
         )}
         {state.kind === "empty" && <NothingPlanned day={state.day} />}

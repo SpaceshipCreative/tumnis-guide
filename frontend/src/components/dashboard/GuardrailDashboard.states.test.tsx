@@ -361,37 +361,31 @@ test("[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and revie
   expect(writes).toEqual([]);
 });
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details",
-  async () => {
-    for (const [item, explanation] of [
-      [
-        planItem(1, { label: null, accepted_at: AT, status: "today" }),
-        /label/i,
-      ],
-      [
-        planItem(2, { status: "waiting_on_human", blocked: true }),
-        /blocked|waiting/i,
-      ],
-      [planItem(3, { status: "unrecognized" }), /status|attention/i],
-    ] as const) {
-      serve([item]);
-      const view = await renderRoute("/", { viewport: "laptop" });
-      expect(now()).toHaveTextContent(item.title);
-      expect(now()).toHaveTextContent(explanation);
-      expect(within(now()).getByRole("link")).toHaveAttribute(
-        "href",
-        `/?task=${item.task_id}`,
-      );
-      expect(
-        within(now()).queryByRole("button", { name: /accept|start|done/i }),
-      ).toBeNull();
-      expect(now()).not.toHaveTextContent(FINISHED);
-      view.unmount();
-    }
-    expect(writes).toEqual([]);
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details", async () => {
+  for (const [item, explanation] of [
+    [planItem(1, { label: null, accepted_at: AT, status: "today" }), /label/i],
+    [
+      planItem(2, { status: "waiting_on_human", blocked: true }),
+      /blocked|waiting/i,
+    ],
+    [planItem(3, { status: "unrecognized" }), /status|attention/i],
+  ] as const) {
+    serve([item]);
+    const view = await renderRoute("/", { viewport: "laptop" });
+    expect(now()).toHaveTextContent(item.title);
+    expect(now()).toHaveTextContent(explanation);
+    expect(within(now()).getByRole("link")).toHaveAttribute(
+      "href",
+      `/?task=${item.task_id}`,
+    );
+    expect(
+      within(now()).queryByRole("button", { name: /accept|start|done/i }),
+    ).toBeNull();
+    expect(now()).not.toHaveTextContent(FINISHED);
+    view.unmount();
+  }
+  expect(writes).toEqual([]);
+});
 
 test.fails(
   "[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan",

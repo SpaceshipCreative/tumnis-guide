@@ -62,6 +62,8 @@ export function guardrailState(day: string | undefined, plan: PlanRead) {
       issues,
     } as const;
   }
+  const [other] = live;
+  if (other) return { kind: "attention", other } as const;
   return { kind: "empty", day } as const;
 }
 
