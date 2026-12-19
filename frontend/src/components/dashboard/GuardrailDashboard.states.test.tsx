@@ -97,79 +97,70 @@ function button(name: string) {
   return within(now()).getByRole("button", { name });
 }
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-01 all live choices done shows a finish at any hour",
-  async () => {
-    const removed = planItem(2, {
-      accepted_at: AT,
-      removed_at: AT,
-      status: "today",
-    });
-    serve([done, removed]);
-    await renderRoute("/", { viewport: "phone" });
+test("[P5-09][FR-10.10] T-P5-09-01 all live choices done shows a finish at any hour", async () => {
+  const removed = planItem(2, {
+    accepted_at: AT,
+    removed_at: AT,
+    status: "today",
+  });
+  serve([done, removed]);
+  await renderRoute("/", { viewport: "phone" });
 
-    expect(screen.queryByRole("button", { name: "Close the day" })).toBeNull();
-    expect(now()).toHaveTextContent(FINISHED);
-    expect(now()).toHaveTextContent(done.title);
-    expect(now()).not.toHaveTextContent(removed.title);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    expect(
-      within(now()).queryByRole("button", { name: /re-plan|start|accept/i }),
-    ).toBeNull();
-    expect(writes).toEqual([]);
-  },
-);
+  expect(screen.queryByRole("button", { name: "Close the day" })).toBeNull();
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(now()).toHaveTextContent(done.title);
+  expect(now()).not.toHaveTextContent(removed.title);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(
+    within(now()).queryByRole("button", { name: /re-plan|start|accept/i }),
+  ).toBeNull();
+  expect(writes).toEqual([]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestions optional",
-  async () => {
-    const issue = ninetyMinuteIssue();
-    if (!issue.review_item_id) throw new Error("Missing fit review");
-    serve([suggestion, done], { issues: [issue] });
-    const { user } = await renderRoute("/", { viewport: "laptop" });
+test("[P5-09][FR-10.10] T-P5-09-02 a finish keeps issues reachable and suggestions optional", async () => {
+  const issue = ninetyMinuteIssue();
+  if (!issue.review_item_id) throw new Error("Missing fit review");
+  serve([suggestion, done], { issues: [issue] });
+  const { user } = await renderRoute("/", { viewport: "laptop" });
 
-    expect(now()).toHaveTextContent(FINISHED);
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(now()).not.toHaveTextContent(suggestion.title);
+  expect(within(now()).queryByRole("button", { name: "Accept" })).toBeNull();
+  expect(
+    within(now()).getByRole("link", { name: /fit|review|proposal/i }),
+  ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
+  const more = button("See other suggestions");
+  more.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(suggestion.title)).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("[P5-09][FR-10.10] T-P5-09-03 waiting choices keep the decision ahead of a finish or a proposal", async () => {
+  const waiting = planItem(3, {
+    title: "Approve the proof",
+    status: "waiting_on_human",
+    blocked: true,
+    accepted_at: AT,
+  });
+  for (const items of [[done, waiting, suggestion], [waiting]]) {
+    serve(items);
+    const view = await renderRoute("/", { viewport: "phone" });
+    expect(now()).toHaveTextContent("A decision is waiting for you.");
+    expect(now()).toHaveTextContent(waiting.title);
+    expect(within(now()).getByRole("link")).toHaveAttribute(
+      "href",
+      `/?task=${waiting.task_id}`,
+    );
+    expect(now()).not.toHaveTextContent(FINISHED);
     expect(now()).not.toHaveTextContent(suggestion.title);
-    expect(within(now()).queryByRole("button", { name: "Accept" })).toBeNull();
     expect(
-      within(now()).getByRole("link", { name: /fit|review|proposal/i }),
-    ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
-    const more = button("See other suggestions");
-    more.focus();
-    await user.keyboard("{Enter}");
-    expect(await screen.findByText(suggestion.title)).toBeVisible();
-    expect(writes).toEqual([]);
-  },
-);
-
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-03 waiting choices keep the decision ahead of a finish or a proposal",
-  async () => {
-    const waiting = planItem(3, {
-      title: "Approve the proof",
-      status: "waiting_on_human",
-      blocked: true,
-      accepted_at: AT,
-    });
-    for (const items of [[done, waiting, suggestion], [waiting]]) {
-      serve(items);
-      const view = await renderRoute("/", { viewport: "phone" });
-      expect(now()).toHaveTextContent("A decision is waiting for you.");
-      expect(now()).toHaveTextContent(waiting.title);
-      expect(within(now()).getByRole("link")).toHaveAttribute(
-        "href",
-        `/?task=${waiting.task_id}`,
-      );
-      expect(now()).not.toHaveTextContent(FINISHED);
-      expect(now()).not.toHaveTextContent(suggestion.title);
-      expect(
-        within(now()).queryByRole("button", { name: /accept|start|done/i }),
-      ).toBeNull();
-      view.unmount();
-    }
-    expect(writes).toEqual([]);
-  },
-);
+      within(now()).queryByRole("button", { name: /accept|start|done/i }),
+    ).toBeNull();
+    view.unmount();
+  }
+  expect(writes).toEqual([]);
+});
 
 function acceptedSuggestion() {
   return { ...suggestion, accepted_at: AT, status: "today" };
@@ -184,7 +175,9 @@ function problem(status: number, code: string) {
 
 const acceptWrite = `POST /v1/plan/${DAY}/items/${suggestion.task_id}/accept`;
 
-test.fails(
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
   "[P5-09][FR-10.10][FR-4.3][REL-2] T-P5-09-04 one suggestion by position and Start only after confirmed acceptance",
   async () => {
     const later = planItem(3);
@@ -250,7 +243,9 @@ test.fails(
   },
 );
 
-test.fails(
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
   "[P5-09][FR-10.10][REL-2] T-P5-09-05 timeout and conflict restore a retryable suggestion",
   async () => {
     for (const status of [504, 409]) {
@@ -290,108 +285,101 @@ test.fails(
   },
 );
 
-test.fails(
-  "[P5-09][FR-10.10][REL-2] T-P5-09-06 a removed suggestion is reconciled after a 404",
-  async () => {
-    const { plan } = serve([suggestion]);
-    server.use(
-      http.post(ACCEPT, () => {
-        plan.current = mondayPlan({
-          items: [{ ...suggestion, removed_at: AT }],
-        });
-        return problem(404, "not_found");
-      }),
-    );
-    const { user } = await renderRoute("/", { viewport: "phone" });
-    await user.click(button("Accept"));
-    await waitFor(() => expect(now()).toHaveTextContent(EMPTY));
-    expect(now()).not.toHaveTextContent(suggestion.title);
-    expect(
-      within(now()).queryByRole("button", { name: /accept|start/i }),
-    ).toBeNull();
-    expect(writes).toEqual([acceptWrite]);
-  },
-);
+test("[P5-09][FR-10.10][REL-2] T-P5-09-06 a removed suggestion is reconciled after a 404", async () => {
+  const { plan } = serve([suggestion]);
+  server.use(
+    http.post(ACCEPT, () => {
+      plan.current = mondayPlan({
+        items: [{ ...suggestion, removed_at: AT }],
+      });
+      return problem(404, "not_found");
+    }),
+  );
+  const { user } = await renderRoute("/", { viewport: "phone" });
+  await user.click(button("Accept"));
+  await waitFor(() => expect(now()).toHaveTextContent(EMPTY));
+  expect(now()).not.toHaveTextContent(suggestion.title);
+  expect(
+    within(now()).queryByRole("button", { name: /accept|start/i }),
+  ).toBeNull();
+  expect(writes).toEqual([acceptWrite]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next context loads once through the last Done",
-  async () => {
-    const first = planItem(1, { status: "today", accepted_at: AT });
-    const running = planItem(2, { status: "in_progress", accepted_at: AT });
-    const last = planItem(3, { status: "today", accepted_at: AT });
-    const { counts } = serve([last, first, running]);
-    const { user } = await renderRoute("/", { viewport: "laptop" });
-    expect(now()).toHaveTextContent(running.title);
-    expect(now()).toHaveTextContent("2 more today");
-    expect(now()).not.toHaveTextContent(first.title);
-    expect(now()).not.toHaveTextContent(last.title);
-    await waitFor(() => {
-      expect(counts.packet.get(last.task_id)).toBe(1);
-    });
-    expect(counts.task.get(last.task_id)).toBe(1);
-    expect(writes).toEqual([]);
+test("[P5-09][FR-10.10][FR-10.6] T-P5-09-07 In progress wins and the next context loads once through the last Done", async () => {
+  const first = planItem(1, { status: "today", accepted_at: AT });
+  const running = planItem(2, { status: "in_progress", accepted_at: AT });
+  const last = planItem(3, { status: "today", accepted_at: AT });
+  const { counts } = serve([last, first, running]);
+  const { user } = await renderRoute("/", { viewport: "laptop" });
+  expect(now()).toHaveTextContent(running.title);
+  expect(now()).toHaveTextContent("2 more today");
+  expect(now()).not.toHaveTextContent(first.title);
+  expect(now()).not.toHaveTextContent(last.title);
+  await waitFor(() => {
+    expect(counts.packet.get(last.task_id)).toBe(1);
+  });
+  expect(counts.task.get(last.task_id)).toBe(1);
+  expect(writes).toEqual([]);
 
+  await waitFor(() => expect(button("Done")).toBeEnabled());
+  await user.click(button("Done"));
+  for (const item of [first, last]) {
+    await waitFor(() => expect(now()).toHaveTextContent(item.title));
+    await waitFor(() => expect(button("Start")).toBeEnabled());
+    await user.click(button("Start"));
     await waitFor(() => expect(button("Done")).toBeEnabled());
     await user.click(button("Done"));
-    for (const item of [first, last]) {
-      await waitFor(() => expect(now()).toHaveTextContent(item.title));
-      await waitFor(() => expect(button("Start")).toBeEnabled());
-      await user.click(button("Start"));
-      await waitFor(() => expect(button("Done")).toBeEnabled());
-      await user.click(button("Done"));
-    }
-    await waitFor(() => {
-      expect(within(now()).queryByRole("button", { name: "Done" })).toBeNull();
-    });
-    expect(counts.packet.get(last.task_id)).toBe(1);
-    expect(now()).toHaveTextContent(FINISHED);
-    expect(writes).toEqual(
-      [running, first, first, last, last].map(
-        (item) => `POST /v1/tasks/${item.task_id}/status`,
-      ),
-    );
-  },
-);
+  }
+  await waitFor(() => {
+    expect(within(now()).queryByRole("button", { name: "Done" })).toBeNull();
+  });
+  expect(counts.packet.get(last.task_id)).toBe(1);
+  expect(now()).toHaveTextContent(FINISHED);
+  expect(writes).toEqual(
+    [running, first, first, last, last].map(
+      (item) => `POST /v1/tasks/${item.task_id}/status`,
+    ),
+  );
+});
 
-test.fails(
-  "[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and review without completing it",
-  async () => {
-    for (const label of ["ai", "hybrid"]) {
-      for (const status of ["in_review", "in_progress"]) {
-        const task = planItem(2, {
-          accepted_at: AT,
-          label,
-          status,
-          estimate_minutes: label === "ai" ? null : 30,
-        });
-        serve([done, task]);
-        const view = await renderRoute("/", { viewport: "phone" });
-        expect(now()).toHaveTextContent(task.title);
-        expect(now()).toHaveTextContent(
-          status === "in_review" ? /in review/i : /in progress/i,
-        );
-        if (status === "in_review") {
-          // The plan gives a task ID, not the result's review item ID.
-          expect(
-            within(now()).getByRole("link", { name: /review/i }),
-          ).toHaveAttribute("href", "/review?kind=result");
-        } else {
-          expect(
-            within(now()).getByRole("link", { name: /task|open/i }),
-          ).toHaveAttribute("href", `/?task=${task.task_id}`);
-        }
+test("[P5-09][FR-10.10][FR-5.8] T-P5-09-08 agent work links to details and review without completing it", async () => {
+  for (const label of ["ai", "hybrid"]) {
+    for (const status of ["in_review", "in_progress"]) {
+      const task = planItem(2, {
+        accepted_at: AT,
+        label,
+        status,
+        estimate_minutes: label === "ai" ? null : 30,
+      });
+      serve([done, task]);
+      const view = await renderRoute("/", { viewport: "phone" });
+      expect(now()).toHaveTextContent(task.title);
+      expect(now()).toHaveTextContent(
+        status === "in_review" ? /in review/i : /in progress/i,
+      );
+      if (status === "in_review") {
+        // The plan gives a task ID, not the result's review item ID.
         expect(
-          within(now()).queryByRole("button", { name: /accept|start|done/i }),
-        ).toBeNull();
-        expect(now()).not.toHaveTextContent(FINISHED);
-        view.unmount();
+          within(now()).getByRole("link", { name: /review/i }),
+        ).toHaveAttribute("href", "/review?kind=result");
+      } else {
+        expect(
+          within(now()).getByRole("link", { name: /task|open/i }),
+        ).toHaveAttribute("href", `/?task=${task.task_id}`);
       }
+      expect(
+        within(now()).queryByRole("button", { name: /accept|start|done/i }),
+      ).toBeNull();
+      expect(now()).not.toHaveTextContent(FINISHED);
+      view.unmount();
     }
-    expect(writes).toEqual([]);
-  },
-);
+  }
+  expect(writes).toEqual([]);
+});
 
-test.fails(
+// Keep the locked spec’s line breaks after removing the failure marker.
+// prettier-ignore
+test(
   "[P5-09][FR-10.10] T-P5-09-09 pending, blocked and unsupported work points to details",
   async () => {
     for (const [item, explanation] of [
@@ -423,197 +411,175 @@ test.fails(
   },
 );
 
-test.fails(
-  "[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan",
-  async () => {
-    let body: unknown;
-    server.use(
-      http.get(PLAN, () => HttpResponse.json(null)),
-      http.post("*/v1/plan/replan", async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json(
-          { day: DAY, workflow_id: "build_plan:replan" },
-          { status: 202 },
-        );
-      }),
-    );
-    const { user } = await renderRoute("/", { viewport: "phone" });
-    expect(now()).toHaveTextContent(/Today['’]s plan isn['’]t ready yet\./);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    expect(within(now()).getByRole("link", { name: /today/i })).toHaveAttribute(
-      "href",
-      "/tasks?status=today",
-    );
-    expect(writes).toEqual([]);
-    await user.click(button("Re-plan"));
-    await waitFor(() => {
-      expect(body).toEqual({ day: DAY });
-    });
-    expect(writes).toEqual(["POST /v1/plan/replan"]);
-  },
-);
+test("[P5-09][FR-10.10][FR-4.3] T-P5-09-10 no publication offers Today and a deliberate Re-plan", async () => {
+  let body: unknown;
+  server.use(
+    http.get(PLAN, () => HttpResponse.json(null)),
+    http.post("*/v1/plan/replan", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json(
+        { day: DAY, workflow_id: "build_plan:replan" },
+        { status: 202 },
+      );
+    }),
+  );
+  const { user } = await renderRoute("/", { viewport: "phone" });
+  expect(now()).toHaveTextContent(/Today['’]s plan isn['’]t ready yet\./);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(within(now()).getByRole("link", { name: /today/i })).toHaveAttribute(
+    "href",
+    "/tasks?status=today",
+  );
+  expect(writes).toEqual([]);
+  await user.click(button("Re-plan"));
+  await waitFor(() => {
+    expect(body).toEqual({ day: DAY });
+  });
+  expect(writes).toEqual(["POST /v1/plan/replan"]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without open issues offers the empty state",
-  async () => {
-    const removed = { ...done, removed_at: AT };
-    for (const items of [[], [removed]]) {
-      serve(items, { issues: [ninetyMinuteIssue({ resolved_at: AT })] });
-      const view = await renderRoute("/", { viewport: "laptop" });
-      expect(now()).toHaveTextContent(EMPTY);
-      expect(button("Re-plan")).toBeEnabled();
-      expect(now()).not.toHaveTextContent(FINISHED);
-      view.unmount();
-    }
-    const issue = ninetyMinuteIssue();
-    if (!issue.review_item_id) throw new Error("Missing fit review");
-    serve([removed], { issues: [issue] });
-    await renderRoute("/", { viewport: "laptop" });
-    expect(now()).not.toHaveTextContent(EMPTY);
+test("[P5-09][FR-10.10][FR-4.3] T-P5-09-11 only an empty published day without open issues offers the empty state", async () => {
+  const removed = { ...done, removed_at: AT };
+  for (const items of [[], [removed]]) {
+    serve(items, { issues: [ninetyMinuteIssue({ resolved_at: AT })] });
+    const view = await renderRoute("/", { viewport: "laptop" });
+    expect(now()).toHaveTextContent(EMPTY);
+    expect(button("Re-plan")).toBeEnabled();
     expect(now()).not.toHaveTextContent(FINISHED);
-    expect(now()).toHaveTextContent(issue.title);
-    expect(
-      within(now()).getByRole("link", { name: /fit|review|proposal/i }),
-    ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
-    expect(writes).toEqual([]);
-  },
-);
+    view.unmount();
+  }
+  const issue = ninetyMinuteIssue();
+  if (!issue.review_item_id) throw new Error("Missing fit review");
+  serve([removed], { issues: [issue] });
+  await renderRoute("/", { viewport: "laptop" });
+  expect(now()).not.toHaveTextContent(EMPTY);
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(now()).toHaveTextContent(issue.title);
+  expect(
+    within(now()).getByRole("link", { name: /fit|review|proposal/i }),
+  ).toHaveAttribute("href", `/review?item=${issue.review_item_id}`);
+  expect(writes).toEqual([]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable plan retries the read only",
-  async () => {
-    const { gate: pending, release: finishRead } = holdResponse();
-    server.use(
-      http.get(PLAN, async () => {
-        await pending;
-        return HttpResponse.json(null);
-      }),
-    );
-    try {
-      for (const day of [undefined, DAY]) {
-        const view = await renderWithRouter(
-          <GuardrailDashboard planDay={day} />,
-        );
-        expect(now()).not.toHaveTextContent(EMPTY);
-        expect(now()).not.toHaveTextContent(FINISHED);
-        expect(within(now()).queryByRole("button")).toBeNull();
-        view.unmount();
-      }
-    } finally {
-      finishRead();
-    }
-
-    server.use(http.get(PLAN, () => problem(500, "internal")));
-    const { user } = await renderRoute("/", { viewport: "laptop" });
-    expect(now()).toHaveTextContent("Today's plan could not be loaded.");
-    expect(now()).not.toHaveTextContent(EMPTY);
-    const { gate, release } = holdResponse();
-    server.use(
-      http.get(PLAN, async () => {
-        await gate;
-        return HttpResponse.json(mondayPlan({ items: [done] }));
-      }),
-    );
-    try {
-      await user.click(button("Retry"));
+test("[P5-09][FR-10.10] T-P5-09-12 pending reads hold space and an unavailable plan retries the read only", async () => {
+  const { gate: pending, release: finishRead } = holdResponse();
+  server.use(
+    http.get(PLAN, async () => {
+      await pending;
+      return HttpResponse.json(null);
+    }),
+  );
+  try {
+    for (const day of [undefined, DAY]) {
+      const view = await renderWithRouter(<GuardrailDashboard planDay={day} />);
       expect(now()).not.toHaveTextContent(EMPTY);
       expect(now()).not.toHaveTextContent(FINISHED);
-    } finally {
-      release();
+      expect(within(now()).queryByRole("button")).toBeNull();
+      view.unmount();
     }
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    expect(writes).toEqual([]);
-  },
-);
+  } finally {
+    finishRead();
+  }
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and withholds completion",
-  async () => {
-    serve([done]);
-    const { queryClient, user } = await renderRoute("/", { viewport: "phone" });
-    await waitFor(() => {
-      expect(queryClient.isFetching({ queryKey: planKey(DAY) })).toBe(0);
-    });
-    server.use(http.get(PLAN, () => problem(503, "unavailable")));
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    expect(queryClient.getQueryData<PlanOut>(planKey(DAY))?.items).toEqual([
-      done,
-    ]);
-    await waitFor(() => {
-      expect(now()).toHaveTextContent(
-        /stale|out of date|could not|last known/i,
-      );
-    });
-    expect(now()).toHaveTextContent(
-      /stale|out of date|could not (refresh|update)|last known/i,
-    );
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(now()).not.toHaveTextContent(EMPTY);
-    serve([done]);
+  server.use(http.get(PLAN, () => problem(500, "internal")));
+  const { user } = await renderRoute("/", { viewport: "laptop" });
+  expect(now()).toHaveTextContent("Today's plan could not be loaded.");
+  expect(now()).not.toHaveTextContent(EMPTY);
+  const { gate, release } = holdResponse();
+  server.use(
+    http.get(PLAN, async () => {
+      await gate;
+      return HttpResponse.json(mondayPlan({ items: [done] }));
+    }),
+  );
+  try {
     await user.click(button("Retry"));
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    expect(writes).toEqual([]);
-  },
-);
+    expect(now()).not.toHaveTextContent(EMPTY);
+    expect(now()).not.toHaveTextContent(FINISHED);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  expect(writes).toEqual([]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolete finish",
-  async () => {
-    vi.useRealTimers();
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    vi.setSystemTime(new Date("2026-03-10T03:59:30Z")); // Monday 23:59 in New York
-    const { plan } = serve([done]);
-    const days: string[] = [];
-    server.use(
-      http.get(PLAN, ({ params }) => {
-        days.push(String(params.day));
-        return HttpResponse.json(params.day === DAY ? plan.current : null);
-      }),
-    );
-    const { queryClient } = await renderRoute("/", { viewport: "laptop" });
-    expect(days[0]).toBe(DAY);
-    expect(now()).toHaveTextContent(FINISHED);
-    plan.current = mondayPlan({ items: [{ ...done, status: "backlog" }] });
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    await waitFor(() => expect(button("Start")).toBeEnabled());
-    expect(now()).not.toHaveTextContent(FINISHED);
-    plan.current = mondayPlan({ items: [done] });
-    await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
-    await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    await waitFor(() => expect(now()).toHaveTextContent(/isn['’]t ready yet/));
-    expect(days.at(-1)).toBe("2026-03-10");
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(writes).toEqual([]);
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-13 a failed refresh discloses stale data and withholds completion", async () => {
+  serve([done]);
+  const { queryClient, user } = await renderRoute("/", { viewport: "phone" });
+  await waitFor(() => {
+    expect(queryClient.isFetching({ queryKey: planKey(DAY) })).toBe(0);
+  });
+  server.use(http.get(PLAN, () => problem(503, "unavailable")));
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  expect(queryClient.getQueryData<PlanOut>(planKey(DAY))?.items).toEqual([
+    done,
+  ]);
+  await waitFor(() => {
+    expect(now()).toHaveTextContent(/stale|out of date|could not|last known/i);
+  });
+  expect(now()).toHaveTextContent(
+    /stale|out of date|could not (refresh|update)|last known/i,
+  );
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(now()).not.toHaveTextContent(EMPTY);
+  serve([done]);
+  await user.click(button("Retry"));
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  expect(writes).toEqual([]);
+});
 
-test.fails(
-  "[P5-09][FR-10.10][REL-2] T-P5-09-15 failed Done keeps the current task and a retry",
-  async () => {
-    const running = { ...done, status: "in_progress" };
-    serve([running]);
-    let body: unknown;
-    server.use(
-      http.post("*/v1/tasks/:taskId/status", async ({ request }) => {
-        body = await request.json();
-        return problem(503, "unavailable");
-      }),
-    );
-    const { user, queryClient } = await renderRoute("/", { viewport: "phone" });
-    await waitFor(() => expect(button("Done")).toBeEnabled());
-    await user.click(button("Done"));
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
-    // guardrailTasks returns task version 3. The plan item has its own version 1.
-    expect(body).toEqual({ to: "done", version: 3 });
-    expect(writes).toEqual([`POST /v1/tasks/${running.task_id}/status`]);
-    expect(now()).toHaveTextContent(running.title);
-    expect(now()).not.toHaveTextContent(FINISHED);
-    expect(button("Done")).toBeEnabled();
-    expect(
-      screen.getByText(/try again|could not (save|complete|mark)/i),
-    ).toBeVisible();
-  },
-);
+test("[P5-09][FR-10.10] T-P5-09-14 reopening and local midnight clear an obsolete finish", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-03-10T03:59:30Z")); // Monday 23:59 in New York
+  const { plan } = serve([done]);
+  const days: string[] = [];
+  server.use(
+    http.get(PLAN, ({ params }) => {
+      days.push(String(params.day));
+      return HttpResponse.json(params.day === DAY ? plan.current : null);
+    }),
+  );
+  const { queryClient } = await renderRoute("/", { viewport: "laptop" });
+  expect(days[0]).toBe(DAY);
+  expect(now()).toHaveTextContent(FINISHED);
+  plan.current = mondayPlan({ items: [{ ...done, status: "backlog" }] });
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  await waitFor(() => expect(button("Start")).toBeEnabled());
+  expect(now()).not.toHaveTextContent(FINISHED);
+  plan.current = mondayPlan({ items: [done] });
+  await act(() => queryClient.invalidateQueries({ queryKey: planKey(DAY) }));
+  await waitFor(() => expect(now()).toHaveTextContent(FINISHED));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await waitFor(() => expect(now()).toHaveTextContent(/isn['’]t ready yet/));
+  expect(days.at(-1)).toBe("2026-03-10");
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(writes).toEqual([]);
+});
+
+test("[P5-09][FR-10.10][REL-2] T-P5-09-15 failed Done keeps the current task and a retry", async () => {
+  const running = { ...done, status: "in_progress" };
+  serve([running]);
+  let body: unknown;
+  server.use(
+    http.post("*/v1/tasks/:taskId/status", async ({ request }) => {
+      body = await request.json();
+      return problem(503, "unavailable");
+    }),
+  );
+  const { user, queryClient } = await renderRoute("/", { viewport: "phone" });
+  await waitFor(() => expect(button("Done")).toBeEnabled());
+  await user.click(button("Done"));
+  await waitFor(() => {
+    expect(queryClient.isMutating()).toBe(0);
+  });
+  // guardrailTasks returns task version 3. The plan item has its own version 1.
+  expect(body).toEqual({ to: "done", version: 3 });
+  expect(writes).toEqual([`POST /v1/tasks/${running.task_id}/status`]);
+  expect(now()).toHaveTextContent(running.title);
+  expect(now()).not.toHaveTextContent(FINISHED);
+  expect(button("Done")).toBeEnabled();
+  expect(
+    screen.getByText(/try again|could not (save|complete|mark)/i),
+  ).toBeVisible();
+});

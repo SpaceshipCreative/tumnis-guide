@@ -65,7 +65,7 @@ test("[P4-01][FR-10.6] APP-F05 with no plan yet Guardrail offers a re-plan, not 
 
   const now = await screen.findByRole("region", { name: "Now" });
   expect(
-    await within(now).findByText("Nothing planned. Re-plan?"),
+    await within(now).findByText("Today’s plan isn’t ready yet."),
   ).toBeInTheDocument();
   expect(
     within(now).queryByText("Today's plan could not be loaded."),
